@@ -13,6 +13,7 @@
 #include "Edl.h"
 #include "FileItem.h"
 #include "IVideoPlayer.h"
+#include "VideoPlayerAIT.h"
 #include "VideoPlayerAudioID3.h"
 #include "VideoPlayerRadioRDS.h"
 #include "VideoPlayerSubtitle.h"
@@ -323,6 +324,7 @@ public:
   float GetCachePercentage() const override;
 
   void SetDynamicRangeCompression(long drc) override;
+  void SetDecodersReleased(bool released) override;
   bool CanPause() const override;
   void SetAVDelay(float fValue = 0.0f) override;
   float GetAVDelay() override;
@@ -479,6 +481,37 @@ protected:
   bool IsPresentationSuspended(SuspendReason reason) const;
   //! \brief Pause a stream player just opened if presentation is suspended, or start it.
   void SendPresentationState(IDVDStreamPlayer& player);
+
+  //! \brief A stream that presented before the decoders were released, see SetDecodersReleased().
+  struct ReleasedStream
+  {
+    int64_t demuxerId{-1};
+    int id{-1};
+    int source{STREAM_SOURCE_NONE};
+  };
+  struct ReleasedStreams
+  {
+    ReleasedStream video;
+    ReleasedStream audio;
+  };
+  //! \brief What the renderer is to do on the render thread, which alone may create and delete it.
+  enum class RendererRequest
+  {
+    NONE,
+    UNINIT,
+    PREINIT,
+  };
+
+  void ReleaseDecoders();
+  void PresentAgain();
+  void ReopenReleasedStreams();
+  void ForgetReleasedDecoders();
+  bool AreDecodersReleased() const { return m_releasedStreams.has_value(); }
+  bool DropsVideoBeforeKeyFrame(const DemuxPacket& packet);
+  bool IsPacedBySender() const;
+  void SuspendInput();
+  void ResumeInput();
+  void ReopenInput();
   void ForgetSubtitleSelection();
   bool ShouldDeferSync(bool ready, std::chrono::steady_clock::time_point now);
   bool ShouldWaitForSync(std::chrono::steady_clock::time_point now);
@@ -489,6 +522,7 @@ protected:
   bool OpenTeletextStream(CDVDStreamInfo& hint);
   bool OpenRadioRDSStream(CDVDStreamInfo& hint);
   bool OpenAudioID3Stream(CDVDStreamInfo& hint);
+  bool OpenAITStream(CDVDStreamInfo& hint);
 
   /*! \brief Switches forced subtitles to forced subtitles matching the language of the current audio track.
   *          If these are not available, subtitles are disabled.
@@ -511,6 +545,7 @@ protected:
   void ProcessTeletextData(CDemuxStream* pStream, DemuxPacket* pPacket);
   void ProcessRadioRDSData(CDemuxStream* pStream, DemuxPacket* pPacket);
   void ProcessAudioID3Data(CDemuxStream* pStream, DemuxPacket* pPacket);
+  void ProcessAITData(CDemuxStream* pStream, DemuxPacket* pPacket);
 
   int  AddSubtitleFile(const std::string& filename, const std::string& subfilename = "");
 
@@ -596,6 +631,8 @@ protected:
   bool OpenDemuxStream();
   void CloseDemuxer();
   void OpenDefaultStreams(bool reset = true);
+  void OpenDefaultAudioVideo(bool reset);
+  void OpenDefaultOtherStreams();
   void UpdateHasVideoAudio();
 
   void UpdatePlayState(double timeout);
@@ -688,6 +725,18 @@ protected:
   std::atomic<bool> m_audioFormatHoldRestart{false};
   std::atomic<bool> m_audioChainReady{false};
 
+  //! The streams to present again while the decoders are released; on the player thread only
+  std::optional<ReleasedStreams> m_releasedStreams;
+  //! Presenting again waits for the renderer; on the player thread only
+  bool m_presentingAgain{false};
+  //! The input is not read while the decoders are released; on the player thread only
+  bool m_inputSuspended{false};
+  //! The suspended input is live and opens again at its live edge; on the player thread only
+  bool m_reopenInput{false};
+  //! The video presented again starts at a keyframe; on the player thread only
+  bool m_videoAwaitsKeyFrame{false};
+  std::atomic<RendererRequest> m_rendererRequest{RendererRequest::NONE};
+
   std::unique_ptr<CProcessInfo> m_processInfo;
 
   CCurrentStream m_CurrentAudio;
@@ -696,6 +745,7 @@ protected:
   CCurrentStream m_CurrentTeletext;
   CCurrentStream m_CurrentRadioRDS;
   CCurrentStream m_CurrentAudioID3;
+  CCurrentStream m_CurrentAIT;
 
   CSelectionStreams m_SelectionStreams;
   std::vector<ProgramInfo> m_programs;
@@ -743,6 +793,7 @@ protected:
   std::unique_ptr<CDVDTeletextData> m_VideoPlayerTeletext;
   std::unique_ptr<CDVDRadioRDSData> m_VideoPlayerRadioRDS;
   std::unique_ptr<CVideoPlayerAudioID3> m_VideoPlayerAudioID3;
+  std::unique_ptr<CVideoPlayerAIT> m_VideoPlayerAIT;
 
   CDVDClock m_clock;
   CDVDOverlayContainer m_overlayContainer;

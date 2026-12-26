@@ -3,7 +3,9 @@ sounds/*
 system/addon-manifest.xml
 system/aspectratios.xml
 system/colors.xml
+system/contentfilterlists.xml
 system/dialogcolors.xml
+system/hbbtv/*
 system/keyboardlayouts/*
 system/keymaps/*
 system/language-subtag-registry.txt

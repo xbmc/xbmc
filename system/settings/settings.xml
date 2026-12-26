@@ -2167,6 +2167,92 @@
           </dependencies>
         </setting>
       </group>
+      <group id="4" label="29998">
+        <setting id="pvrplayback.enablehbbtv" type="boolean" label="29996" help="29997">
+          <level>1</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="visible">
+              <condition on="property" name="haswebbackend" />
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="pvrplayback.autostarthbbtv" type="boolean" label="39222" help="39223">
+          <level>1</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebbackend" />
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="pvrplayback.hbbtvcontentfilterlists" type="list[string]" label="40246" help="40247">
+          <level>1</level>
+          <default>easyprivacy</default>
+          <constraints>
+            <options>contentfilterlists</options>
+            <delimiter>|</delimiter>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebbackend" />
+            </dependency>
+          </dependencies>
+          <control type="list" format="string">
+            <multiselect>true</multiselect>
+          </control>
+        </setting>
+        <setting id="pvrplayback.hbbtvencryptedmedia" type="boolean" label="40269" help="40248">
+          <level>1</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebkeysystems" />
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="pvrplayback.hbbtvsoftwarevideodecoding" type="boolean" label="40263" help="40249">
+          <level>2</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebsoftwaredecodingchoice" />
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="pvrplayback.hbbtvuplinkaddress" type="string" label="40256" help="40250">
+          <level>3</level>
+          <default></default>
+          <constraints>
+            <allowempty>true</allowempty>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="pvrplayback.enablehbbtv">true</dependency>
+            <dependency type="visible">
+              <condition on="property" name="haswebuplink" />
+            </dependency>
+          </dependencies>
+          <control type="edit" format="string" />
+        </setting>
+        <setting id="pvrplayback.clearhbbtvdata" type="action" label="40244" help="40245">
+          <level>2</level>
+          <data>PVR.HbbTVClearData</data>
+          <dependencies>
+            <dependency type="visible">
+              <condition on="property" name="haswebbackend" />
+            </dependency>
+          </dependencies>
+          <control type="button" format="action" />
+        </setting>
+      </group>
     </category>
     <category id="pvrrecord" label="19043" help="36233">
       <group id="1" label="128">
@@ -4170,6 +4256,31 @@
           <control type="list" format="string">
             <formatlabel>14048</formatlabel>
           </control>
+        </setting>
+      </group>
+    </category>
+    <category id="web" label="40233" help="40234">
+      <requirement>HAS_WAYLAND_WEB_BACKEND</requirement>
+      <group id="1" label="40235">
+        <setting id="web.enabled" type="boolean" label="40236" help="40237">
+          <level>1</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="web.preload" type="boolean" parent="web.enabled" label="40238" help="40239">
+          <level>1</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable">
+              <condition setting="web.enabled" operator="is">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="web.clientcommand" type="string" label="40240" help="40241">
+          <level>2</level>
+          <default>kodi-webview</default>
+          <control type="edit" format="string" />
         </setting>
       </group>
     </category>

@@ -19,6 +19,8 @@
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "input/mouse/MouseEvent.h"
+#include "pvr/PVRManager.h"
+#include "pvr/guilib/PVRGUIActionsHbbTV.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
@@ -39,6 +41,9 @@ CGUIWindowVisualisation::CGUIWindowVisualisation(void)
 
 bool CGUIWindowVisualisation::OnAction(const CAction &action)
 {
+  if (CServiceBroker::GetPVRManager().Get<PVR::GUI::HbbTV>().OnAction(action))
+    return true;
+
   bool passToVis = false;
   switch (action.GetID())
   {

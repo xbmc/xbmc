@@ -87,7 +87,8 @@ constexpr uint32_t PLAYER_BOOKMARKS                  = 73;
 constexpr uint32_t PLAYER_HAS_BOOKMARKS              = 74;
 constexpr uint32_t PLAYER_WAITING_FOR_AUDIO          = 75;
 constexpr uint32_t PLAYER_WAITING_FOR_AUDIO_REMAINING = 76;
-// unused id 77 to 80
+constexpr uint32_t PLAYER_HAS_WEB_VIDEO              = 77;
+// unused id 78 to 80
 
 // Keep player infolabels that work with offset and position together
 constexpr uint32_t PLAYER_PATH                       = 81;
@@ -123,19 +124,21 @@ constexpr uint32_t SYSTEM_DATE                       = 111;
 constexpr uint32_t SYSTEM_CPU_TEMPERATURE            = 112;
 constexpr uint32_t SYSTEM_GPU_TEMPERATURE            = 113;
 constexpr uint32_t SYSTEM_FAN_SPEED                  = 114;
-// unused id 115 to 119
+constexpr uint32_t SYSTEM_SUPPORTS_WEB_SOFTWARE_DECODING_CHOICE = 115;
+constexpr uint32_t SYSTEM_SUPPORTS_WEB_UPLINK        = 116;
+// unused id 117 to 119
 constexpr uint32_t SYSTEM_BUILD_VERSION              = 120;
 constexpr uint32_t SYSTEM_BUILD_DATE                 = 121;
 constexpr uint32_t SYSTEM_ETHERNET_LINK_ACTIVE       = 122;
 constexpr uint32_t SYSTEM_FPS                        = 123;
-// unused id 124
+constexpr uint32_t SYSTEM_SUPPORTS_WEB_KEY_SYSTEMS   = 124;
 constexpr uint32_t SYSTEM_ALWAYS_TRUE                = 125;   // useful for <visible fade="10" start="hidden">true</visible>, to fade in a control
 constexpr uint32_t SYSTEM_ALWAYS_FALSE               = 126;   // used for <visible fade="10">false</visible>, to fade out a control (ie not particularly useful!;
 constexpr uint32_t SYSTEM_MEDIA_DVD                  = 127;
 constexpr uint32_t SYSTEM_DVDREADY                   = 128;
 constexpr uint32_t SYSTEM_HAS_ALARM                  = 129;
 constexpr uint32_t SYSTEM_SUPPORTS_CPU_USAGE         = 130;
-// unused id 131
+constexpr uint32_t SYSTEM_SUPPORTS_WEB_APPS          = 131;
 constexpr uint32_t SYSTEM_SCREEN_MODE                = 132;
 constexpr uint32_t SYSTEM_SCREEN_WIDTH               = 133;
 constexpr uint32_t SYSTEM_SCREEN_HEIGHT              = 134;
@@ -681,6 +684,8 @@ constexpr uint32_t PVR_IS_PLAYING_EPGTAG             = PVR_CONDITIONS_START + 16
 constexpr uint32_t PVR_CAN_RECORD_PLAYING_CHANNEL    = PVR_CONDITIONS_START + 17;
 constexpr uint32_t PVR_IS_RECORDING_PLAYING_CHANNEL  = PVR_CONDITIONS_START + 18;
 constexpr uint32_t PVR_IS_PLAYING_ACTIVE_RECORDING   = PVR_CONDITIONS_START + 19;
+constexpr uint32_t PVR_HAS_HBBTV_APP                 = PVR_CONDITIONS_START + 20;
+constexpr uint32_t PVR_IS_HBBTV_APP_RUNNING          = PVR_CONDITIONS_START + 21;
 
 constexpr uint32_t PVR_STRINGS_START                 = 1200;
 constexpr uint32_t PVR_NEXT_RECORDING_CHANNEL        = PVR_STRINGS_START;
@@ -758,6 +763,7 @@ constexpr uint32_t PVR_BACKEND_PROVIDERS             = PVR_STRINGS_START + 74;
 constexpr uint32_t PVR_BACKEND_CHANNEL_GROUPS        = PVR_STRINGS_START + 75;
 constexpr uint32_t PVR_CLIENT_NAME                   = PVR_STRINGS_START + 76;
 constexpr uint32_t PVR_INSTANCE_NAME                 = PVR_STRINGS_START + 77;
+constexpr uint32_t PVR_HBBTV_APP_NAME                = PVR_STRINGS_START + 78;
 
 constexpr uint32_t PVR_INTS_START                    = 1300;
 constexpr uint32_t PVR_CLIENT_COUNT                  = PVR_INTS_START;

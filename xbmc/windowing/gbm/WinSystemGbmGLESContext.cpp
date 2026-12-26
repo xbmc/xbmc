@@ -9,6 +9,7 @@
 #include "WinSystemGbmGLESContext.h"
 
 #include "OptionalsReg.h"
+#include "PageLayerGbm.h"
 #include "ServiceBroker.h"
 #include "cores/RetroPlayer/process/gbm/RPProcessInfoGbm.h"
 #include "cores/RetroPlayer/rendering/VideoRenderers/RPRendererDMAOpenGLES.h"
@@ -23,6 +24,7 @@
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
+#include "rendering/gles/PageDrawerGLES.h"
 #include "rendering/gles/ScreenshotSurfaceGLES.h"
 
 extern "C"
@@ -37,6 +39,7 @@ extern "C"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "windowing/WindowSystemFactory.h"
+#include "windowing/gbm/drm/DRMAtomic.h"
 
 #include <mutex>
 
@@ -120,6 +123,11 @@ bool CWinSystemGbmGLESContext::InitWindowSystem()
   CDMAHeapBufferObject::Register();
 #endif
 
+  PageAllocation allocation;
+  allocation.renderDevicePath = m_DRM->GetRenderDevicePath();
+  m_pageLayers = std::make_shared<CPageLayersGbm>(std::dynamic_pointer_cast<CDRMAtomic>(m_DRM),
+                                                  RENDERING::CreatePageDrawerGLES, allocation);
+
   return true;
 }
 
@@ -127,9 +135,11 @@ bool CWinSystemGbmGLESContext::SetFullScreen(bool fullScreen,
                                              RESOLUTION_INFO& res,
                                              bool blankOtherDisplays)
 {
-  if (res.iWidth != m_nWidth || res.iHeight != m_nHeight)
+  if (std::exchange(m_planeRolesStale, false) || res.iWidth != m_nWidth || res.iHeight != m_nHeight)
   {
-    CLog::Log(LOGDEBUG, "CWinSystemGbmGLESContext::{} - resolution changed, creating a new window",
+    CLog::Log(LOGDEBUG,
+              "CWinSystemGbmGLESContext::{} - resolution or plane roles changed, creating a new "
+              "window",
               __FUNCTION__);
     CreateNewWindow("", fullScreen, res);
   }
@@ -153,10 +163,11 @@ void CWinSystemGbmGLESContext::PresentRender(bool rendered, bool videoLayer)
   if (!m_bRenderCreated)
     return;
 
-  if (rendered || videoLayer)
+  const bool pagePlane = m_pageLayers && m_pageLayers->IsOnPlane();
+  if (rendered || videoLayer || pagePlane)
   {
     // A frame committed without waiting reaches the screen a vblank later
-    bool async = !videoLayer && m_eglFence && !m_lowLatencyPresentation;
+    bool async = !videoLayer && !pagePlane && m_eglFence && !m_lowLatencyPresentation;
     if (rendered)
     {
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
@@ -241,6 +252,7 @@ void CWinSystemGbmGLESContext::CompositeGui()
 
 bool CWinSystemGbmGLESContext::DestroyRenderSystem()
 {
+  m_pageLayers.reset();
   m_guiComposite.Disable();
   return CRenderSystemGLES::DestroyRenderSystem();
 }

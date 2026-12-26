@@ -332,7 +332,7 @@ void CAddonDll::OnPreUnInstall()
     m_binaryAddonBase->OnPreUnInstall();
 }
 
-void CAddonDll::OnPostUnInstall()
+void CAddonDll::OnPostUnInstall(bool removeData)
 {
   if (m_binaryAddonBase)
     m_binaryAddonBase->OnPostUnInstall();

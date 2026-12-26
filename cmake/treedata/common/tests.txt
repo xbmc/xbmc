@@ -19,6 +19,7 @@ xbmc/cores/VideoPlayer/DVDDemuxers/test test/dvddemuxers
 xbmc/cores/VideoPlayer/DVDCodecs/Overlay/test test/dvdoverlaycodecs
 xbmc/cores/VideoPlayer/DVDCodecs/Video/test test/dvdvideocodecs
 xbmc/cores/VideoPlayer/Edl/test   test/edl
+xbmc/cores/VideoPlayer/VideoRenderers/test test/videorenderers
 xbmc/cores/VideoPlayer/VideoRenderers/VideoShaders/test test/videoshaders
 xbmc/dbwrappers/test              test/dbwrappers
 xbmc/dialogs/test                 test/dialogs
@@ -61,6 +62,8 @@ xbmc/peripherals/test             test/peripherals
 xbmc/playlists/test               test/playlists
 xbmc/pvr/channels/test            test/pvrchannels
 xbmc/pvr/epg/test                 test/pvrepg
+xbmc/pvr/guilib/hbbtv/test        test/pvrguilibhbbtv
+xbmc/pvr/hbbtv/test               test/pvrhbbtv
 xbmc/rendering/capture/test       test/rendering_capture
 xbmc/settings/test                test/settings
 xbmc/settings/lib/test            test/lib/settings
@@ -71,4 +74,5 @@ xbmc/utils/test                   test/utils
 xbmc/video/geometry/test          test/video/geometry
 xbmc/video/test                   test/video
 xbmc/view/test                    test/view
+xbmc/web/test                     test/web
 xbmc/windowing/test               test/windowing

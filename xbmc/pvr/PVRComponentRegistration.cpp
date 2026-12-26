@@ -11,12 +11,14 @@
 #include "pvr/guilib/PVRGUIActionsChannels.h"
 #include "pvr/guilib/PVRGUIActionsDatabase.h"
 #include "pvr/guilib/PVRGUIActionsEPG.h"
+#include "pvr/guilib/PVRGUIActionsHbbTV.h"
 #include "pvr/guilib/PVRGUIActionsParentalControl.h"
 #include "pvr/guilib/PVRGUIActionsPlayback.h"
 #include "pvr/guilib/PVRGUIActionsPowerManagement.h"
 #include "pvr/guilib/PVRGUIActionsRecordings.h"
 #include "pvr/guilib/PVRGUIActionsTimers.h"
 #include "pvr/guilib/PVRGUIActionsUtils.h"
+#include "pvr/hbbtv/PVRHbbTV.h"
 
 #include <memory>
 
@@ -27,12 +29,14 @@ CPVRComponentRegistration::CPVRComponentRegistration()
   RegisterComponent(std::make_shared<CPVRGUIActionsChannels>());
   RegisterComponent(std::make_shared<CPVRGUIActionsDatabase>());
   RegisterComponent(std::make_shared<CPVRGUIActionsEPG>());
+  RegisterComponent(std::make_shared<CPVRGUIActionsHbbTV>());
   RegisterComponent(std::make_shared<CPVRGUIActionsParentalControl>());
   RegisterComponent(std::make_shared<CPVRGUIActionsPlayback>());
   RegisterComponent(std::make_shared<CPVRGUIActionsPowerManagement>());
   RegisterComponent(std::make_shared<CPVRGUIActionsRecordings>());
   RegisterComponent(std::make_shared<CPVRGUIActionsTimers>());
   RegisterComponent(std::make_shared<CPVRGUIActionsUtils>());
+  RegisterComponent(std::make_shared<CPVRHbbTV>());
 }
 
 CPVRComponentRegistration::~CPVRComponentRegistration()

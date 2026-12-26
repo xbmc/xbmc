@@ -127,6 +127,37 @@ public:
     HandleMessages();
   }
 
+  //! Hands \p message to the player as its thread takes it
+  void InvokeMessage(std::shared_ptr<CDVDMsg> message)
+  {
+    m_messenger.Init();
+    m_messenger.Put(std::move(message), 1);
+    HandleMessages();
+  }
+  void SetCurrentVideo(int64_t demuxerId, int id, int source)
+  {
+    m_CurrentVideo.demuxerId = demuxerId;
+    m_CurrentVideo.id = id;
+    m_CurrentVideo.source = source;
+  }
+  int GetCurrentVideoId() const { return m_CurrentVideo.id; }
+  int GetCurrentAudioId() const { return m_CurrentAudio.id; }
+  bool InvokeIsBetterStream(StreamType type, CDemuxStream& stream)
+  {
+    return IsBetterStream(type == StreamType::AUDIO ? m_CurrentAudio : m_CurrentVideo, &stream);
+  }
+  bool IsReleased() const { return AreDecodersReleased(); }
+  bool IsInputSuspended() const { return m_inputSuspended; }
+  bool InvokeDropsVideoBeforeKeyFrame(bool keyFrame)
+  {
+    DemuxPacket packet;
+    packet.m_keyFrame = keyFrame;
+    return DropsVideoBeforeKeyFrame(packet);
+  }
+  void InvokeOpenDefaultStreams() { OpenDefaultStreams(false); }
+  void SetCurrentAITId(int id) { m_CurrentAIT.id = id; }
+  int GetDemuxerSpeed() const { return m_demuxerSpeed; }
+
   //! Whether settings are kept for \p item as it closes
   bool InvokeUpdateClosingItem(CFileItem& item)
   {
@@ -1052,4 +1083,347 @@ TEST(TestSelectionStreams, MatchesOnlyTheStreamsOfTheSource)
   selection.m_Streams = {CaptionSelection(0), fileSubtitle};
   CDemuxStreamSubtitle cc1{CaptionStream(1)};
   EXPECT_FALSE(selection.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX, {&cc1}));
+}
+
+namespace
+{
+CDemuxStream DemuxStream(StreamType type, int id)
+{
+  CDemuxStream stream;
+  stream.type = type;
+  stream.uniqueId = id;
+  stream.source = STREAM_SOURCE_DEMUX;
+  return stream;
+}
+
+void ReleaseDecoders(CTestVideoPlayer& player, bool released)
+{
+  player.InvokeMessage(std::make_shared<CDVDMsgBool>(CDVDMsg::PLAYER_DECODERS_RELEASED, released));
+}
+} // namespace
+
+// The source goes on while the decoders are released, so streams of their types stay closed
+TEST_F(TestVideoPlayer, ReleasedDecodersTakeNoStreamOfTheirTypes)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  player.SetCurrentVideo(0, 3, STREAM_SOURCE_DEMUX);
+  player.SetCurrentAudioId(4);
+
+  ReleaseDecoders(player, true);
+
+  CDemuxStream video = DemuxStream(StreamType::VIDEO, 3);
+  CDemuxStream audio = DemuxStream(StreamType::AUDIO, 4);
+  EXPECT_TRUE(player.IsReleased());
+  EXPECT_EQ(-1, player.GetCurrentVideoId());
+  EXPECT_EQ(-1, player.GetCurrentAudioId());
+  EXPECT_FALSE(player.InvokeIsBetterStream(StreamType::VIDEO, video));
+  EXPECT_FALSE(player.InvokeIsBetterStream(StreamType::AUDIO, audio));
+}
+
+// Presenting again waits for the renderer; a stream the source dropped meanwhile cannot be
+// reopened, and the next stream of its type takes its place
+TEST_F(TestVideoPlayer, PresentingAgainLeavesAStreamGoneMeanwhileToTheNextOfItsType)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  player.SetCurrentVideo(0, 3, STREAM_SOURCE_DEMUX);
+  ReleaseDecoders(player, true);
+
+  ReleaseDecoders(player, false);
+  CDemuxStream next = DemuxStream(StreamType::VIDEO, 5);
+  EXPECT_TRUE(player.IsReleased());
+  EXPECT_FALSE(player.InvokeIsBetterStream(StreamType::VIDEO, next));
+
+  player.InvokeMessage(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_RENDERER_READY));
+  EXPECT_FALSE(player.IsReleased());
+  EXPECT_EQ(-1, player.GetCurrentVideoId());
+  EXPECT_TRUE(player.InvokeIsBetterStream(StreamType::VIDEO, next));
+}
+
+// A channel switch, like any new item, opens in place and presents its streams
+TEST_F(TestVideoPlayer, AnItemOpenedWhileReleasedPresents)
+{
+  const CFileItem channel{"pvr://channels/tv/All channels/pvr.test_1.pvr", false};
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  player.SetItem(channel);
+  player.SetInputStream(std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_PVRMANAGER, channel));
+  player.SetCurrentVideo(0, 3, STREAM_SOURCE_DEMUX);
+  ReleaseDecoders(player, true);
+
+  player.InvokeOpenFileInPlace(CFileItem{"/movies/Other/Other.mkv", false});
+  CDemuxStream video = DemuxStream(StreamType::VIDEO, 7);
+  EXPECT_FALSE(player.IsReleased());
+  EXPECT_TRUE(player.InvokeIsBetterStream(StreamType::VIDEO, video));
+
+  player.InvokeMessage(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_RENDERER_READY));
+  EXPECT_EQ(-1, player.GetCurrentVideoId());
+}
+
+// Releasing again while presenting again waits for the renderer keeps the decoders released
+TEST_F(TestVideoPlayer, ReleasingAgainBeforeTheRendererIsReadyStaysReleased)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  player.SetCurrentVideo(0, 3, STREAM_SOURCE_DEMUX);
+  ReleaseDecoders(player, true);
+  ReleaseDecoders(player, false);
+  ReleaseDecoders(player, true);
+
+  player.InvokeMessage(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_RENDERER_READY));
+  CDemuxStream video = DemuxStream(StreamType::VIDEO, 3);
+  EXPECT_TRUE(player.IsReleased());
+  EXPECT_FALSE(player.InvokeIsBetterStream(StreamType::VIDEO, video));
+}
+
+namespace
+{
+class CCountingInputStream : public CTestInputStream
+{
+public:
+  explicit CCountingInputStream(const CFileItem& item) : CTestInputStream(DVDSTREAM_TYPE_FILE, item)
+  {
+  }
+  bool Open() override
+  {
+    ++m_opened;
+    return CDVDInputStream::Open();
+  }
+  void Close() override
+  {
+    ++m_closed;
+    CDVDInputStream::Close();
+  }
+
+  int m_opened{0};
+  int m_closed{0};
+};
+
+class CCountingDemux : public CTestDemux
+{
+public:
+  CCountingDemux(int& resets, int& speed, bool keyFrames)
+    : m_resets(resets),
+      m_speed(speed),
+      m_keyFrames(keyFrames)
+  {
+  }
+  bool Reset() override
+  {
+    ++m_resets;
+    return true;
+  }
+  void SetSpeed(int speed) override { m_speed = speed; }
+  bool ReportsKeyFrames() const override { return m_keyFrames; }
+
+private:
+  int& m_resets;
+  int& m_speed;
+  bool m_keyFrames;
+};
+
+constexpr const char* CHANNEL = "pvr://channels/tv/All channels/pvr.test_1.pvr";
+
+CFileItem Source(const std::string& path, bool realtime)
+{
+  CFileItem item{path, false};
+  item.SetProperty(STREAM_PROPERTY_ISREALTIMESTREAM, realtime);
+  return item;
+}
+
+struct ReleasedSource
+{
+  std::shared_ptr<CCountingInputStream> input;
+  int resets{0};
+  int demuxerSpeed{DVD_PLAYSPEED_NORMAL};
+  bool keyFrames{false};
+};
+
+void PlaySource(CTestVideoPlayer& player, ReleasedSource& source, const CFileItem& item)
+{
+  source.input = std::make_shared<CCountingInputStream>(item);
+  player.SetItem(item);
+  player.SetInputStream(source.input);
+  player.SetDemuxer(
+      std::make_unique<CCountingDemux>(source.resets, source.demuxerSpeed, source.keyFrames));
+  player.SetCurrentVideo(0, 3, STREAM_SOURCE_DEMUX);
+}
+
+void PresentAgain(CTestVideoPlayer& player)
+{
+  ReleaseDecoders(player, false);
+  player.InvokeMessage(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_RENDERER_READY));
+}
+} // namespace
+
+// A live stream fetched over HTTP, as an IPTV channel's, is not fetched while nothing of it is
+// presented, and presents again at its live edge
+TEST_F(TestVideoPlayer, AReleasedLiveSourceFetchedOnRequestIsNotReadAndOpensAgainAtItsLiveEdge)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source("http://iptv.example/live/channel.ts", true));
+
+  ReleaseDecoders(player, true);
+  EXPECT_TRUE(player.IsInputSuspended());
+  EXPECT_EQ(source.demuxerSpeed, DVD_PLAYSPEED_PAUSE);
+  EXPECT_EQ(player.GetDemuxerSpeed(), DVD_PLAYSPEED_PAUSE);
+  EXPECT_EQ(source.input->m_closed, 1);
+  EXPECT_EQ(source.input->m_opened, 0);
+
+  ReleaseDecoders(player, false);
+  EXPECT_TRUE(player.IsInputSuspended());
+  EXPECT_EQ(source.input->m_opened, 0);
+
+  player.InvokeMessage(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_RENDERER_READY));
+  EXPECT_FALSE(player.IsInputSuspended());
+  EXPECT_EQ(source.input->m_closed, 1);
+  EXPECT_EQ(source.input->m_opened, 1);
+  EXPECT_EQ(source.resets, 1);
+}
+
+// A file or a timeshift is not read while released and goes on where it was
+TEST_F(TestVideoPlayer, AReleasedStoredSourceIsNotReadAndGoesOnWhereItWas)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source("/recordings/news.ts", false));
+
+  ReleaseDecoders(player, true);
+  EXPECT_TRUE(player.IsInputSuspended());
+
+  PresentAgain(player);
+  EXPECT_FALSE(player.IsInputSuspended());
+  EXPECT_EQ(source.input->m_closed, 0);
+  EXPECT_EQ(source.input->m_opened, 0);
+  EXPECT_EQ(source.resets, 0);
+}
+
+// A broadcast that carries the signalling of its applications goes on while released
+TEST_F(TestVideoPlayer, AReleasedBroadcastWithItsSignallingIsReadOn)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source(CHANNEL, true));
+  player.SetCurrentAITId(17);
+
+  ReleaseDecoders(player, true);
+  EXPECT_FALSE(player.IsInputSuspended());
+  EXPECT_EQ(source.demuxerSpeed, DVD_PLAYSPEED_NORMAL);
+
+  ReleaseDecoders(player, false);
+  EXPECT_EQ(source.input->m_opened, 0);
+  EXPECT_EQ(source.resets, 0);
+}
+
+// A multicast arrives whether read or not, and is read on
+TEST_F(TestVideoPlayer, AReleasedMulticastIsReadOn)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source("udp://@239.0.0.1:1234", true));
+
+  ReleaseDecoders(player, true);
+  EXPECT_FALSE(player.IsInputSuspended());
+}
+
+// A timeshift of a broadcast is fetched on request, its signalling notwithstanding
+TEST_F(TestVideoPlayer, AReleasedTimeshiftIsNotReadEvenWithItsSignalling)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source(CHANNEL, false));
+  player.SetCurrentAITId(17);
+
+  ReleaseDecoders(player, true);
+  EXPECT_TRUE(player.IsInputSuspended());
+}
+
+// The streams of a source that changes while released open, as ever, without audio and video,
+// which keeps Kodi in its full screen video window
+TEST_F(TestVideoPlayer, AStreamChangeWhileReleasedOpensNoDecoder)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source("/recordings/news.ts", false));
+  player.SetHasVideo(true);
+  ReleaseDecoders(player, true);
+
+  player.InvokeOpenDefaultStreams();
+  EXPECT_TRUE(player.IsReleased());
+  EXPECT_TRUE(player.GetHasVideo());
+}
+
+// Releasing again while presenting again waits for the renderer leaves the input unread
+TEST_F(TestVideoPlayer, ReleasingAgainBeforeTheRendererIsReadyLeavesTheInputUnread)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source("http://iptv.example/live/channel.ts", true));
+
+  ReleaseDecoders(player, true);
+  ReleaseDecoders(player, false);
+  ReleaseDecoders(player, true);
+  EXPECT_TRUE(player.IsInputSuspended());
+  EXPECT_EQ(source.input->m_opened, 0);
+  EXPECT_EQ(source.input->m_closed, 1);
+}
+
+// The video presented again starts at a keyframe of a demuxer that marks them, as a source read
+// on or opened again at its live edge goes on between keyframes
+TEST_F(TestVideoPlayer, TheVideoPresentedAgainStartsAtAKeyFrame)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  source.keyFrames = true;
+  PlaySource(player, source, Source("http://iptv.example/live/channel.ts", true));
+  EXPECT_FALSE(player.InvokeDropsVideoBeforeKeyFrame(false));
+
+  ReleaseDecoders(player, true);
+  ReleaseDecoders(player, false);
+  EXPECT_FALSE(player.InvokeDropsVideoBeforeKeyFrame(false));
+
+  player.InvokeMessage(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_RENDERER_READY));
+  EXPECT_TRUE(player.InvokeDropsVideoBeforeKeyFrame(false));
+  EXPECT_TRUE(player.InvokeDropsVideoBeforeKeyFrame(false));
+  EXPECT_FALSE(player.InvokeDropsVideoBeforeKeyFrame(true));
+  EXPECT_FALSE(player.InvokeDropsVideoBeforeKeyFrame(false));
+}
+
+// Packets of a demuxer that does not mark keyframes all go to the decoder
+TEST_F(TestVideoPlayer, VideoOfADemuxerThatMarksNoKeyFramesIsPresentedAgainAsItComes)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  PlaySource(player, source, Source("http://iptv.example/live/channel.ts", true));
+
+  ReleaseDecoders(player, true);
+  PresentAgain(player);
+  EXPECT_FALSE(player.InvokeDropsVideoBeforeKeyFrame(false));
+}
+
+// A new item does not wait for a keyframe the previous item's video was waiting for
+TEST_F(TestVideoPlayer, ANewItemDoesNotWaitForTheKeyFrameOfThePrevious)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  ReleasedSource source;
+  source.keyFrames = true;
+  PlaySource(player, source, Source("http://iptv.example/live/channel.ts", true));
+  ReleaseDecoders(player, true);
+  PresentAgain(player);
+  source.input.reset();
+
+  player.InvokeOpenFileInPlace(CFileItem{"/movies/Other/Other.mkv", false});
+  EXPECT_FALSE(player.InvokeDropsVideoBeforeKeyFrame(false));
 }

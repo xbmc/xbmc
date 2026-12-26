@@ -6375,7 +6375,12 @@ msgctxt "#12906"
 msgid "Fullscreen game"
 msgstr ""
 
-#empty strings from id 12907 to 12998
+#: xbmc/guilib/WindowIDs.h
+msgctxt "#12907"
+msgid "Fullscreen web"
+msgstr ""
+
+#empty strings from id 12908 to 12998
 
 #: xbmc/guilib/WindowIDs.h
 msgctxt "#12999"
@@ -17784,7 +17789,22 @@ msgctxt "#29995"
 msgid "{0:s} (Disc {1:s})"
 msgstr ""
 
-#empty strings from id 29996 to 33000
+#. Setting label: evaluate HbbTV application signalling of live TV and radio channels
+msgctxt "#29996"
+msgid "Enable HbbTV applications"
+msgstr ""
+
+#. Setting help text for "Enable HbbTV applications"
+msgctxt "#29997"
+msgid "Interactive applications signalled by the broadcaster can be started while watching live TV or listening to live radio."
+msgstr ""
+
+#. Settings group title: HbbTV related settings of PVR playback
+msgctxt "#29998"
+msgid "HbbTV"
+msgstr ""
+
+#empty strings from id 29999 to 33000
 #strings 30000 thru 30999 reserved for plug-ins and plug-in settings
 #strings 31000 thru 31999 reserved for skins
 #strings 32000 thru 32999 reserved for scripts
@@ -25500,7 +25520,26 @@ msgctxt "#39221"
 msgid "Play videos through the browser's own video player when it supports the format. It can decode in hardware and show HDR on an HDR display, but Kodi's video settings do not apply to it."
 msgstr ""
 
-#empty strings from id 39222 to 39899
+#. Setting label: start the HbbTV autostart application when switching to a channel
+#: system/settings/settings.xml
+msgctxt "#39222"
+msgid "Start HbbTV applications automatically"
+msgstr ""
+
+#. Help text for setting "Start HbbTV applications automatically" of label #39222
+#: system/settings/settings.xml
+msgctxt "#39223"
+msgid "Start the broadcaster's application whenever a channel signals one, like a TV set does. Every channel switch then contacts the broadcaster's server."
+msgstr ""
+
+#. Label of the button in the HbbTV remote keys panel that ends the running HbbTV application.
+#. Use the label of the Exit key on remote controls, which usually stays untranslated.
+#: addons/skin.estuary/xml/DialogPVRRemoteKeys.xml
+msgctxt "#39224"
+msgid "EXIT"
+msgstr ""
+
+#empty strings from id 39225 to 39899
 
 #. List formatting: pattern used to join a list of exactly two items, e.g. "A and B"
 #. STR_LIST_AND_TWO
@@ -26089,7 +26128,296 @@ msgctxt "#40232"
 msgid "When exporting the library with images, retrieve art that isn't cached yet. Turn off to only export art that is already cached."
 msgstr ""
 
-#empty strings from id 40233 to 40399
+#. Settings category for pages shown inside Kodi
+#: system/settings/settings.xml
+msgctxt "#40233"
+msgid "Web"
+msgstr ""
+
+#. Help for the Web settings category
+#: system/settings/settings.xml
+msgctxt "#40234"
+msgid "This category contains the settings of the web client Kodi starts to show pages."
+msgstr ""
+
+#. Settings group with the web client's settings
+#: system/settings/settings.xml
+msgctxt "#40235"
+msgid "Web client"
+msgstr ""
+
+#. Name of the setting that turns the web client on
+#: system/settings/settings.xml
+msgctxt "#40236"
+msgid "Show web pages"
+msgstr ""
+
+#. Help for setting Show web pages
+#: system/settings/settings.xml
+msgctxt "#40237"
+msgid "Kodi shows pages such as HbbTV applications in a web client of its own. Turning this off removes every web entry point. A change takes effect when Kodi is started again."
+msgstr ""
+
+#. Name of the setting that starts the web client ahead of its first page
+#: system/settings/settings.xml
+msgctxt "#40238"
+msgid "Start the web client ahead of use"
+msgstr ""
+
+#. Help for setting Start the web client ahead of use
+#: system/settings/settings.xml
+msgctxt "#40239"
+msgid "Pages then open at once, for example the HbbTV application of a channel that has just started. Turn off to save memory: the web client then starts when the first page is needed."
+msgstr ""
+
+#. Name of the setting holding the web client's executable
+#: system/settings/settings.xml
+msgctxt "#40240"
+msgid "Client command"
+msgstr ""
+
+#. Help for setting Client command
+#: system/settings/settings.xml
+msgctxt "#40241"
+msgid "The program Kodi starts as its web client. It connects to Kodi as a Wayland client over an inherited socket and shows the requested pages."
+msgstr ""
+
+#empty strings from id 40242 to 40242
+
+#. Add-on type: a web application shown through Kodi's web view
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40243"
+msgid "Web apps"
+msgstr ""
+
+#. Name of the action that discards what HbbTV applications stored
+#: system/settings/settings.xml
+msgctxt "#40244"
+msgid "Clear HbbTV application data"
+msgstr ""
+
+#. Help for the action Clear HbbTV application data
+#: system/settings/settings.xml
+msgctxt "#40245"
+msgid "Closes the running HbbTV application and discards the cookies, logins and other data the applications of every broadcaster stored. An application that a web app covers keeps its data with the web app, which uninstalling the web app with its data discards."
+msgstr ""
+
+#. Name of the setting that chooses the shared content filter lists for HbbTV applications
+#: system/settings/settings.xml
+msgctxt "#40246"
+msgid "Content filter lists"
+msgstr ""
+
+#. Help for the setting Content filter lists of HbbTV applications
+#: system/settings/settings.xml
+msgctxt "#40247"
+msgid "Shared lists of filters that keep HbbTV applications from loading advertisements and trackers. Kodi keeps the chosen lists up to date. An application that a web app covers takes the lists of the web app."
+msgstr ""
+
+#. Help for the setting Allow DRM-protected video of HbbTV applications
+#: system/settings/settings.xml
+msgctxt "#40248"
+msgid "Let HbbTV applications play protected video through the DRM of the system, such as Widevine. Off offers them no DRM, and protected video of a broadcaster does not play. An application that a web app covers follows the setting of the web app."
+msgstr ""
+
+#. Help for the setting Allow software decoding of HbbTV applications
+#: system/settings/settings.xml
+msgctxt "#40249"
+msgid "Let HbbTV applications play video that only a software decoder can decode. Off offers them only the codecs the hardware decodes; on most devices software decoding cannot keep up with high definition video. An application that a web app covers follows the setting of the web app where that one is not As for HbbTV. Video that a DRM module such as Widevine decodes itself is not affected."
+msgstr ""
+
+#. Help for the setting Uplink of HbbTV applications
+#: system/settings/settings.xml
+msgctxt "#40250"
+msgid "Leave every connection of HbbTV applications through a chosen uplink. Give an address, a subnet such as 192.168.5.0/24, or an interface name, as for a web app. A connection that cannot be bound fails rather than taking the default route. An application that a web app covers leaves through the uplink of the web app, which is the system default route where the web app names none. Empty means the system default route."
+msgstr ""
+
+#. Progress text while a web app waits for a content filter list to download
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40251"
+msgid "Fetching the content filter list {0:s}"
+msgstr ""
+
+#. Progress text while the web engine prepares a content filter list
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40252"
+msgid "Preparing the content filter list {0:s}"
+msgstr ""
+
+#. Notification text when a web app cannot open without a content filter list
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40253"
+msgid "The content filter list {0:s} is not available."
+msgstr ""
+
+#. Label of the category of the network settings Kodi gives every web app
+#: system/settings/webapp.xml
+msgctxt "#40254"
+msgid "Network"
+msgstr ""
+
+#. Help text of the category of the network settings Kodi gives every web app
+#: system/settings/webapp.xml
+msgctxt "#40255"
+msgid "Which uplink the app's connections leave through."
+msgstr ""
+
+#. Label of the setting that picks the uplink of web pages
+#: system/settings/settings.xml
+#: system/settings/webapp.xml
+msgctxt "#40256"
+msgid "Uplink"
+msgstr ""
+
+#. Help text of the setting that picks the uplink of a web app
+#: system/settings/webapp.xml
+msgctxt "#40257"
+msgid "Leave every connection of this app through a chosen uplink. Give an address, a subnet such as 192.168.5.0/24, or an interface name. An address or a subnet binds each connection to that local source address; an interface name also pins each connection to that interface, so it never leaves through another one, even when the routing or the address changes. A subnet or an interface name is resolved for every connection, so a new DHCP lease is picked up. A connection that cannot be bound fails rather than taking the default route. Empty means the system default route."
+msgstr ""
+
+#empty strings from id 40258 to 40258
+
+#. Name of the add-on type that holds files web apps share
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40259"
+msgid "Web app modules"
+msgstr ""
+
+#. Notification when a web app is run while Kodi cannot show web apps
+#: xbmc/interfaces/builtins/AddonBuiltins.cpp
+msgctxt "#40260"
+msgid "Web apps are not available."
+msgstr ""
+
+#. Label of the category of the video settings Kodi gives web apps
+#: system/settings/webapp.xml
+msgctxt "#40261"
+msgid "Video"
+msgstr ""
+
+#. Help text of the category of the video settings Kodi gives web apps
+#: system/settings/webapp.xml
+msgctxt "#40262"
+msgid "How the app plays video."
+msgstr ""
+
+#. Label of the setting that lets web pages play video decoded in software
+#: system/settings/settings.xml
+#: system/settings/webapp.xml
+msgctxt "#40263"
+msgid "Allow software decoding"
+msgstr ""
+
+#. Help text of the setting that lets a web app play video decoded in software
+#: system/settings/webapp.xml
+msgctxt "#40264"
+msgid "Let the app play video that only a software decoder can decode. Off offers the app only the codecs the hardware decodes, so that an app choosing among several picks one of those; on most devices software decoding cannot keep up with high definition video. Video that a DRM module such as Widevine decodes itself is not affected."
+msgstr ""
+
+#. Label of the category of the HbbTV settings Kodi gives a web app that names a red button
+#: system/settings/webapp.xml
+msgctxt "#40265"
+msgid "HbbTV"
+msgstr ""
+
+#. Help text of the category of the HbbTV settings Kodi gives a web app that names a red button
+#: system/settings/webapp.xml
+msgctxt "#40266"
+msgid "How the app behaves as a broadcaster's HbbTV application."
+msgstr ""
+
+#. Label of the setting that lets the red button hide an HbbTV web app
+#: system/settings/webapp.xml
+msgctxt "#40267"
+msgid "Red button hides the app to show the TV picture"
+msgstr ""
+
+#. Help text of the setting that lets the red button hide an HbbTV web app
+#: system/settings/webapp.xml
+msgctxt "#40268"
+msgid "On a television, the red button hides an HbbTV application so that the broadcast behind it shows. Kodi shows no broadcast behind a web app, so with this off the red button stays inside the app."
+msgstr ""
+
+#. Label of the setting that lets web pages use the DRM of the system, such as Widevine
+#: system/settings/settings.xml
+#: system/settings/webapp.xml
+msgctxt "#40269"
+msgid "Allow DRM-protected video"
+msgstr ""
+
+#. Help text of the setting that lets a web app use the DRM of the system, such as Widevine
+#: system/settings/webapp.xml
+msgctxt "#40270"
+msgid "Let the app play protected video through the DRM of the system, such as Widevine. Off offers the app no DRM, and a service such as YouTube then serves its free video in the clear. Where the DRM decodes video in software, as Widevine does on Linux, small devices may be too slow for high resolutions."
+msgstr ""
+
+#. Progress text while Kodi converts a content filter list to the engine's rules
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40271"
+msgid "Converting the content filter list {0:s}"
+msgstr ""
+
+#. Progress text while the web engine compiles a content filter list
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40272"
+msgid "Compiling the content filter list {0:s}"
+msgstr ""
+
+#. Progress text naming which of a web app's content filter lists the dialog is about
+#: xbmc/cores/WebPlayer/WebPlayer.cpp
+msgctxt "#40273"
+msgid "List {0:d} of {1:d}"
+msgstr ""
+
+#. Help for the setting Allow software decoding of a web app whose pages are HbbTV applications
+#: system/settings/webapp.xml
+msgctxt "#40274"
+msgid "Let the app play video that only a software decoder can decode. As for HbbTV follows the setting of HbbTV applications in the PVR playback settings; Enabled and Disabled decide for this app whichever way that one is set. Off offers the app only the codecs the hardware decodes; on most devices software decoding cannot keep up with high definition video. Video that a DRM module such as Widevine decodes itself is not affected."
+msgstr ""
+
+#. Value of the setting Allow software decoding of a web app whose pages are HbbTV applications
+#: system/settings/webapp.xml
+msgctxt "#40275"
+msgid "As for HbbTV"
+msgstr ""
+
+#. Web OSD button going back in the page's history
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40276"
+msgid "Back"
+msgstr ""
+
+#. Web OSD button going forward in the page's history
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40277"
+msgid "Forward"
+msgstr ""
+
+#. Web OSD button loading the page again
+#: addons/skin.estuary/xml/DialogWebOSD.xml
+msgctxt "#40278"
+msgid "Reload"
+msgstr ""
+
+#. Notification text when an HbbTV application a web app covers waits for a content filter list
+#: xbmc/pvr/hbbtv/PVRHbbTV.cpp
+msgctxt "#40279"
+msgid "The content filter list {0:s} is not ready yet. Start the application again once it is."
+msgstr ""
+
+#. Notification text when an HbbTV application a web app covers needs the DRM setup that opening the web app does
+#: xbmc/pvr/hbbtv/PVRHbbTV.cpp
+msgctxt "#40280"
+msgid "Open this application from Web apps once to set up its DRM component."
+msgstr ""
+
+#. Notification text when several web apps cover one HbbTV application, {0:s} is the list of their ids
+#: xbmc/pvr/hbbtv/PVRHbbTV.cpp
+msgctxt "#40281"
+msgid "The web apps {0:s} cover the same HbbTV application, which opens without them."
+msgstr ""
+
+#empty strings from id 40282 to 40399
 
 # Video versions
 

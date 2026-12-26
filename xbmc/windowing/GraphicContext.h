@@ -124,6 +124,16 @@ public:
   const CRect &GetScissors() const;
   const CRect GetViewWindow() const;
   void SetViewWindow(float left, float top, float right, float bottom);
+  /*!
+   * \brief Show full screen video in a window a feature placed, such as the broadcast an
+   * interactive application scales. The video fills it; aspect ratio, view mode, zoom and shift
+   * do not apply.
+   * \param screenPixels the window in screen pixels; empty for the view window
+   */
+  void SetPlacedVideoWindow(const CRect& screenPixels);
+  //! \brief The placed video window in GUI coordinates while full screen video is shown, empty
+  //! otherwise or while calibrating
+  CRect GetPlacedVideoWindow() const;
   //! \brief Confine the GUI to \p rect, empty for the whole screen. Not persisted, unlike the
   //! overscan calibration. \return whether the confinement changed
   bool SetGuiContentRect(const CRect& rect);
@@ -326,6 +336,7 @@ protected:
   int m_iScreenWidth = 720;
   std::string m_strMediaDir;
   CRect m_videoRect;
+  CRect m_placedVideoWindow; // screen pixels, empty if unused
   CRect m_guiContentRect;
   float m_rasterAspect{0.0f};
   bool m_guiKeepShape{false};

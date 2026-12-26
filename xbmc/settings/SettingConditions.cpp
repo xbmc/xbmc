@@ -15,6 +15,7 @@
 #include "addons/Skin.h"
 #include "addons/addoninfo/AddonType.h"
 #include "application/AppParams.h"
+#include "application/ApplicationComponents.h"
 #include "cores/AudioEngine/Engines/ActiveAE/ActiveAESettings.h"
 #if defined(HAS_WEB_SERVER)
 #include "network/WebServer.h"
@@ -25,6 +26,8 @@
 #include "settings/SettingsComponent.h"
 #include "utils/FontUtils.h"
 #include "utils/StringUtils.h"
+#include "web/WebApp.h"
+#include "web/WebViewManager.h"
 #include "windowing/WinSystem.h"
 
 #ifdef TARGET_WASM
@@ -141,6 +144,36 @@ bool IsHDRDisplay(const std::string& /*condition*/,
                   const SettingConstPtr& /*setting*/)
 {
   return CServiceBroker::GetWinSystem()->IsHDRDisplay();
+}
+
+bool HasWebBackend(const std::string& /*condition*/,
+                   const std::string& /*value*/,
+                   const SettingConstPtr& /*setting*/)
+{
+  return CServiceBroker::GetAppComponents()
+      .GetComponent<KODI::WEB::CWebViewManager>()
+      ->HasBackend();
+}
+
+bool HasWebKeySystems(const std::string& /*condition*/,
+                      const std::string& /*value*/,
+                      const SettingConstPtr& /*setting*/)
+{
+  return KODI::WEB::WebKeySystemsSupported();
+}
+
+bool HasWebSoftwareDecodingChoice(const std::string& /*condition*/,
+                                  const std::string& /*value*/,
+                                  const SettingConstPtr& /*setting*/)
+{
+  return KODI::WEB::WebSoftwareDecodingChoiceSupported();
+}
+
+bool HasWebUplink(const std::string& /*condition*/,
+                  const std::string& /*value*/,
+                  const SettingConstPtr& /*setting*/)
+{
+  return KODI::WEB::WebUplinkSupported();
 }
 
 bool IsMasterUser(const std::string& /*condition*/,
@@ -391,6 +424,9 @@ void CSettingConditions::Initialize()
 #endif
     m_simpleConditions.emplace("has_web_server");
 #endif
+#if defined(HAS_WEB_BACKEND) && defined(HAVE_WAYLAND_SERVER)
+  m_simpleConditions.emplace("has_wayland_web_backend");
+#endif
 #ifdef HAS_FILESYSTEM_SMB
   m_simpleConditions.emplace("has_filesystem_smb");
 #endif
@@ -488,6 +524,10 @@ void CSettingConditions::Initialize()
   m_complexConditions.try_emplace("supportsvideosuperresolution", SupportsVideoSuperResolution);
   m_complexConditions.try_emplace("supportsdolbyvision", SupportsDolbyVision);
   m_complexConditions.try_emplace("ishdrdisplay", IsHDRDisplay);
+  m_complexConditions.try_emplace("haswebbackend", HasWebBackend);
+  m_complexConditions.try_emplace("haswebkeysystems", HasWebKeySystems);
+  m_complexConditions.try_emplace("haswebsoftwaredecodingchoice", HasWebSoftwareDecodingChoice);
+  m_complexConditions.try_emplace("haswebuplink", HasWebUplink);
   m_complexConditions.try_emplace("ismasteruser", IsMasterUser);
   m_complexConditions.try_emplace("hassubtitlesfontextensions", HasSubtitlesFontExtensions);
   m_complexConditions.try_emplace("profilecanwritedatabase", ProfileCanWriteDatabase);

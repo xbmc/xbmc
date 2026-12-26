@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,11 @@ struct AudioStreamInfo;
 struct VideoStreamInfo;
 struct SubtitleStreamInfo;
 struct TextCacheStruct_t;
+
+namespace KODI::WEB
+{
+struct WebMediaState;
+}
 
 class CApplicationPlayer : public IApplicationComponent
 {
@@ -75,6 +81,38 @@ public:
   bool Supports(ERENDERFEATURE feature) const;
   bool IsExternalPlaying() const;
   bool IsRemotePlaying() const;
+  bool IsWebPlaying() const;
+
+  //! What the media of the web player's page hold, for the features that present a web app by its
+  //! page; nothing while no web player plays.
+  std::optional<KODI::WEB::WebMediaState> GetWebPageMedia() const;
+
+  //! The web player's page shows its video on Kodi's video layer, where video controls show it.
+  bool IsShowingWebPageVideo() const;
+
+  //! Sends the web player's page its play/pause key, as JSON-RPC's Player.PlayPause does.
+  static void SendWebPagePlayPause();
+
+  //! What SetWebPagePlaying() did.
+  enum class WebPageKey
+  {
+    NONE, //!< no web player plays
+    SENT, //!< the key went, as the page's media play other than asked
+    KEPT, //!< no key went, as the page's media play as asked
+  };
+
+  //! What SetWebPagePlaying() does for the web player's \p page and the request \p playing.
+  static WebPageKey WebPageKeyFor(const std::optional<KODI::WEB::WebMediaState>& page,
+                                  bool playing);
+
+  //! Sends the web player's page its play/pause key if the page's media play other than
+  //! \p playing asks; runs on the application thread.
+  WebPageKey SetWebPagePlaying(bool playing);
+
+  //! Ask the engine of the web player's page to pause or resume its media, on the application
+  //! thread; false while no web player plays or if its engine has no such request. Advisory: the
+  //! effect shows only in GetWebPageMedia().
+  bool RequestWebPagePaused(bool paused);
 
   /*!
    * \brief Get the name of the player in use
@@ -101,6 +139,8 @@ public:
   float GetPercentage() const;
   std::string GetPlayerState();
   KODI::PLAYLIST::Id GetPreferredPlaylist() const;
+  //! The playlist of a player that plays video, or else audio, as GetPreferredPlaylist() names it
+  static KODI::PLAYLIST::Id PreferredPlaylistOf(bool video, bool audio);
   int GetSubtitleDelay() const;
   int GetSubtitle();
   void GetSubtitleCapabilities(std::vector<IPlayerSubtitleCaps>& caps) const;
@@ -172,6 +212,7 @@ public:
   void SetAudioStream(int iStream);
   void SetAVDelay(float fValue = 0.0f);
   void SetBookmarks(const std::vector<std::chrono::milliseconds>& bookmarks);
+  void SetDecodersReleased(bool released);
   void SetDynamicRangeCompression(long drc);
   void NotifyAudioChainReady();
   void SetMute(bool bOnOff);

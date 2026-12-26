@@ -79,6 +79,25 @@ std::vector<KODI::LANGUAGE::CLanguageTag> ParseLanguages(const std::string& text
 
   return languages;
 }
+
+bool IsWebApp(const tinyxml2::XMLElement* addon)
+{
+  for (const auto* extension = addon->FirstChildElement("extension"); extension != nullptr;
+       extension = extension->NextSiblingElement("extension"))
+  {
+    const std::string point = StringUtils::CreateFromCString(extension->Attribute("point"));
+    if (ADDON::CAddonInfo::TranslateType(point) == ADDON::AddonType::WEBAPP)
+      return true;
+  }
+  return false;
+}
+
+std::string GetAssetPath(const std::string& basePath, const std::string& asset, bool mayBeRemote)
+{
+  if (mayBeRemote && URIUtils::IsProtocol(asset, "https"))
+    return asset;
+  return URIUtils::AddFileToFolder(basePath, asset);
+}
 }
 
 namespace ADDON
@@ -434,6 +453,8 @@ bool CAddonInfoBuilder::ParseXML(const AddonInfoPtr& addon,
 
   addon->m_profilePath = StringUtils::Format("special://profile/addon_data/{}/", addon->m_id);
 
+  const bool remoteAssets = IsWebApp(element);
+
   /*
    * Parse addon.xml:
    * <extension>
@@ -487,33 +508,37 @@ bool CAddonInfoBuilder::ParseXML(const AddonInfoPtr& addon,
           if (value == KODI::ART::TYPE::ICON)
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_icon = URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_icon = GetAssetPath(assetBasePath, elementsAssets->GetText(), remoteAssets);
           }
           else if (value == "screenshot")
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_screenshots.emplace_back(URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText()));
+              addon->m_screenshots.emplace_back(
+                  GetAssetPath(assetBasePath, elementsAssets->GetText(), remoteAssets));
           }
           else if (value == KODI::ART::TYPE::FANART)
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_art[value] = URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_art[value] =
+                  GetAssetPath(assetBasePath, elementsAssets->GetText(), remoteAssets);
           }
           else if (value == KODI::ART::TYPE::BANNER)
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_art[value] = URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_art[value] =
+                  GetAssetPath(assetBasePath, elementsAssets->GetText(), remoteAssets);
           }
           else if (value == "clearlogo")
           {
             if (elementsAssets->GetText() != nullptr)
-              addon->m_art[value] = URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+              addon->m_art[value] =
+                  GetAssetPath(assetBasePath, elementsAssets->GetText(), remoteAssets);
           }
           else if (value == KODI::ART::TYPE::THUMB)
           {
             if (elementsAssets->GetText() != nullptr)
               addon->m_art[value] =
-                  URIUtils::AddFileToFolder(assetBasePath, elementsAssets->GetText());
+                  GetAssetPath(assetBasePath, elementsAssets->GetText(), remoteAssets);
           }
         }
       }
@@ -800,7 +825,8 @@ bool CAddonInfoBuilder::ParseXMLExtension(CAddonExtensions& addonExt,
         childExtension.emplace_back(id, SExtValue(childElementText));
       }
 
-      if (!childExtension.empty())
+      // an element such as <hbbtv/> tells by being there
+      if (!childExtension.empty() || !childElement->FirstChildElement())
         addonExt.m_values.emplace_back(id, std::move(childExtension));
 
       if (childElementText.empty())

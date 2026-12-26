@@ -31,4 +31,10 @@ set(HEADERS CharsetConverter.h
             WIN32Util.h
             WindowHelper.h)
 
+if(HAS_WEB_BACKEND)
+  list(APPEND SOURCES WebBackendWin32.cpp
+                      WebBackendWin32Host.cpp)
+  list(APPEND HEADERS WebBackendWin32.h)
+endif()
+
 core_add_library(platform_win32)

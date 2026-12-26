@@ -15,6 +15,7 @@
 #include "windowing/Resolution.h"
 #include "windowing/gbm/GBMUtils.h"
 
+#include <atomic>
 #include <utility>
 #include <vector>
 
@@ -74,12 +75,17 @@ public:
   CDRMCrtc* GetCrtc() const { return m_crtc; }
   CDRMConnector* GetConnector() const { return m_connector; }
   std::vector<outputformat>& GetOutputFormats() { return m_output_formats; }
-  bool FindGuiPlane(uint32_t format, uint64_t modifier);
-  bool FindVideoPlane(uint32_t format, uint64_t modifier);
+  //! \brief The plane between the video and the GUI plane that shows a page, or nullptr
+  CDRMPlane* GetOverlayPlane() const { return m_overlay_plane; }
+  //! \brief Give the planes their roles, see ChoosePlaneRoles(), tested with a buffer of the GUI
+  bool FindGuiPlane(uint32_t format, uint64_t modifier, struct gbm_bo* bo);
+  bool UpdateDirectToPlane();
+  bool DirectToPlaneChanged() const;
+  bool IsDirectToPlane() const { return m_directToPlane; }
   bool FindVideoAndGuiPlane(uint32_t format, uint64_t modifier, uint64_t width, uint64_t height);
-  // FindGuiPlane never releases a D2P video plane reservation; a caller that
-  // means "video is over" states it here before revalidating the gui plane.
   void ReleaseVideoPlane() { m_video_plane = nullptr; }
+  //! \brief The formats and modifiers FindVideoAndGuiPlane() can take for video
+  std::vector<std::pair<uint32_t, uint64_t>> GetVideoFormats();
   bool HasQuirk(int quirk) const { return m_drm_quirks & quirk; }
 
   std::vector<std::string> GetConnectedConnectorNames();
@@ -98,6 +104,14 @@ public:
 protected:
   bool OpenDrm(bool needConnector);
   drm_fb* DrmFbGetFromBo(struct gbm_bo* bo);
+  //! \brief Whether commits place planes, so that planes other than the GUI plane have a role
+  virtual bool StacksPlanes() const { return false; }
+  //! \brief Whether the crtc takes the planes stacked and showing: the GUI plane \p fb, the page
+  //!        plane and, when \p lit, the video plane a framebuffer of their own
+  virtual bool TestPlaneRoles(const PlaneRoles& roles, CDRMCrtc* crtc, uint32_t fb, bool lit)
+  {
+    return false;
+  }
 
   int m_fd{-1};
   CDRMConnector* m_connector{nullptr};
@@ -107,6 +121,9 @@ protected:
   CDRMCrtc* m_orig_crtc{nullptr};
   CDRMPlane* m_video_plane{nullptr};
   CDRMPlane* m_gui_plane{nullptr};
+  std::atomic<CDRMPlane*> m_overlay_plane{nullptr};
+  // zpos levels of the plane roles, for the next commit to carry
+  PlaneLevels m_plane_levels;
   drmModeModeInfo* m_mode = nullptr;
 
   int m_width = 0;
@@ -118,6 +135,12 @@ protected:
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 
 private:
+  PlaneAbilities GetPlaneAbilities(CDRMPlane* plane,
+                                   CDRMCrtc* crtc,
+                                   uint32_t format,
+                                   uint64_t modifier);
+  CDRMPlane* GetPlane(uint32_t id) const;
+  bool GuiPlaneBlends() const;
   bool FindConnector();
   bool FindEncoder();
   bool FindCrtc();
@@ -129,6 +152,9 @@ private:
   int m_renderFd{-1};
   const char* m_renderDevicePath{nullptr};
 
+  // takes a video under the GUI plane; m_video_plane while one shows on it
+  std::atomic<CDRMPlane*> m_video_role_plane{nullptr};
+  std::atomic<bool> m_directToPlane{false};
   int m_drm_quirks{0};
   std::vector<std::unique_ptr<CDRMConnector>> m_connectors;
   std::vector<std::unique_ptr<CDRMEncoder>> m_encoders;

@@ -1,5 +1,6 @@
 set(SOURCES Peripheral.cpp
             PeripheralBluetooth.cpp
+            PeripheralCecPlayback.cpp
             PeripheralDisk.cpp
             PeripheralHID.cpp
             PeripheralImon.cpp
@@ -12,6 +13,7 @@ set(SOURCES Peripheral.cpp
 
 set(HEADERS Peripheral.h
             PeripheralBluetooth.h
+            PeripheralCecPlayback.h
             PeripheralDisk.h
             PeripheralHID.h
             PeripheralImon.h

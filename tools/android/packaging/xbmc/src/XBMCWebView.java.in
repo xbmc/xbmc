@@ -1,0 +1,1079 @@
+package @APP_PACKAGE@;
+
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.KeyCharacterMap;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeProvider;
+import android.webkit.ConsoleMessage;
+import android.webkit.CookieManager;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.ProfileStore;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebStorageCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Web views of Kodi: a WebView, which a shown view hands to the page layer of Kodi's window
+ * system. The static entry points may be called from any thread; the views live on the UI thread.
+ * The layer offers the view the keys and pointer input of its window, and passes what the view
+ * declines on to Kodi.
+ */
+public class XBMCWebView extends WebView
+{
+  // Results of _key, the values of KODI::WEB::WebKeyTarget
+  private static final int KEY_TARGET_PAGE = 0;
+  private static final int KEY_TARGET_KODI = 1;
+  private static final int KEY_TARGET_NONE = 2;
+  private static final int KEY_TARGET_HOLD = 3;
+
+  // Arguments of navigate, the values of KODI::WEB::WebNavigation
+  private static final int NAVIGATION_BACK = 0;
+  private static final int NAVIGATION_FORWARD = 1;
+  private static final int NAVIGATION_RELOAD = 2;
+
+  // Linux input event codes KEY_ENTER and KEY_ESC, which Chromium maps to the DOM codes "Enter"
+  // and "Escape".
+  private static final int SCANCODE_ENTER = 28;
+  private static final int SCANCODE_ESCAPE = 1;
+
+  // The WebView has no content blocker: every document asks Kodi for the style that hides what
+  // the content rules hide in it.
+  private static final String CONTENT_FILTER_HANDLER = "kodiContentFilter";
+  private static final String CONTENT_FILTER_SCRIPT =
+      "(function(){var h=window." + CONTENT_FILTER_HANDLER + ";if(!h)return;"
+      + "h.onmessage=function(e){var s=document.createElement('style');s.textContent=e.data;"
+      + "var r=document.head||document.documentElement;if(r){r.appendChild(s);return;}"
+      + "document.addEventListener('DOMContentLoaded',function(){document.head.appendChild(s);});};"
+      + "h.postMessage(location.href);})();\n";
+
+  // Chromium hands a media key the page leaves to the system, which sends it to Kodi's media
+  // session as well. The page gets the key all the same, marked handled.
+  private static final String MEDIA_KEYS_SCRIPT =
+      "['keydown','keyup'].forEach(function(t){window.addEventListener(t,function(e){"
+      + "if(/^(Media|HeadsetHook$|Eject$|MicrophoneVolumeMute$)/.test(e.key))e.preventDefault();"
+      + "},true);});\n";
+
+  private static native void _viewCreated(int view);
+  private static native void _viewUnavailable(int view, String reason);
+  private static native void _viewClosed(int view);
+  private static native void _viewExit(int view);
+  private static native void _newDocument(int view, String url);
+  private static native void _url(int view, String url);
+  // UTF-8
+  private static native void _title(int view, byte[] title);
+  private static native void _history(int view, boolean canGoBack, boolean canGoForward);
+  // UTF-8 in both directions, null for no answer.
+  private static native byte[] _pageRequest(int view, byte[] body);
+  // Returns {String url, String mimeType, String charset, byte[] body, String[] cookies}, null
+  // to load the document in the WebView.
+  private static native Object[] _documentRequest(int view, String url, String cookies);
+  // Returns {String mimeType, String charset, byte[] body, String cacheControl or null}, null if
+  // there is no such resource.
+  private static native Object[] _resourceRequest(int view, String url);
+  private static native int _key(int view, int keyCode, int metaState, boolean down,
+                                 boolean repeat);
+  private static native void _keyHeld(int view);
+  private static native void _input(int view);
+  private static native void _mediaReport(int view, String report);
+  // Whether the content rules of the view block the request.
+  private static native boolean _blocks(int view, String url, String topUrl, boolean mainFrame,
+                                        String method, String accept, boolean range,
+                                        boolean ping);
+  // The style that hides what the content rules of the view hide in a document, null for none.
+  private static native String _hiddenStyle(int view, String url, String topUrl,
+                                            boolean mainFrame);
+  private static native int _keyHoldTime();
+  private static native boolean _selectsLikeEnter(int keyCode);
+  // Hands the view to the page layer Kodi shows it in, and takes it from the one before.
+  private static native void _handOver(int view, View webView);
+  private static native void _viewDestroyed(int view);
+  private static native void _storageCleared(String storageProfile);
+  private static native void _log(String message);
+
+  // Chromium calls its display code from the UI thread whichever thread it runs on, as it takes
+  // the configuration changes of the display's window context there.
+  private static final Handler sHandler = new Handler(Looper.getMainLooper());
+  // Used on the views' thread only.
+  private static final Map<Integer, XBMCWebView> sViews = new HashMap<>();
+  private static CountDownLatch sWarmup = null;
+  // Built by the warm-up for the first view, so its opening does not stall the video. It is set
+  // up by the view that takes it, in that view's profile.
+  private static XBMCWebView sSpareView = null;
+
+  private int mId = 0;
+  // Read on the WebView's thread for requests.
+  private volatile String mPageRequestPrompt = "";
+  private volatile Set<String> mOwnedSchemes = Collections.emptySet();
+  // Pages load the resources of the owned schemes from http(s)://<host>/<scheme>/<path>.
+  private volatile String mOwnedSchemeHost = "";
+  private volatile boolean mDocumentRequests = false;
+  private volatile boolean mEncryptedMedia = false;
+  private volatile String mDocumentStart = "";
+  private volatile boolean mContentFilters = false;
+  // The URL of the main frame's document; the WebView's own getter is for its thread only.
+  private volatile String mTopUrl = "";
+  private volatile CookieManager mCookies = null;
+  private final Map<String, String> mLoadHeaders = new HashMap<>();
+  // Key down kept until its release or until the key counts as held.
+  private KeyEvent mKeptKey = null;
+  // Key event on its way to Kodi through the window of the page layer.
+  private KeyEvent mDeclined = null;
+  private boolean mTakesPointer = false;
+  private int mViewportWidth = 0;
+  private int mViewportHeight = 0;
+
+  private static void runOnViews(Runnable runnable)
+  {
+    sHandler.post(runnable);
+  }
+
+  private static void awaitUninterruptibly(CountDownLatch latch)
+  {
+    boolean interrupted = false;
+    while (true)
+    {
+      try
+      {
+        latch.await();
+        break;
+      }
+      catch (InterruptedException e)
+      {
+        interrupted = true;
+      }
+    }
+    if (interrupted)
+      Thread.currentThread().interrupt();
+  }
+
+  public static void prepare(boolean wait)
+  {
+    CountDownLatch warmup;
+    synchronized (XBMCWebView.class)
+    {
+      if (sWarmup == null)
+      {
+        sWarmup = new CountDownLatch(1);
+        startWarmup(sWarmup);
+      }
+      warmup = sWarmup;
+    }
+    if (wait)
+      awaitUninterruptibly(warmup);
+  }
+
+  private static void startWarmup(final CountDownLatch warmup)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        try
+        {
+          // The activity the view would belong to is going.
+          if (Main.isShuttingDown())
+            return;
+          _log("starting WebView runtime");
+          sSpareView = new XBMCWebView(Main.MainActivity);
+          if (!hasStorageProfiles())
+            _log("WebView without profiles: the views of all storage profiles share one store");
+        }
+        catch (Exception e)
+        {
+          _log("starting WebView runtime failed: " + e);
+        }
+        finally
+        {
+          warmup.countDown();
+        }
+      }
+    });
+  }
+
+  public static void open(final int view, final byte[] setup)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = null;
+        try
+        {
+          final JSONObject json = new JSONObject(new String(setup, StandardCharsets.UTF_8));
+          if (!json.optString("uplink").isEmpty())
+          {
+            _viewUnavailable(view, "the WebView cannot bind connections to an uplink");
+            return;
+          }
+          webView = takeSpareView();
+          webView.setUp(json.getString("storageProfile"));
+          webView.configure(view, json);
+        }
+        catch (Exception e)
+        {
+          if (webView != null)
+            webView.destroy();
+          _viewUnavailable(view, e.toString());
+          return;
+        }
+        sViews.put(view, webView);
+        _viewCreated(view);
+      }
+    });
+  }
+
+  public static void close(final int view)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.remove(view);
+        if (webView == null)
+          return;
+        _log("closing view " + view);
+        webView.destroyView();
+        _viewClosed(view);
+      }
+    });
+  }
+
+  // Kodi's threads never wait for the UI thread, which waits for them as the activity goes.
+  public static void closeAll()
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        destroyViews();
+      }
+    });
+  }
+
+  // On the UI thread before the activity waits for Kodi's threads to end: no view outlives the
+  // activity, and a thread waiting for the warm-up goes on.
+  public static void shutdown()
+  {
+    destroyViews();
+    synchronized (XBMCWebView.class)
+    {
+      if (sWarmup != null)
+        sWarmup.countDown();
+    }
+  }
+
+  private static void destroyViews()
+  {
+    for (XBMCWebView webView : new ArrayList<>(sViews.values()))
+      webView.destroyView();
+    sViews.clear();
+  }
+
+  public static void load(final int view, final String url)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView == null)
+          return;
+        _log("view " + view + " loading");
+        webView.loadUrl(url, webView.mLoadHeaders);
+      }
+    });
+  }
+
+  public static void navigate(final int view, final int navigation)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView == null)
+          return;
+        if (navigation == NAVIGATION_BACK && webView.canGoBack())
+          webView.goBack();
+        else if (navigation == NAVIGATION_FORWARD && webView.canGoForward())
+          webView.goForward();
+        else if (navigation == NAVIGATION_RELOAD)
+          webView.reload();
+      }
+    });
+  }
+
+  public static void setPointerInput(final int view, final boolean page)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView == null)
+          return;
+        webView.mTakesPointer = page;
+        // The layer's window takes pointer input while the page does.
+        _handOver(view, webView);
+      }
+    });
+  }
+
+  // The view goes to the page layer Kodi shows it in, or leaves its layer if Kodi hides it.
+  public static void show(final int view)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView != null)
+          _handOver(view, webView);
+      }
+    });
+  }
+
+  public static void evaluate(final int view, final byte[] script)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView != null)
+          webView.evaluateJavascript(new String(script, StandardCharsets.UTF_8), null);
+      }
+    });
+  }
+
+  // A key of a remote that reached Kodi by other means, as the page's own key event.
+  public static void sendKey(final int view, final int keyCode, final int scanCode,
+                             final boolean down)
+  {
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        XBMCWebView webView = sViews.get(view);
+        if (webView == null)
+          return;
+        final long now = SystemClock.uptimeMillis();
+        webView.deliverToPage(new KeyEvent(now, now,
+                                           down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP,
+                                           keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD,
+                                           scanCode, 0, InputDevice.SOURCE_KEYBOARD));
+      }
+    });
+  }
+
+  // Each storage profile in a WebView profile of its own, whose data can also be discarded while
+  // the profile is loaded.
+  public static boolean hasStorageProfiles()
+  {
+    return WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        && WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA);
+  }
+
+  // Kodi asks only while no view of the profile is open. Answered with _storageCleared().
+  public static void clearStorage(final String name, final String storageProfile)
+  {
+    // The WebView runtime starts on the views' thread before its profiles are used.
+    prepare(false);
+    runOnViews(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        final ProfileStore store = ProfileStore.getInstance();
+        try
+        {
+          store.deleteProfile(name);
+          _storageCleared(storageProfile);
+          return;
+        }
+        catch (IllegalStateException e)
+        {
+          // A profile a view used stays loaded until the process ends and cannot be deleted.
+        }
+        WebStorageCompat.deleteBrowsingData(store.getProfile(name).getWebStorage(), sHandler::post,
+                                            new Runnable()
+                                            {
+                                              @Override
+                                              public void run()
+                                              {
+                                                _storageCleared(storageProfile);
+                                              }
+                                            });
+      }
+    });
+  }
+
+  private static XBMCWebView takeSpareView()
+  {
+    XBMCWebView view = sSpareView;
+    sSpareView = null;
+    return view != null ? view : new XBMCWebView(Main.MainActivity);
+  }
+
+  private XBMCWebView(Main activity)
+  {
+    super(activity);
+  }
+
+  // The WebView takes a profile only before any other use, attaching it to the view hierarchy
+  // aside. An empty name keeps the default profile.
+  private void setUp(String profile)
+  {
+    if (!profile.isEmpty() && hasStorageProfiles())
+    {
+      WebViewCompat.setProfile(this, profile);
+      mCookies = WebViewCompat.getProfile(this).getCookieManager();
+      _log("view in WebView profile " + profile);
+    }
+    else
+      mCookies = CookieManager.getInstance();
+
+    setFocusable(true);
+    setFocusableInTouchMode(true);
+
+    WebSettings settings = getSettings();
+    settings.setJavaScriptEnabled(true);
+    settings.setDomStorageEnabled(true);
+    settings.setMediaPlaybackRequiresUserGesture(false);
+    settings.setUseWideViewPort(true);
+    settings.setLoadWithOverviewMode(false);
+    settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+    setWebChromeClient(new ChromeClient());
+    setWebViewClient(new ViewClient());
+  }
+
+  // With an accessibility service enabled, which many Android TV launchers and key remappers
+  // do, building the page's accessibility tree on first focus stalled Kodi's video.
+  @Override
+  public AccessibilityNodeProvider getAccessibilityNodeProvider()
+  {
+    return null;
+  }
+
+  private void configure(int id, JSONObject setup) throws Exception
+  {
+    mId = id;
+
+    String userAgent = setup.optString("userAgent");
+    if (!userAgent.isEmpty())
+      getSettings().setUserAgentString(userAgent);
+    if (setup.optBoolean("transparent"))
+      setBackgroundColor(Color.TRANSPARENT);
+
+    JSONArray headers = setup.getJSONArray("loadHeaders");
+    for (int i = 0; i < headers.length(); ++i)
+      mLoadHeaders.put(headers.getJSONArray(i).getString(0), headers.getJSONArray(i).getString(1));
+
+    Set<String> schemes = new HashSet<>();
+    JSONArray owned = setup.getJSONArray("ownedSchemes");
+    for (int i = 0; i < owned.length(); ++i)
+      schemes.add(owned.getString(i));
+    mOwnedSchemes = schemes;
+    mOwnedSchemeHost = setup.getString("ownedSchemeHost");
+
+    // As on WPE, a view without a stated viewport lays out at the window's size in pixels.
+    int viewportWidth = setup.optInt("viewportWidth");
+    int viewportHeight = setup.optInt("viewportHeight");
+    if (viewportWidth <= 0 || viewportHeight <= 0)
+    {
+      Rect display = Main.MainActivity.getDisplayRect();
+      viewportWidth = display.width();
+      viewportHeight = display.height();
+    }
+    mViewportWidth = viewportWidth;
+    mViewportHeight = viewportHeight;
+    placeViewport(getWidth());
+    JSONArray scripts = setup.getJSONArray("documentStartScripts");
+    boolean everyDocument = addEveryDocumentScripts(viewportWidth, viewportHeight, scripts,
+                                                    !setup.optBoolean("documentRequests"));
+    mDocumentStart = documentStart(viewportWidth, viewportHeight, scripts, everyDocument);
+    mPageRequestPrompt = setup.optString("pageRequestPrompt");
+    mDocumentRequests = setup.optBoolean("documentRequests");
+    mEncryptedMedia = setup.optBoolean("encryptedMedia");
+    mContentFilters = setup.optBoolean("contentFilters");
+    if (mContentFilters)
+      addHiddenStyles();
+    addMediaReports(setup.getString("mediaReportHandler"), setup.getString("mediaReportScript"));
+  }
+
+  // Without a message listener the requests are still matched, but nothing of a document is
+  // hidden.
+  private void addHiddenStyles()
+  {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+    {
+      _log("view " + mId + ": the WebView hides no elements of the content rules");
+      return;
+    }
+
+    Set<String> everyOrigin = Collections.singleton("*");
+    WebViewCompat.addWebMessageListener(this, CONTENT_FILTER_HANDLER, everyOrigin,
+        new WebViewCompat.WebMessageListener()
+        {
+          @Override
+          public void onPostMessage(WebView view, WebMessageCompat message, Uri sourceOrigin,
+                                    boolean isMainFrame, JavaScriptReplyProxy replyProxy)
+          {
+            String url = message.getData();
+            if (url == null)
+              return;
+            String style = _hiddenStyle(mId, url, isMainFrame ? url : mTopUrl, isMainFrame);
+            if (style != null)
+              replyProxy.postMessage(style);
+          }
+        });
+    WebViewCompat.addDocumentStartJavaScript(this, CONTENT_FILTER_SCRIPT, everyOrigin);
+  }
+
+  // The script reports what the media of every frame do, which Kodi counts as activity while they
+  // play. Without a message listener the WebView reports nothing.
+  private void addMediaReports(String handler, String script)
+  {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+    {
+      _log("view " + mId + ": the WebView reports no media state of the page");
+      return;
+    }
+
+    Set<String> everyOrigin = Collections.singleton("*");
+    WebViewCompat.addWebMessageListener(this, handler, everyOrigin,
+        new WebViewCompat.WebMessageListener()
+        {
+          @Override
+          public void onPostMessage(WebView view, WebMessageCompat message, Uri sourceOrigin,
+                                    boolean isMainFrame, JavaScriptReplyProxy replyProxy)
+          {
+            String report = message.getData();
+            if (report != null)
+              _mediaReport(mId, report);
+          }
+        });
+    WebViewCompat.addDocumentStartJavaScript(this, script, everyOrigin);
+  }
+
+  // The page is zoomed so that its viewport fills the width the page layer lays the view out at.
+  private void placeViewport(int width)
+  {
+    if (mViewportWidth <= 0 || width <= 0)
+      return;
+
+    // setInitialScale() takes a percentage of the WebView's own pixels.
+    setInitialScale(Math.round(width * 100f / mViewportWidth));
+  }
+
+  @Override
+  protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight)
+  {
+    super.onSizeChanged(width, height, oldWidth, oldHeight);
+    placeViewport(width);
+  }
+
+  // Unconstrained, the view measures the viewport its pages are written for, whose aspect ratio
+  // the page layer lays it out at.
+  @Override
+  protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec)
+  {
+    if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+        && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED
+        && mViewportWidth > 0 && mViewportHeight > 0)
+      setMeasuredDimension(mViewportWidth, mViewportHeight);
+    else
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+  }
+
+  // Where the WebView runs scripts at document start, the screen script and the scripts for every
+  // frame run in every document of the view, also in those it loads itself. False where it does
+  // not: then they go into the documents supplied by the owner only. The scripts for the main
+  // frame go there too, so a view whose owner supplies no documents gets them in every document,
+  // run in the top frame only; a guard does that, which keeps their top-level let, const and
+  // class declarations to the script.
+  private boolean addEveryDocumentScripts(int viewportWidth, int viewportHeight,
+                                          JSONArray scripts, boolean mainFrameScripts)
+      throws Exception
+  {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+      return false;
+
+    Set<String> everyOrigin = Collections.singleton("*");
+    WebViewCompat.addDocumentStartJavaScript(this, MEDIA_KEYS_SCRIPT, everyOrigin);
+    if (viewportWidth > 0 && viewportHeight > 0)
+    {
+      WebViewCompat.addDocumentStartJavaScript(this, viewportScript(viewportWidth), everyOrigin);
+      WebViewCompat.addDocumentStartJavaScript(this, screenScript(viewportWidth, viewportHeight),
+                                               everyOrigin);
+    }
+    for (int i = 0; i < scripts.length(); ++i)
+    {
+      JSONObject script = scripts.getJSONObject(i);
+      if (script.optBoolean("allFrames"))
+        WebViewCompat.addDocumentStartJavaScript(this, script.getString("source"), everyOrigin);
+      else if (mainFrameScripts)
+        WebViewCompat.addDocumentStartJavaScript(
+            this, "if (window === window.top) {\n" + script.getString("source") + "\n}\n",
+            everyOrigin);
+    }
+    return true;
+  }
+
+  // What goes right after <head> of the documents supplied by the owner: the viewport, and the
+  // scripts that run at document start, except those already run in every document.
+  private static String documentStart(int viewportWidth, int viewportHeight, JSONArray scripts,
+                                      boolean everyDocument) throws Exception
+  {
+    StringBuilder injection = new StringBuilder();
+    if (viewportWidth > 0 && viewportHeight > 0 && !everyDocument)
+      injection.append("<meta name=\"viewport\" content=\"width=").append(viewportWidth)
+          .append("\"/>");
+
+    StringBuilder script = new StringBuilder();
+    if (viewportWidth > 0 && viewportHeight > 0 && !everyDocument)
+      script.append(screenScript(viewportWidth, viewportHeight));
+    for (int i = 0; i < scripts.length(); ++i)
+    {
+      JSONObject entry = scripts.getJSONObject(i);
+      if (!everyDocument || !entry.optBoolean("allFrames"))
+        script.append(entry.getString("source")).append('\n');
+    }
+    // CDATA keeps the script intact in XHTML documents.
+    if (script.length() > 0)
+      injection.append("<script>//<![CDATA[\n").append(script).append("\n//]]></script>");
+    return injection.toString();
+  }
+
+  // Without the element the page lays out at 980 pixels; the page's own one is kept to the width,
+  // as other backends zoom the view to the viewport whatever the page declares.
+  private static String viewportScript(int width)
+  {
+    return "if (window === window.top) {\n"
+        + "(function () {\n"
+        + "  var content = 'width=" + width + "';\n"
+        + "  function keep(node) {\n"
+        + "    if (node.localName === 'meta' && node.name.toLowerCase() === 'viewport'\n"
+        + "        && node.content !== content)\n"
+        + "      node.content = content;\n"
+        + "  }\n"
+        + "  var meta = document.createElement('meta');\n"
+        + "  meta.name = 'viewport';\n"
+        + "  meta.content = content;\n"
+        + "  document.documentElement.appendChild(meta);\n"
+        + "  new MutationObserver(function (records) {\n"
+        + "    records.forEach(function (record) {\n"
+        + "      if (record.type === 'attributes')\n"
+        + "        keep(record.target);\n"
+        + "      record.addedNodes.forEach(keep);\n"
+        + "    });\n"
+        + "  }).observe(document, {childList: true, subtree: true, attributes: true,\n"
+        + "                        attributeFilter: ['name', 'content']});\n"
+        + "})();\n"
+        + "}\n";
+  }
+
+  // Pages size full screen content by the screen, which here is the viewport. The WebView
+  // reports the display in device independent pixels instead.
+  private static String screenScript(int width, int height)
+  {
+    return "[['width'," + width + "],['height'," + height + "],"
+        + "['availWidth'," + width + "],['availHeight'," + height + "]]"
+        + ".forEach(function(p){Object.defineProperty(screen,p[0],{get:function(){return p[1];}});});\n";
+  }
+
+  private void destroyView()
+  {
+    mKeptKey = null;
+    _viewDestroyed(mId);
+    stopLoading();
+    // The WebView writes cookies on a schedule of its own, which the end of the process may cut
+    // short.
+    if (mCookies != null)
+      mCookies.flush();
+    destroy();
+  }
+
+  // The keys of the page layer's window, whichever view in it has the focus. False leaves the key
+  // to Kodi.
+  public boolean takeKey(KeyEvent event)
+  {
+    if (event == mDeclined)
+      return false;
+
+    final int action = event.getAction();
+    if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)
+      return true;
+
+    final boolean down = action == KeyEvent.ACTION_DOWN;
+    final int keyCode = event.getKeyCode();
+    final int target = _key(mId, keyCode, event.getMetaState(), down, event.getRepeatCount() > 0);
+
+    KeyEvent kept = null;
+    if (!down && mKeptKey != null && mKeptKey.getKeyCode() == keyCode)
+    {
+      kept = mKeptKey;
+      mKeptKey = null;
+    }
+
+    switch (target)
+    {
+      case KEY_TARGET_HOLD:
+        keepKey(event);
+        return true;
+      case KEY_TARGET_PAGE:
+        if (kept != null)
+          deliverToPage(kept);
+        deliverToPage(event);
+        return true;
+      case KEY_TARGET_KODI:
+        if (kept != null)
+          declineKey(kept);
+        return false;
+      default:
+        return true;
+    }
+  }
+
+  // A key the page declines goes on to Kodi, so a press kept until its release takes that way
+  // through the window of the page layer.
+  private void declineKey(KeyEvent event)
+  {
+    final View window = getRootView();
+    if (window == this)
+      return;
+    mDeclined = event;
+    window.dispatchKeyEvent(event);
+    mDeclined = null;
+  }
+
+  // Pointer and touch input the page takes never reaches Kodi, which counts input as activity.
+  public boolean takePointerEvent(MotionEvent event)
+  {
+    if (!mTakesPointer)
+      return false;
+    _input(mId);
+    return true;
+  }
+
+  public boolean takesPointer()
+  {
+    return mTakesPointer;
+  }
+
+  private void keepKey(final KeyEvent event)
+  {
+    mKeptKey = event;
+    sHandler.postDelayed(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        if (mKeptKey != event)
+          return;
+        mKeptKey = null;
+        _keyHeld(mId);
+      }
+    }, _keyHoldTime());
+  }
+
+  private void deliverToPage(KeyEvent event)
+  {
+    // The select key of a remote carries no character, so the page would see a keydown
+    // without the keypress a keyboard's Enter produces. Hand it over as Enter, with the
+    // scan code of an Enter key: without one the page sees an empty 'code', which some pages
+    // replace by an untrusted copy that activates no button.
+    if (event.getKeyCode() != KeyEvent.KEYCODE_ENTER && _selectsLikeEnter(event.getKeyCode()))
+      event = withKey(event, KeyEvent.KEYCODE_ENTER, SCANCODE_ENTER);
+    // The WebView keeps Back for the system and never shows it to the page; pages take Escape as
+    // back, as they get it on macOS.
+    else if (event.getKeyCode() == KeyEvent.KEYCODE_BACK)
+      event = withKey(event, KeyEvent.KEYCODE_ESCAPE, SCANCODE_ESCAPE);
+    dispatchKeyEvent(event);
+  }
+
+  private static KeyEvent withKey(KeyEvent event, int keyCode, int scanCode)
+  {
+    return new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(), keyCode,
+                        event.getRepeatCount(), event.getMetaState(), event.getDeviceId(),
+                        scanCode, event.getFlags(), event.getSource());
+  }
+
+  // The URL of an owned scheme the request is for, as the owner knows it; null for none.
+  private String ownedSchemeUrl(String url)
+  {
+    final String scheme = Uri.parse(url).getScheme();
+    if (scheme != null && mOwnedSchemes.contains(scheme))
+      return url;
+
+    if (mOwnedSchemeHost.isEmpty())
+      return null;
+    String rest = null;
+    for (String prefix : new String[] {"https://", "http://"})
+    {
+      if (url.startsWith(prefix + mOwnedSchemeHost + "/"))
+        rest = url.substring(prefix.length() + mOwnedSchemeHost.length() + 1);
+    }
+    if (rest == null)
+      return null;
+    final int slash = rest.indexOf('/');
+    if (slash <= 0 || !mOwnedSchemes.contains(rest.substring(0, slash)))
+      return null;
+    return rest.substring(0, slash) + "://" + rest.substring(slash + 1);
+  }
+
+  private WebResourceResponse resource(String url)
+  {
+    final Object[] resource = _resourceRequest(mId, url);
+    if (resource == null)
+      return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null);
+    final byte[] body = resource[2] != null ? (byte[]) resource[2] : new byte[0];
+    final String cacheControl = (String) resource[3];
+    if (cacheControl != null)
+      return new WebResourceResponse((String) resource[0], (String) resource[1], 200, "OK",
+                                     Collections.singletonMap("Cache-Control", cacheControl),
+                                     new ByteArrayInputStream(body));
+    return new WebResourceResponse((String) resource[0], (String) resource[1],
+                                   new ByteArrayInputStream(body));
+  }
+
+  // The owner supplies the document, which gets the document start scripts. The owner's own
+  // HTTP client shares the WebView's cookies in both directions.
+  private WebResourceResponse document(String url)
+  {
+    try
+    {
+      final String cookies = mCookies.getCookie(url);
+      final Object[] fetched = _documentRequest(mId, url, cookies != null ? cookies : "");
+      if (fetched == null)
+        return null;
+
+      final String finalUrl = (String) fetched[0];
+      final String mimeType = (String) fetched[1];
+      final String charset = (String) fetched[2];
+      final byte[] body = (byte[]) fetched[3];
+      for (String cookie : (String[]) fetched[4])
+        mCookies.setCookie(finalUrl, cookie);
+
+      // A response served for a redirected request keeps the requested URL, so relative
+      // links would resolve against the wrong location. Navigate to the final URL instead,
+      // which comes through here again.
+      if (!finalUrl.equals(url))
+      {
+        String redirect = "<script>location.replace(" + JSONObject.quote(finalUrl) + ");</script>";
+        return new WebResourceResponse("text/html", "UTF-8",
+                                       new ByteArrayInputStream(redirect.getBytes(StandardCharsets.UTF_8)));
+      }
+
+      String document = new String(body, charset);
+      Matcher head = Pattern.compile("<head[^>]*>", Pattern.CASE_INSENSITIVE).matcher(document);
+      if (head.find())
+        document = document.substring(0, head.end()) + mDocumentStart
+            + document.substring(head.end());
+      else
+        document = mDocumentStart + document;
+
+      _log("view " + mId + " serving a document");
+      return new WebResourceResponse(mimeType, charset,
+                                     new ByteArrayInputStream(document.getBytes(charset)));
+    }
+    catch (Exception e)
+    {
+      _log("view " + mId + " supplying a document failed: " + e.getClass().getName());
+      return null;
+    }
+  }
+
+  private boolean blocks(WebResourceRequest request, String url)
+  {
+    final String method = request.getMethod();
+    String accept = "";
+    boolean range = false;
+    boolean ping = false;
+    Map<String, String> headers = request.getRequestHeaders();
+    if (headers != null)
+    {
+      for (Map.Entry<String, String> header : headers.entrySet())
+      {
+        final String name = header.getKey();
+        final String value = header.getValue() != null ? header.getValue() : "";
+        // WebKit filters the request a CORS preflight precedes, never the preflight.
+        if ("OPTIONS".equals(method) && "Access-Control-Request-Method".equalsIgnoreCase(name))
+          return false;
+        if ("Accept".equalsIgnoreCase(name))
+          accept = value;
+        else if ("Range".equalsIgnoreCase(name))
+          range = true;
+        else if ("Ping-From".equalsIgnoreCase(name) || "Ping-To".equalsIgnoreCase(name)
+                 || ("Content-Type".equalsIgnoreCase(name)
+                     && value.regionMatches(true, 0, "text/ping", 0, 9)))
+          ping = true;
+      }
+    }
+    final boolean mainFrame = request.isForMainFrame();
+    return _blocks(mId, url, mainFrame ? url : mTopUrl, mainFrame, method, accept, range, ping);
+  }
+
+  private static WebResourceResponse blocked()
+  {
+    return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked",
+                                   Collections.<String, String>emptyMap(),
+                                   new ByteArrayInputStream(new byte[0]));
+  }
+
+  private class ViewClient extends WebViewClient
+  {
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request)
+    {
+      final String url = request.getUrl().toString();
+      if (request.isForMainFrame())
+        mTopUrl = url;
+      if (mContentFilters && blocks(request, url))
+        return blocked();
+      if (!"GET".equals(request.getMethod()))
+        return null;
+      final String owned = ownedSchemeUrl(url);
+      if (owned != null)
+        return resource(owned);
+      if (!request.isForMainFrame() || !mDocumentRequests)
+        return null;
+      return document(url);
+    }
+
+    @Override
+    public void onPageStarted(WebView view, String url, Bitmap favicon)
+    {
+      mTopUrl = url;
+      _newDocument(mId, url);
+    }
+
+    @Override
+    public void onPageFinished(WebView view, String url)
+    {
+      _log("view " + mId + " loaded its document");
+    }
+
+    @Override
+    public void doUpdateVisitedHistory(WebView view, String url, boolean isReload)
+    {
+      _url(mId, url);
+      _history(mId, view.canGoBack(), view.canGoForward());
+    }
+  }
+
+  private class ChromeClient extends WebChromeClient
+  {
+    @Override
+    public boolean onJsPrompt(WebView view, String url, String message, String defaultValue,
+                              JsPromptResult result)
+    {
+      if (mPageRequestPrompt.isEmpty() || !mPageRequestPrompt.equals(message))
+      {
+        result.cancel();
+        return true;
+      }
+
+      final String body = defaultValue != null ? defaultValue : "";
+      final byte[] answer = _pageRequest(mId, body.getBytes(StandardCharsets.UTF_8));
+      if (answer == null)
+        result.cancel();
+      else
+        result.confirm(new String(answer, StandardCharsets.UTF_8));
+      return true;
+    }
+
+    // EME needs protected media for the platform's Widevine; every other resource stays denied.
+    @Override
+    public void onPermissionRequest(PermissionRequest request)
+    {
+      final boolean protectedMedia = Arrays.asList(request.getResources())
+                                         .contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID);
+      if (mEncryptedMedia && protectedMedia)
+        request.grant(new String[] {PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID});
+      else
+        request.deny();
+    }
+
+    @Override
+    public void onCloseWindow(WebView window)
+    {
+      _viewExit(mId);
+    }
+
+    @Override
+    public void onReceivedTitle(WebView view, String title)
+    {
+      _title(mId, (title != null ? title : "").getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public boolean onJsAlert(WebView view, String url, String message, JsResult result)
+    {
+      result.confirm();
+      return true;
+    }
+
+    // Keeps the page's console out of the system log.
+    @Override
+    public boolean onConsoleMessage(ConsoleMessage message)
+    {
+      return true;
+    }
+
+    // Replaces the play symbol the web view shows for a video that has not started yet.
+    @Override
+    public Bitmap getDefaultVideoPoster()
+    {
+      return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+    }
+  }
+}

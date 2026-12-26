@@ -27,9 +27,11 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
 {
 #if HAS_GLES != 3
   // the capture FBO uses GLES 3 sized formats (GL_RGB10_A2 for the HDR case)
-  (void)buffer;
   (void)spec;
   (void)result;
+  CLog::Log(LOGWARNING,
+            "CaptureDRMPRIMEVideo: built without GLES 3 ({}x{}); video screenshot unavailable",
+            buffer->GetWidth(), buffer->GetHeight());
   return false;
 #else
   using namespace KODI::RENDERING::CAPTURE;
@@ -66,6 +68,7 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
   GLint prevViewport[4] = {};
   glGetIntegerv(GL_VIEWPORT, prevViewport);
   const GLboolean prevScissor = glIsEnabled(GL_SCISSOR_TEST);
+  const GLboolean prevBlend = glIsEnabled(GL_BLEND);
 
   GLuint fbo = 0;
   GLuint fboTexture = 0;
@@ -95,6 +98,7 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
   {
     glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
     glDisable(GL_SCISSOR_TEST); // no stale GUI clip on the capture draw
+    glDisable(GL_BLEND); // the buffer's alpha is copied, not blended into the empty FBO
 
     glMatrixModview.Push();
     glMatrixModview->LoadIdentity();
@@ -141,6 +145,8 @@ bool CaptureDRMPRIMEVideo(CVideoBufferDRMPRIME* buffer,
   glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
   if (prevScissor)
     glEnable(GL_SCISSOR_TEST);
+  if (prevBlend)
+    glEnable(GL_BLEND);
   glDeleteFramebuffers(1, &fbo);
   glDeleteTextures(1, &fboTexture);
   texture.Reset();

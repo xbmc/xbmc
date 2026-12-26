@@ -41,6 +41,7 @@ public:
 
 #else
 
+#include "PeripheralCecPlayback.h"
 #include "PeripheralHID.h"
 #include "XBDateTime.h"
 #include "input/cec/ICecInputProvider.h"
@@ -104,6 +105,7 @@ public:
   void OnGUIEvent(const ANNOUNCEMENT::GUIEvent& event) override;
   void OnSystemEvent(const ANNOUNCEMENT::SystemEvent& event) override;
   void OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event) override;
+  void OnWebPageEvent(const ANNOUNCEMENT::WebPageEvent& event) override;
 
   // audio control
   bool HasAudioControl(void);
@@ -190,6 +192,7 @@ private:
                                  const CEC::cec_logical_address address,
                                  const uint8_t activated);
   static void CecKeyPress(void* cbParam, const CEC::cec_keypress* key);
+  void OnPageSourceActivated(bool activated, const KODI::WEB::WebMediaState& page);
 
   CEC::ICECAdapter* m_cecAdapter{nullptr};
   bool m_bStarted;
@@ -223,6 +226,7 @@ private:
   bool m_bActiveSourceBeforeStandby;
   bool m_bOnPlayReceived;
   bool m_bPlaybackPaused;
+  CecPageLatch m_pageLatch;
   std::string m_strComPort;
   bool m_bPowerOnScreensaver;
   bool m_bUseTVMenuLanguage;

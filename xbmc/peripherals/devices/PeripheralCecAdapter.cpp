@@ -31,8 +31,11 @@
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "utils/log.h"
+#include "web/WebTypes.h"
 
 #include <mutex>
+#include <optional>
+#include <utility>
 #include <variant>
 
 #include <libcec/cec.h>
@@ -138,6 +141,7 @@ void CPeripheralCecAdapter::ResetMembers(void)
   m_bActiveSourceBeforeStandby = false;
   m_bOnPlayReceived = false;
   m_bPlaybackPaused = false;
+  m_pageLatch = {};
   m_queryThread = nullptr;
   m_bPowerOnScreensaver = false;
   m_bUseTVMenuLanguage = false;
@@ -178,8 +182,9 @@ void CPeripheralCecAdapter::OnGUIEvent(const ANNOUNCEMENT::GUIEvent& event)
       // devices on for audio playback over HDMI. paused playback doesn't count as playing.
       const auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-      const bool bPlaying = (appPlayer->IsPlayingVideo() || appPlayer->IsPlayingAudio()) &&
-                            !appPlayer->IsPausedPlayback();
+      const bool playsMedia = appPlayer->IsPlayingVideo() || appPlayer->IsPlayingAudio();
+      const bool bPlaying =
+          PlaysForStandby(appPlayer->GetWebPageMedia(), playsMedia, appPlayer->IsPausedPlayback());
 
       // only power off when we're the active source
       if ((iStandbyMode == LOCALISED_ID_ALWAYS || !bPlaying) &&
@@ -233,6 +238,7 @@ void CPeripheralCecAdapter::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event
     std::unique_lock lock(m_critSection);
     m_preventActivateSourceOnPlay = CDateTime::GetCurrentDateTime();
     m_bOnPlayReceived = false;
+    m_pageLatch = {};
   }
   else if (std::holds_alternative<PLAYER::Play>(event) ||
            std::holds_alternative<PLAYER::Resume>(event))
@@ -251,6 +257,45 @@ void CPeripheralCecAdapter::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event
     if (bActivateSource)
       ActivateSource();
   }
+}
+
+void CPeripheralCecAdapter::OnWebPageEvent(const ANNOUNCEMENT::WebPageEvent& event)
+{
+  const auto& components = CServiceBroker::GetAppComponents();
+  const std::optional<KODI::WEB::WebMediaState> page =
+      components.GetComponent<CApplicationPlayer>()->GetWebPageMedia();
+  if (!page)
+    return;
+
+  std::unique_lock lock(m_critSection);
+  PageMediaChanged(m_pageLatch, *page);
+}
+
+void CPeripheralCecAdapter::OnPageSourceActivated(bool activated,
+                                                  const KODI::WEB::WebMediaState& page)
+{
+  std::unique_lock lock(m_critSection);
+  const CecPageRequest request = PageRequestOnSourceActivated(m_pageLatch, activated, page);
+  lock.unlock();
+  if (request == CecPageRequest::NONE)
+    return;
+
+  // the engine is asked on the application thread, as the other players are paused there
+  std::pair<bool, bool> call{request == CecPageRequest::PAUSE, false};
+  KODI::MESSAGING::ThreadMessageCallback requestPaused{
+      [](void* userptr)
+      {
+        auto& [paused, supported] = *static_cast<std::pair<bool, bool>*>(userptr);
+        auto& components = CServiceBroker::GetAppComponents();
+        supported = components.GetComponent<CApplicationPlayer>()->RequestWebPagePaused(paused);
+      },
+      &call};
+  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &requestPaused);
+  if (request != CecPageRequest::PAUSE)
+    return;
+
+  lock.lock();
+  PageRequestAnswered(m_pageLatch, call.second);
 }
 
 bool CPeripheralCecAdapter::InitialiseFeature(const PeripheralFeature feature)
@@ -417,7 +462,8 @@ void CPeripheralCecAdapter::Process(void)
   }
 
   CServiceBroker::GetAnnouncementManager()->AddAnnouncer(
-      this, ANNOUNCEMENT::System | ANNOUNCEMENT::GUI | ANNOUNCEMENT::Player);
+      this,
+      ANNOUNCEMENT::System | ANNOUNCEMENT::GUI | ANNOUNCEMENT::Player | ANNOUNCEMENT::WebPage);
 
   m_queryThread = new CPeripheralCecAdapterUpdateThread(this, &m_configuration);
   m_queryThread->Create(false);
@@ -1343,7 +1389,8 @@ void CPeripheralCecAdapter::CecSourceActivated(void* cbParam,
     appPower->WakeUpScreenSaverAndDPMS();
   }
 
-  if (adapter->GetSettingInt("pause_or_stop_playback_on_deactivate") != LOCALISED_ID_NONE)
+  const int deactivate = adapter->GetSettingInt("pause_or_stop_playback_on_deactivate");
+  if (deactivate != LOCALISED_ID_NONE)
   {
     bool bShowingSlideshow =
         (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SLIDESHOW);
@@ -1356,8 +1403,11 @@ void CPeripheralCecAdapter::CecSourceActivated(void* cbParam,
     const auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
 
-    bool bPlayingAndDeactivated = activated == 0 && ((pSlideShow && pSlideShow->IsPlaying()) ||
-                                                     !appPlayer->IsPausedPlayback());
+    const std::optional<KODI::WEB::WebMediaState> page = appPlayer->GetWebPageMedia();
+    const bool stopsPage = page && deactivate == LOCALISED_ID_STOP;
+    const bool playerPlays = stopsPage ? page->playing : !appPlayer->IsPausedPlayback();
+    bool bPlayingAndDeactivated =
+        activated == 0 && ((pSlideShow && pSlideShow->IsPlaying()) || playerPlays);
     bool bPausedAndActivated =
         activated == 1 && adapter->m_bPlaybackPaused &&
         ((pSlideShow && pSlideShow->IsPaused()) || (appPlayer && appPlayer->IsPausedPlayback()));
@@ -1384,6 +1434,9 @@ void CPeripheralCecAdapter::CecSourceActivated(void* cbParam,
       else
         CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP);
     }
+
+    if (page && deactivate == LOCALISED_ID_PAUSE)
+      adapter->OnPageSourceActivated(activated == 1, *page);
   }
 }
 

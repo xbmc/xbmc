@@ -54,6 +54,7 @@
 #include "utils/XBMCTinyXML.h"
 #include "utils/log.h"
 #include "view/ViewStateSettings.h"
+#include "web/filters/ContentFilterLists.h"
 
 #define SETTINGS_XML_FOLDER "special://xbmc/system/settings/"
 
@@ -497,6 +498,8 @@ void CSettings::InitializeOptionFillers()
       "playerfastforwardspeeds", CPlayerSettings::SettingOptionsFastForwardSpeeds);
   GetSettingsManager()->RegisterSettingOptionsFiller(
       "rasteraspectratios", CPlayerSettings::SettingOptionsRasterAspectRatios);
+  GetSettingsManager()->RegisterSettingOptionsFiller(
+      "contentfilterlists", KODI::WEB::SettingOptionsContentFilterListsFiller);
 }
 
 void CSettings::UninitializeOptionFillers()
@@ -553,6 +556,7 @@ void CSettings::UninitializeOptionFillers()
   GetSettingsManager()->UnregisterSettingOptionsFiller("playerqueuedatasizes");
   GetSettingsManager()->UnregisterSettingOptionsFiller("playerfastforwardspeeds");
   GetSettingsManager()->UnregisterSettingOptionsFiller("rasteraspectratios");
+  GetSettingsManager()->UnregisterSettingOptionsFiller("contentfilterlists");
 }
 
 void CSettings::InitializeConditions()

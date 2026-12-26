@@ -247,6 +247,14 @@ public:
   static constexpr auto SETTING_PVRPLAYBACK_DELAYMARKLASTWATCHED =
       "pvrplayback.delaymarklastwatched";
   static constexpr auto SETTING_PVRPLAYBACK_FPS = "pvrplayback.fps";
+  static constexpr auto SETTING_PVRPLAYBACK_ENABLEHBBTV = "pvrplayback.enablehbbtv";
+  static constexpr auto SETTING_PVRPLAYBACK_AUTOSTARTHBBTV = "pvrplayback.autostarthbbtv";
+  static constexpr auto SETTING_PVRPLAYBACK_HBBTVCONTENTFILTERLISTS =
+      "pvrplayback.hbbtvcontentfilterlists";
+  static constexpr auto SETTING_PVRPLAYBACK_HBBTVENCRYPTEDMEDIA = "pvrplayback.hbbtvencryptedmedia";
+  static constexpr auto SETTING_PVRPLAYBACK_HBBTVSOFTWAREVIDEODECODING =
+      "pvrplayback.hbbtvsoftwarevideodecoding";
+  static constexpr auto SETTING_PVRPLAYBACK_HBBTVUPLINKADDRESS = "pvrplayback.hbbtvuplinkaddress";
   static constexpr auto SETTING_PVRPLAYBACK_AUTOPLAYNEXTPROGRAMME =
       "pvrplayback.autoplaynextprogramme";
   static constexpr auto SETTING_PVRRECORD_INSTANTRECORDACTION = "pvrrecord.instantrecordaction";
@@ -347,6 +355,9 @@ public:
   static constexpr auto SETTING_WEATHER_CURRENTLOCATION = "weather.currentlocation";
   static constexpr auto SETTING_WEATHER_ADDON = "weather.addon";
   static constexpr auto SETTING_WEATHER_ADDONSETTINGS = "weather.addonsettings";
+  static constexpr auto SETTING_WEB_ENABLED = "web.enabled";
+  static constexpr auto SETTING_WEB_PRELOAD = "web.preload";
+  static constexpr auto SETTING_WEB_CLIENTCOMMAND = "web.clientcommand";
   static constexpr auto SETTING_SERVICES_DEVICENAME = "services.devicename";
   static constexpr auto SETTING_SERVICES_DEVICEUUID = "services.deviceuuid";
   static constexpr auto SETTING_SERVICES_UPNP = "services.upnp";

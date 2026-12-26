@@ -392,6 +392,16 @@ constexpr std::array<InfoMap, 7> integer_bools = {{
 ///     @return **True** if the player has a video file.
 ///     <p>
 ///   }
+///   \table_row3{   <b>`Player.HasWebVideo`</b>,
+///                  \anchor Player_HasWebVideo
+///                  _boolean_,
+///     @return **True** while the page of a web app shows its video on Kodi's video layer\, where
+///     a videowindow control shows it\, as it shows the video of
+///     \link Player_HasVideo `Player.HasVideo`\endlink.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link Player_HasWebVideo `Player.HasWebVideo`\endlink
+///     <p>
+///   }
 ///   \table_row3{   <b>`Player.Paused`</b>,
 ///                  \anchor Player_Paused
 ///                  _boolean_,
@@ -880,10 +890,11 @@ constexpr std::array<InfoMap, 7> integer_bools = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 62> player_labels = {{
+constexpr std::array<InfoMap, 63> player_labels = {{
     {"hasmedia",              PLAYER_HAS_MEDIA},
     {"hasaudio",              PLAYER_HAS_AUDIO},
     {"hasvideo",              PLAYER_HAS_VIDEO},
+    {"haswebvideo",           PLAYER_HAS_WEB_VIDEO},
     {"hasgame",               PLAYER_HAS_GAME},
     {"isexternal",            PLAYER_IS_EXTERNAL},
     {"isremote",              PLAYER_IS_REMOTE},
@@ -2053,6 +2064,40 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     @skinning_v19 **[New Boolean Condition]** \link  System_SupportsCPUUsage `
 ///     System.SupportsCPUUsage`\endlink <p>
 ///   }
+///   \table_row3{   <b>`System.SupportsWebApps`</b>,
+///                  \anchor System_SupportsWebApps
+///                  _boolean_,
+///     @return **True** if web apps can be played here.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebApps `
+///     System.SupportsWebApps`\endlink <p>
+///   }
+///   \table_row3{   <b>`System.SupportsWebKeySystems`</b>,
+///                  \anchor System_SupportsWebKeySystems
+///                  _boolean_,
+///     @return **True** if web pages can play DRM-protected video here.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebKeySystems `
+///     System.SupportsWebKeySystems`\endlink <p>
+///   }
+///   \table_row3{   <b>`System.SupportsWebSoftwareDecodingChoice`</b>,
+///                  \anchor System_SupportsWebSoftwareDecodingChoice
+///                  _boolean_,
+///     @return **True** if web pages get only the video codecs decoded in hardware here unless
+///     they are allowed software decoding.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebSoftwareDecodingChoice `
+///     System.SupportsWebSoftwareDecodingChoice`\endlink <p>
+///   }
+///   \table_row3{   <b>`System.SupportsWebUplink`</b>,
+///                  \anchor System_SupportsWebUplink
+///                  _boolean_,
+///     @return **True** if the connections of web pages can leave through an uplink chosen for
+///     them here.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link System_SupportsWebUplink `
+///     System.SupportsWebUplink`\endlink <p>
+///   }
 ///   \table_row3{   <b>`System.SupportedHDRTypes`</b>,
 ///                  \anchor System_SupportedHDRTypes
 ///                  _string_,
@@ -2068,7 +2113,7 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 77> system_labels = {{
+constexpr std::array<InfoMap, 81> system_labels = {{
     {"hasnetwork",              SYSTEM_ETHERNET_LINK_ACTIVE},
     {"hasmediadvd",             SYSTEM_MEDIA_DVD},
     {"hasmediaaudiocd",         SYSTEM_MEDIA_AUDIO_CD},
@@ -2144,6 +2189,10 @@ constexpr std::array<InfoMap, 77> system_labels = {{
     {"haspvraddon",             SYSTEM_HAS_PVR_ADDON},
     {"addonupdatecount",        SYSTEM_ADDON_UPDATE_COUNT},
     {"supportscpuusage",        SYSTEM_SUPPORTS_CPU_USAGE},
+    {"supportswebapps",         SYSTEM_SUPPORTS_WEB_APPS},
+    {"supportswebkeysystems",   SYSTEM_SUPPORTS_WEB_KEY_SYSTEMS},
+    {"supportswebsoftwaredecodingchoice", SYSTEM_SUPPORTS_WEB_SOFTWARE_DECODING_CHOICE},
+    {"supportswebuplink",       SYSTEM_SUPPORTS_WEB_UPLINK},
     {"supportedhdrtypes",       SYSTEM_SUPPORTED_HDR_TYPES},
     {"isscreensaverinhibited",  SYSTEM_IS_SCREENSAVER_INHIBITED},
 }};
@@ -9519,11 +9568,36 @@ constexpr std::array<InfoMap, 7> playlist = {{
 ///     @skinning_v22 **[New Infolabel]** \link PVR_InstanceName `PVR.InstanceName`\endlink
 ///     <p>
 ///   }
+///   \table_row3{   <b>`PVR.HasHbbTVApp`</b>,
+///                  \anchor PVR_HasHbbTVApp
+///                  _boolean_,
+///     @return **True** if the channel being played signals interactive (HbbTV) applications.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link PVR_HasHbbTVApp `PVR.HasHbbTVApp`\endlink
+///     <p>
+///   }
+///   \table_row3{   <b>`PVR.IsHbbTVAppRunning`</b>,
+///                  \anchor PVR_IsHbbTVAppRunning
+///                  _boolean_,
+///     @return **True** if an interactive (HbbTV) application is running.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link PVR_IsHbbTVAppRunning `PVR.IsHbbTVAppRunning`\endlink
+///     <p>
+///   }
+///   \table_row3{   <b>`PVR.HbbTVAppName`</b>,
+///                  \anchor PVR_HbbTVAppName
+///                  _string_,
+///     @return The name of the autostart interactive (HbbTV) application of the channel being
+///     played\, an empty string if there is none.
+///     <p><hr>
+///     @skinning_v23 **[New Infolabel]** \link PVR_HbbTVAppName `PVR.HbbTVAppName`\endlink
+///     <p>
+///   }
 /// \table_end
 ///
 /// -----------------------------------------------------------------------------
 // clang-format off
-constexpr std::array<InfoMap, 82> pvr = {{
+constexpr std::array<InfoMap, 85> pvr = {{
     {"isrecording",                   PVR_IS_RECORDING},
     {"hastimer",                      PVR_HAS_TIMER},
     {"hastvchannels",                 PVR_HAS_TV_CHANNELS},
@@ -9606,6 +9680,9 @@ constexpr std::array<InfoMap, 82> pvr = {{
     {"clientcount",                   PVR_CLIENT_COUNT},
     {"clientname",                    PVR_CLIENT_NAME},
     {"instancename",                  PVR_INSTANCE_NAME},
+    {"hashbbtvapp",                   PVR_HAS_HBBTV_APP},
+    {"ishbbtvapprunning",             PVR_IS_HBBTV_APP_RUNNING},
+    {"hbbtvappname",                  PVR_HBBTV_APP_NAME},
 }};
 // clang-format on
 

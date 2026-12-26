@@ -40,12 +40,16 @@
 #include <mutex>
 #include <optional>
 #include <string.h>
+#include <utility>
+
+#include <android/native_window.h>
 
 #include "system_egl.h"
 
 #include <EGL/eglplatform.h>
 
 using namespace KODI;
+using namespace KODI::WINDOWING;
 using namespace std::chrono_literals;
 
 namespace
@@ -86,6 +90,8 @@ RESOLUTION FindOrKeepDisplayMode(RESOLUTION_INFO mode)
 } // unnamed namespace
 
 CWinSystemAndroid::CWinSystemAndroid()
+  : m_pageLayers(std::make_unique<CPageLayersAndroid>([this](ANativeWindow* window)
+                                                      { SetTopLayerWindow(window); }))
 {
   m_displayWidth = 0;
   m_displayHeight = 0;
@@ -134,6 +140,8 @@ bool CWinSystemAndroid::InitWindowSystem()
 bool CWinSystemAndroid::DestroyWindowSystem()
 {
   CLog::Log(LOGINFO, "CWinSystemAndroid::{}", __FUNCTION__);
+
+  m_pageLayers->Detach();
 
   delete m_android;
   m_android = nullptr;
@@ -402,4 +410,25 @@ float CWinSystemAndroid::GetGuiSdrPeakLuminance() const
   const int guiSdrPeak = settings->GetInt(CSettings::SETTING_VIDEOSCREEN_GUISDRPEAKLUMINANCE);
 
   return ((0.7f * guiSdrPeak + 30.0f) / 100.0f);
+}
+
+PageLayerCaps CWinSystemAndroid::GetPageLayerCaps() const
+{
+  return m_pageLayers->GetCaps();
+}
+
+std::shared_ptr<IPageLayer> CWinSystemAndroid::CreatePageLayer(const PageSource& source)
+{
+  return m_pageLayers->Create(source);
+}
+
+void CWinSystemAndroid::SetTopLayerSurface(ANativeWindow* window)
+{
+  m_pageLayers->SetTopLayerWindow(window);
+}
+
+void CWinSystemAndroid::SetTopLayerWindow(ANativeWindow* window)
+{
+  if (window)
+    ANativeWindow_release(window);
 }

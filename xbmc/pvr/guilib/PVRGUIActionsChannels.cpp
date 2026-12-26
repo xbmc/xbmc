@@ -373,6 +373,11 @@ CPVRChannelNumberInputHandler& CPVRGUIActionsChannels::GetChannelNumberInputHand
   return m_channelNumberInputHandler;
 }
 
+const CPVRChannelNumberInputHandler& CPVRGUIActionsChannels::GetChannelSwitchingInputHandler() const
+{
+  return m_channelNumberInputHandler;
+}
+
 CPVRGUIChannelNavigator& CPVRGUIActionsChannels::GetChannelNavigator()
 {
   return m_channelNavigator;

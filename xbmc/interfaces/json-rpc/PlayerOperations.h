@@ -29,6 +29,11 @@ enum class Id;
 enum class RepeatState;
 } // namespace PLAYLIST
 
+namespace KODI::WEB
+{
+struct WebMediaState;
+}
+
 namespace JSONRPC
 {
   enum PlayerType
@@ -38,7 +43,8 @@ namespace JSONRPC
     Audio = 0x2,
     Picture = 0x4,
     External = 0x8,
-    Remote = 0x10
+    Remote = 0x10,
+    Web = 0x20
   };
 
   static const int PlayerImplicit = (Video | Audio | Picture);
@@ -47,6 +53,12 @@ namespace JSONRPC
   {
   public:
     static JSONRPC_STATUS GetActivePlayers(const CVariant& parameterObject, CVariant& result);
+    //! The playertype that Player.GetActivePlayers reports for a set of PlayerType flags
+    static const char* ActivePlayerType(int activePlayers);
+    //! The PlayerType flags of a web player whose page's media are \p page
+    static int WebActivePlayers(const KODI::WEB::WebMediaState& page);
+    //! The speed Player.* methods give a web player whose page's media are \p page
+    static int WebPlayerSpeed(const KODI::WEB::WebMediaState& page);
     static JSONRPC_STATUS GetPlayers(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS GetProperties(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS GetItem(const CVariant& parameterObject, CVariant& result);

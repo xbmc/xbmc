@@ -7,6 +7,8 @@
  */
 
 #include "CompileInfo.h"
+#include "ServiceBroker.h"
+#include "addons/AddonManager.h"
 #include "addons/Repository.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonInfoBuilder.h"
@@ -18,6 +20,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 
@@ -88,6 +91,33 @@ AddonInfoPtr GenerateLanguagePack(const std::string& locale)
   <extension point="kodi.resource.language" locale=")xml" +
                           locale + R"xml("/>
   <extension point="kodi.addon.metadata">
+    <platform>all</platform>
+  </extension>
+</addon>
+)xml";
+
+  CXBMCTinyXML2 doc;
+  EXPECT_TRUE(doc.Parse(xml));
+  return CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
+}
+
+AddonInfoPtr GenerateWithAssets(const std::string& extension, const std::string& asset)
+{
+  const std::string xml = R"xml(
+<addon id="assets.test"
+       name="Test"
+       version="1.0.0"
+       provider-name="Team Kodi">
+  )xml" + extension + R"xml(
+  <extension point="kodi.addon.metadata">
+    <assets>
+      <icon>)xml" + asset +
+                          R"xml(</icon>
+      <fanart>)xml" + asset +
+                          R"xml(</fanart>
+      <screenshot>)xml" + asset +
+                          R"xml(</screenshot>
+    </assets>
     <platform>all</platform>
   </extension>
 </addon>
@@ -267,6 +297,63 @@ TEST_F(TestAddonInfoBuilder, ALanguagePackMustNameItsLanguage)
   EXPECT_EQ(nullptr, GenerateLanguagePack(""));
 }
 
+TEST_F(TestAddonInfoBuilder, AWebAppMayNameAnHttpsUrlAsAnAsset)
+{
+  const std::string webApp = R"xml(<extension point="kodi.webapp"/>)xml";
+  const std::string url = "https://example.com/art.png";
+
+  AddonInfoPtr addon = GenerateWithAssets(webApp, url);
+  ASSERT_NE(nullptr, addon);
+  EXPECT_EQ(url, addon->Icon());
+  EXPECT_EQ(url, addon->Art().at("fanart"));
+  ASSERT_EQ(1u, addon->Screenshots().size());
+  EXPECT_EQ(url, addon->Screenshots()[0]);
+
+  addon = GenerateWithAssets(webApp, "http://example.com/art.png");
+  ASSERT_NE(nullptr, addon);
+  EXPECT_EQ("assets.test/http://example.com/art.png", addon->Icon());
+
+  addon = GenerateWithAssets(webApp, "resources/art.png");
+  ASSERT_NE(nullptr, addon);
+  EXPECT_EQ("assets.test/resources/art.png", addon->Icon());
+}
+
+TEST_F(TestAddonInfoBuilder, AnAssetOfAnyOtherAddonIsAFileOfTheAddon)
+{
+  const std::string plugin = R"xml(<extension point="xbmc.python.pluginsource"/>)xml";
+
+  const AddonInfoPtr addon = GenerateWithAssets(plugin, "https://example.com/art.png");
+  ASSERT_NE(nullptr, addon);
+  EXPECT_EQ("assets.test/https://example.com/art.png", addon->Icon());
+  EXPECT_EQ("assets.test/https://example.com/art.png", addon->Art().at("fanart"));
+  ASSERT_EQ(1u, addon->Screenshots().size());
+  EXPECT_EQ("assets.test/https://example.com/art.png", addon->Screenshots()[0]);
+}
+
+TEST_F(TestAddonInfoBuilder, AnExtensionKeepsAnElementWithoutValue)
+{
+  const std::string xml = R"xml(
+<addon id="webapp.test" name="Test" version="1.0.0" provider-name="Team Kodi">
+  <extension point="kodi.webapp">
+    <hbbtv/>
+    <viewport width="1280" height="720"/>
+  </extension>
+</addon>
+)xml";
+
+  CXBMCTinyXML2 doc;
+  ASSERT_TRUE(doc.Parse(xml));
+  const AddonInfoPtr addon = CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
+  ASSERT_NE(nullptr, addon);
+  const CAddonType* type = addon->Type(AddonType::WEBAPP);
+  ASSERT_NE(nullptr, type);
+
+  std::map<std::string, size_t> elements;
+  for (const auto& [element, values] : type->GetValues())
+    elements[element] = values.size();
+  EXPECT_EQ((std::map<std::string, size_t>{{"hbbtv", 0}, {"viewport", 2}}), elements);
+}
+
 TEST_F(TestAddonInfoBuilder, ATranslationInNoLanguageIsIgnored)
 {
   const std::string xml = R"xml(
@@ -353,4 +440,51 @@ TEST_F(TestAddonInfoBuilder, AScraperLibraryHasARemovedType)
   EXPECT_FALSE(CAddonInfoBuilder::HasRemovedType((root / "missing").string()));
 
   fs::remove_all(root);
+}
+
+TEST_F(TestAddonInfoBuilder, AWebAppNeedsAKodiThatOffersTheWebAppVersionItImports)
+{
+  const auto generate = [](const std::string& xml)
+  {
+    CXBMCTinyXML2 doc;
+    EXPECT_TRUE(doc.Parse(xml));
+    return CAddonInfoBuilder::Generate(doc.RootElement(), RepositoryDirInfo{});
+  };
+  const auto webApp = [&generate](const std::string& version)
+  {
+    return generate(R"xml(
+<addon id="webapp.test" name="Test" version="1.0.0" provider-name="Team Kodi">
+  <requires>
+    <import addon="kodi.webapp" version=")xml" +
+                    version + R"xml("/>
+  </requires>
+  <extension point="kodi.webapp"/>
+</addon>
+)xml");
+  };
+  const AddonInfoPtr first = webApp("1.0.0");
+  const AddonInfoPtr current = webApp("2.0.0");
+  ASSERT_NE(nullptr, first);
+  ASSERT_NE(nullptr, current);
+
+  EXPECT_TRUE(CServiceBroker::GetAddonMgr().IsCompatible(first));
+  EXPECT_TRUE(CServiceBroker::GetAddonMgr().IsCompatible(current));
+
+  for (const std::string version : {"1.0.0", "1.4.0"})
+  {
+    const AddonInfoPtr olderType = generate(R"xml(
+<addon id="kodi.webapp" version=")xml" + version +
+                                            R"xml(" provider-name="Team Kodi">
+  <backwards-compatibility abi="1.0.0"/>
+</addon>
+)xml");
+    ASSERT_NE(nullptr, olderType);
+    const auto offered = [&olderType](const AddonInfoPtr& app)
+    {
+      const DependencyInfo& type = app->GetDependencies().front();
+      return olderType->MeetsVersion(type.versionMin, type.version);
+    };
+    EXPECT_TRUE(offered(first)) << version;
+    EXPECT_FALSE(offered(current)) << version;
+  }
 }

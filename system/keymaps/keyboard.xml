@@ -479,6 +479,22 @@
       <escape>OSD</escape>
     </keyboard>
   </FullscreenGame>
+  <FullscreenWeb>
+    <keyboard>
+      <escape>OSD</escape>
+      <menu>OSD</menu>
+    </keyboard>
+  </FullscreenWeb>
+  <WebOSD>
+    <keyboard>
+      <menu>OSD</menu>
+    </keyboard>
+  </WebOSD>
+  <WebKeyboard>
+    <keyboard>
+      <browser_back>Back</browser_back>
+    </keyboard>
+  </WebKeyboard>
   <GameOSD>
     <keyboard>
       <m>OSD</m>
@@ -748,6 +764,14 @@
       <blue>Blue</blue>
     </keyboard>
   </Teletext>
+  <PVRRemoteKeys>
+    <keyboard>
+      <red>Red</red>
+      <green>Green</green>
+      <yellow>Yellow</yellow>
+      <blue>Blue</blue>
+    </keyboard>
+  </PVRRemoteKeys>
   <FavouritesBrowser>
     <keyboard>
       <u>MoveItemUp</u>

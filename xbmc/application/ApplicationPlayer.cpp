@@ -15,6 +15,9 @@
 #include "cores/DataCacheCore.h"
 #include "cores/IPlayer.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
+#if defined(HAS_WEB_BACKEND)
+#include "cores/WebPlayer/WebPlayer.h"
+#endif
 #include "cores/playercorefactory/PlayerCoreFactory.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "guilib/GUIAudioManager.h"
@@ -22,6 +25,8 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "messaging/ApplicationMessenger.h"
+#include "messaging/MessengerPayload.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
@@ -29,6 +34,7 @@
 #include "utils/PlayerUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
+#include "web/WebTypes.h"
 #include "windowing/WinSystem.h"
 
 #include <cstdlib>
@@ -38,6 +44,7 @@
 
 using namespace KODI;
 using namespace std::chrono_literals;
+using KODI::MESSAGING::TransferToMessenger;
 
 std::shared_ptr<const IPlayer> CApplicationPlayer::GetInternal() const
 {
@@ -264,10 +271,15 @@ bool CApplicationPlayer::HasGame() const
 
 PLAYLIST::Id CApplicationPlayer::GetPreferredPlaylist() const
 {
-  if (IsPlayingVideo())
+  return PreferredPlaylistOf(IsPlayingVideo(), IsPlayingAudio());
+}
+
+PLAYLIST::Id CApplicationPlayer::PreferredPlaylistOf(bool video, bool audio)
+{
+  if (video)
     return PLAYLIST::Id::TYPE_VIDEO;
 
-  if (IsPlayingAudio())
+  if (audio)
     return PLAYLIST::Id::TYPE_MUSIC;
 
   return PLAYLIST::Id::TYPE_NONE;
@@ -340,6 +352,13 @@ void CApplicationPlayer::Pause()
   {
     player->Pause();
   }
+}
+
+void CApplicationPlayer::SetDecodersReleased(bool released)
+{
+  std::shared_ptr<IPlayer> player = GetInternal();
+  if (player)
+    player->SetDecodersReleased(released);
 }
 
 void CApplicationPlayer::SetMute(bool bOnOff)
@@ -1256,6 +1275,75 @@ bool CApplicationPlayer::IsRemotePlaying() const
       return true;
   }
   return false;
+}
+
+bool CApplicationPlayer::IsWebPlaying() const
+{
+  const std::shared_ptr<const IPlayer> player = GetInternal();
+  if (player)
+  {
+    if (player->IsPlaying() && player->m_type == "web")
+      return true;
+  }
+  return false;
+}
+
+std::optional<WEB::WebMediaState> CApplicationPlayer::GetWebPageMedia() const
+{
+#if defined(HAS_WEB_BACKEND)
+  const std::shared_ptr<const IPlayer> player = GetInternal();
+  const auto* web = dynamic_cast<const WEB::CWebPlayer*>(player.get());
+  if (web && web->IsPlaying())
+    return web->GetPageMedia();
+#endif
+  return {};
+}
+
+bool CApplicationPlayer::IsShowingWebPageVideo() const
+{
+#if defined(HAS_WEB_BACKEND)
+  const std::shared_ptr<const IPlayer> player = GetInternal();
+  const auto* web = dynamic_cast<const WEB::CWebPlayer*>(player.get());
+  if (web && web->IsPlaying())
+    return web->ShowsPageVideo();
+#endif
+  return false;
+}
+
+bool CApplicationPlayer::RequestWebPagePaused(bool paused)
+{
+#if defined(HAS_WEB_BACKEND)
+  const std::shared_ptr<IPlayer> player = GetInternal();
+  auto* web = dynamic_cast<WEB::CWebPlayer*>(player.get());
+  if (web && web->IsPlaying())
+    return web->RequestPageMediaPaused(paused);
+#endif
+  return false;
+}
+
+// to the web window: CApplication::OnAction() turns PLAYPAUSE into Kodi's own unmarked PLAY or PAUSE
+void CApplicationPlayer::SendWebPagePlayPause()
+{
+  auto action = std::make_unique<CAction>(ACTION_PLAYER_PLAYPAUSE);
+  action->SetFromInput(true);
+  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_FULLSCREEN_WEB, -1,
+                                             TransferToMessenger(std::move(action)));
+}
+
+CApplicationPlayer::WebPageKey CApplicationPlayer::WebPageKeyFor(
+    const std::optional<WEB::WebMediaState>& page, bool playing)
+{
+  if (!page)
+    return WebPageKey::NONE;
+  return page->playing != playing ? WebPageKey::SENT : WebPageKey::KEPT;
+}
+
+CApplicationPlayer::WebPageKey CApplicationPlayer::SetWebPagePlaying(bool playing)
+{
+  const WebPageKey key = WebPageKeyFor(GetWebPageMedia(), playing);
+  if (key == WebPageKey::SENT)
+    SendWebPagePlayPause();
+  return key;
 }
 
 std::string CApplicationPlayer::GetName() const

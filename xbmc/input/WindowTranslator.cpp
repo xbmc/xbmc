@@ -58,6 +58,7 @@ const CWindowTranslator::WindowMapByName CWindowTranslator::WindowMappingByName 
     {"pvrupdateprogress", WINDOW_DIALOG_PVR_UPDATE_PROGRESS},
     {"pvrosdchannels", WINDOW_DIALOG_PVR_OSD_CHANNELS},
     {"pvrchannelguide", WINDOW_DIALOG_PVR_CHANNEL_GUIDE},
+    {"pvrremotekeys", WINDOW_DIALOG_PVR_REMOTE_KEYS},
     {"pvrosdguide", WINDOW_DIALOG_PVR_CHANNEL_GUIDE}, // backward compatibility to v17
     {"pvrosdteletext", WINDOW_DIALOG_OSD_TELETEXT},
     {"systeminfo", WINDOW_SYSTEM_INFORMATION},
@@ -148,6 +149,9 @@ const CWindowTranslator::WindowMapByName CWindowTranslator::WindowMappingByName 
     {"fullscreenradioinput", WINDOW_FULLSCREEN_RADIO_INPUT},
 
     {"fullscreengame", WINDOW_FULLSCREEN_GAME},
+    {"fullscreenweb", WINDOW_FULLSCREEN_WEB},
+    {"webkeyboard", WINDOW_DIALOG_WEB_KEYBOARD},
+    {"webosd", WINDOW_DIALOG_WEB_OSD},
     {"visualisation", WINDOW_VISUALISATION},
     {"slideshow", WINDOW_SLIDESHOW},
     {"weather", WINDOW_WEATHER},
@@ -202,6 +206,7 @@ static const std::vector<FallbackWindowMapping> FallbackWindows = {
     {WINDOW_FULLSCREEN_RADIO, WINDOW_VISUALISATION},
     {WINDOW_FULLSCREEN_RADIO_INPUT, WINDOW_FULLSCREEN_RADIO},
     {WINDOW_FULLSCREEN_RADIO_PREVIEW, WINDOW_FULLSCREEN_RADIO},
+    {WINDOW_DIALOG_WEB_KEYBOARD, WINDOW_DIALOG_KEYBOARD},
 };
 } // anonymous namespace
 

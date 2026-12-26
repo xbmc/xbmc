@@ -60,10 +60,12 @@
 #include "utils/Variant.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoFileItemClassify.h"
+#include "web/WebTypes.h"
 
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <tuple>
 
 using namespace KODI;
@@ -135,6 +137,26 @@ void OverlayCurrentSongTag(CFileItem& item)
     tag.SetStationName(current->GetStationName());
 }
 
+bool IsWebPlaying()
+{
+  return CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsWebPlaying();
+}
+
+// a web player by its page's media, so that it has the one id GetActivePlayers lists it with
+PLAYLIST::Id PreferredPlaylist(const CApplicationPlayer& appPlayer)
+{
+  if (const std::optional<WEB::WebMediaState> page = appPlayer.GetWebPageMedia())
+    return CApplicationPlayer::PreferredPlaylistOf(page->video, page->audio);
+  return appPlayer.GetPreferredPlaylist();
+}
+
+int PlayerSpeed(const CApplicationPlayer& appPlayer)
+{
+  if (const std::optional<WEB::WebMediaState> page = appPlayer.GetWebPageMedia())
+    return CPlayerOperations::WebPlayerSpeed(*page);
+  return appPlayer.IsPausedPlayback() ? 0 : static_cast<int>(lrint(appPlayer.GetPlaySpeed()));
+}
+
 } // namespace
 
 JSONRPC_STATUS CPlayerOperations::GetActivePlayers(const CVariant& parameterObject,
@@ -143,11 +165,7 @@ JSONRPC_STATUS CPlayerOperations::GetActivePlayers(const CVariant& parameterObje
   int activePlayers = GetActivePlayers();
   result = CVariant(CVariant::VariantTypeArray);
 
-  std::string strPlayerType = "internal";
-  if (activePlayers & External)
-    strPlayerType = "external";
-  else if (activePlayers & Remote)
-    strPlayerType = "remote";
+  const std::string strPlayerType = ActivePlayerType(activePlayers);
 
   if (activePlayers & Video)
   {
@@ -175,6 +193,17 @@ JSONRPC_STATUS CPlayerOperations::GetActivePlayers(const CVariant& parameterObje
   }
 
   return OK;
+}
+
+const char* CPlayerOperations::ActivePlayerType(int activePlayers)
+{
+  if (activePlayers & External)
+    return "external";
+  if (activePlayers & Remote)
+    return "remote";
+  if (activePlayers & Web)
+    return "web";
+  return "internal";
 }
 
 JSONRPC_STATUS CPlayerOperations::GetPlayers(const CVariant& parameterObject, CVariant& result)
@@ -372,10 +401,11 @@ JSONRPC_STATUS CPlayerOperations::PlayPause(const CVariant& parameterObject, CVa
     {
       auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-      if (!appPlayer->CanPause())
+      if (appPlayer->IsWebPlaying())
+        CApplicationPlayer::SendWebPagePlayPause();
+      else if (!appPlayer->CanPause())
         return FailedToExecute;
-
-      if (parameterObject["play"].isString())
+      else if (parameterObject["play"].isString())
         CBuiltins::GetInstance().Execute("playercontrol(play)");
       else
       {
@@ -389,7 +419,7 @@ JSONRPC_STATUS CPlayerOperations::PlayPause(const CVariant& parameterObject, CVa
         else if (!appPlayer->IsPausedPlayback())
           CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE);
       }
-      result["speed"] = appPlayer->IsPausedPlayback() ? 0 : (int)lrint(appPlayer->GetPlaySpeed());
+      result["speed"] = PlayerSpeed(*appPlayer);
       return OK;
     }
     case Picture:
@@ -549,7 +579,7 @@ JSONRPC_STATUS CPlayerOperations::SetSpeed(const CVariant& parameterObject, CVar
       else
         return InvalidParams;
 
-      result["speed"] = appPlayer->IsPausedPlayback() ? 0 : (int)lrint(appPlayer->GetPlaySpeed());
+      result["speed"] = PlayerSpeed(*appPlayer);
       return OK;
     }
 
@@ -1624,6 +1654,8 @@ int CPlayerOperations::GetActivePlayers()
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
 
   int activePlayers = 0;
+  if (const std::optional<WEB::WebMediaState> page = appPlayer->GetWebPageMedia())
+    activePlayers |= WebActivePlayers(*page);
   if (appPlayer->IsPlayingVideo() ||
       CServiceBroker::GetPVRManager().PlaybackState()->IsPlayingTV() ||
       CServiceBroker::GetPVRManager().PlaybackState()->IsPlayingRecording())
@@ -1639,6 +1671,17 @@ int CPlayerOperations::GetActivePlayers()
     activePlayers |= Remote;
 
   return activePlayers;
+}
+
+int CPlayerOperations::WebActivePlayers(const WEB::WebMediaState& page)
+{
+  // a web page is the audio player while its media hold only sound, else the video player
+  return WEB::HoldsOnlySound(page) ? Audio | Web : Video | Web;
+}
+
+int CPlayerOperations::WebPlayerSpeed(const WEB::WebMediaState& page)
+{
+  return page.playing ? 1 : 0;
 }
 
 PlayerType CPlayerOperations::GetPlayer(const CVariant &player)
@@ -1678,7 +1721,7 @@ PLAYLIST::Id CPlayerOperations::GetPlaylist(PlayerType player)
   {
     const auto& components = CServiceBroker::GetAppComponents();
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-    playlistId = appPlayer->GetPreferredPlaylist();
+    playlistId = PreferredPlaylist(*appPlayer);
   }
 
   switch (player)
@@ -1790,7 +1833,7 @@ JSONRPC_STATUS CPlayerOperations::GetPropertyValue(PlayerType player, const std:
       {
         const auto& components = CServiceBroker::GetAppComponents();
         const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-        result = appPlayer->IsPausedPlayback() ? 0 : (int)lrint(appPlayer->GetPlaySpeed());
+        result = PlayerSpeed(*appPlayer);
         break;
       }
       case Picture:
@@ -2042,7 +2085,7 @@ JSONRPC_STATUS CPlayerOperations::GetPropertyValue(PlayerType player, const std:
     {
       case Video:
       case Audio:
-        result = !IsPVRChannel();
+        result = !IsPVRChannel() && !IsWebPlaying();
         break;
 
       case Picture:

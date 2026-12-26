@@ -574,7 +574,11 @@ static void DisplayReconfigured(CGDirectDisplayID display,
 
 #pragma mark - CWinSystemOSX
 //------------------------------------------------------------------------------
-CWinSystemOSX::CWinSystemOSX() : CWinSystemBase(), m_lostDeviceTimer(this)
+CWinSystemOSX::CWinSystemOSX()
+  : CWinSystemBase(),
+    m_lostDeviceTimer(this),
+    m_pageLayers(std::make_unique<OSX::CPageLayersOSX>([this](OSX::TopLayerSink sink)
+                                                       { SetTopLayerSink(std::move(sink)); }))
 {
   m_appWindow = nullptr;
   m_glView = nullptr;
@@ -680,6 +684,7 @@ bool CWinSystemOSX::InitWindowSystem()
 bool CWinSystemOSX::DestroyWindowSystem()
 {
   CGDisplayRemoveReconfigurationCallback(DisplayReconfigured, (void*)this);
+  m_pageLayers->Detach();
 
   DestroyWindowInternal();
 
@@ -1410,4 +1415,26 @@ void CWinSystemOSX::signalMouseExited()
 void CWinSystemOSX::SendInputEvent(NSEvent* nsEvent)
 {
   m_winEvents->SendInputEvent(nsEvent);
+}
+
+XBMC_keysym CWinSystemOSX::TranslateKeyEvent(NSEvent* nsEvent)
+{
+  return m_winEvents->TranslateKeyEvent(nsEvent);
+}
+
+bool CWinSystemOSX::OfferEventToPage(NSEvent* nsEvent)
+{
+  return m_pageLayers->OfferEvent(nsEvent);
+}
+
+#pragma mark - Page layers
+
+PageLayerCaps CWinSystemOSX::GetPageLayerCaps() const
+{
+  return m_pageLayers->GetCaps();
+}
+
+std::shared_ptr<IPageLayer> CWinSystemOSX::CreatePageLayer(const PageSource& source)
+{
+  return m_pageLayers->Create(source, m_appWindow);
 }

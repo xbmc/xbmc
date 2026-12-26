@@ -45,8 +45,10 @@
 #include "video/VideoLibrary.h"
 #include "video/VideoUtils.h"
 #include "video/geometry/ContentGeometryRecord.h"
+#include "web/WebTypes.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <memory>
 
@@ -575,6 +577,31 @@ void CApplicationPlayerCallback::OnAVChange()
 
   CGUIMessage msg(GUI_MSG_PLAYBACK_AVCHANGE, 0, 0);
   CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
+}
+
+// through the GUI thread's queue, so that the page's reports follow the play's own of its start
+void CApplicationPlayerCallback::OnPageMediaChanged(const KODI::WEB::WebMediaState& before,
+                                                    const KODI::WEB::WebMediaState& now)
+{
+  CGUIWindowManager& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+  if (before.video != now.video || before.audio != now.audio)
+  {
+    CGUIMessage msg(GUI_MSG_PLAYBACK_PAGE_MEDIA, 0, 0);
+    windowManager.SendThreadMessage(msg);
+  }
+  if (before.playing != now.playing)
+  {
+    CGUIMessage msg(GUI_MSG_PLAYBACK_PAGE_PLAYING, 0, 0, now.playing ? 1 : 0);
+    windowManager.SendThreadMessage(msg);
+  }
+}
+
+// a report still queued would be announced for the play that follows
+void CApplicationPlayerCallback::OnPageMediaReset()
+{
+  static constexpr std::array pageMessages{GUI_MSG_PLAYBACK_PAGE_MEDIA,
+                                           GUI_MSG_PLAYBACK_PAGE_PLAYING, 0};
+  CServiceBroker::GetGUI()->GetWindowManager().RemoveThreadMessageByMessageIds(pageMessages.data());
 }
 
 void CApplicationPlayerCallback::OnAVStarted(const CFileItem& file)

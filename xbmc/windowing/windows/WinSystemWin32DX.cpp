@@ -8,6 +8,7 @@
 
 #include "WinSystemWin32DX.h"
 
+#include "ServiceBroker.h"
 #include "commons/ilog.h"
 #include "rendering/dx/RenderContext.h"
 #include "settings/DisplaySettings.h"
@@ -18,6 +19,11 @@
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WindowSystemFactory.h"
+
+#if defined(HAS_WEB_BACKEND)
+#include "application/ApplicationComponents.h"
+#include "web/WebViewManager.h"
+#endif
 
 #include "platform/win32/CharsetConverter.h"
 #include "platform/win32/WIN32Util.h"
@@ -68,7 +74,18 @@ CWinSystemWin32DX::~CWinSystemWin32DX()
 void CWinSystemWin32DX::PresentRenderImpl(bool rendered)
 {
   if (rendered)
+  {
     m_deviceResources->Present();
+#if defined(HAS_WEB_BACKEND)
+    if (m_pageLayers.HasTree())
+      m_topLayer.Present();
+#endif
+  }
+#if defined(HAS_WEB_BACKEND)
+  if (m_pageLayers.HasTree() &&
+      !m_pageLayers.Commit(CSize(static_cast<float>(GetWidth()), static_cast<float>(GetHeight()))))
+    m_topLayer.Release();
+#endif
 
   if (m_delayDispReset && m_dispResetTimer.IsTimePast())
   {
@@ -91,7 +108,14 @@ bool CWinSystemWin32DX::CreateNewWindow(const std::string& name, bool fullScreen
   // setting monitor before creating window for proper hooking into a driver
   m_deviceResources->SetMonitor(m_hMonitor);
 
-  return CWinSystemWin32::CreateNewWindow(name, fullScreen, res) && m_deviceResources->HasValidDevice();
+  if (!CWinSystemWin32::CreateNewWindow(name, fullScreen, res) ||
+      !m_deviceResources->HasValidDevice())
+    return false;
+
+#if defined(HAS_WEB_BACKEND)
+  m_pageLayers.Init(m_deviceResources->GetD3DDevice(), m_hWnd);
+#endif
+  return true;
 }
 
 void CWinSystemWin32DX::SetWindow(HWND hWnd) const
@@ -103,6 +127,10 @@ bool CWinSystemWin32DX::DestroyRenderSystem()
 {
   CRenderSystemDX::DestroyRenderSystem();
 
+#if defined(HAS_WEB_BACKEND)
+  m_topLayer.Release();
+  m_pageLayers.Release();
+#endif
   m_deviceResources->Release();
   m_deviceResources.reset();
   return true;
@@ -111,8 +139,67 @@ bool CWinSystemWin32DX::DestroyRenderSystem()
 bool CWinSystemWin32DX::CanUseExclusiveFullscreen() const
 {
   // a GPU that doesn't own the display can't take it into exclusive mode
-  return !m_deviceResources || !m_deviceResources->IsCrossAdapter();
+  if (m_deviceResources && m_deviceResources->IsCrossAdapter())
+    return false;
+#if defined(HAS_WEB_BACKEND)
+  // whether the DirectComposition tree of a page shows above an exclusive swap chain is not known
+  return !m_pageLayers.IsShowing();
+#else
+  return true;
+#endif
 }
+
+#if defined(HAS_WEB_BACKEND)
+KODI::WINDOWING::PageLayerCaps CWinSystemWin32DX::GetPageLayerCaps() const
+{
+  return m_pageLayers.GetCaps();
+}
+
+std::shared_ptr<KODI::WINDOWING::IPageLayer> CWinSystemWin32DX::CreatePageLayer(
+    const KODI::WINDOWING::PageSource& source)
+{
+  return m_pageLayers.Create(source);
+}
+
+bool CWinSystemWin32DX::BeginTopLayer()
+{
+  if (!m_pageLayers.HasTree())
+    return false;
+  IDXGISwapChain1* layer = m_pageLayers.GetTopLayer(GetWidth(), GetHeight());
+  return layer && m_topLayer.Begin(layer);
+}
+
+void CWinSystemWin32DX::EndTopLayer()
+{
+  m_topLayer.End();
+}
+
+bool CWinSystemWin32DX::SuspendTopLayer()
+{
+  return m_topLayer.Suspend();
+}
+
+void CWinSystemWin32DX::ResumeTopLayer()
+{
+  m_topLayer.Resume();
+}
+
+void CWinSystemWin32DX::OnDXDeviceLost()
+{
+  m_topLayer.Release();
+  m_pageLayers.Release();
+  CRenderSystemDX::OnDXDeviceLost();
+}
+
+void CWinSystemWin32DX::OnDXDeviceRestored()
+{
+  CRenderSystemDX::OnDXDeviceRestored();
+  m_pageLayers.Init(m_deviceResources->GetD3DDevice(), m_hWnd);
+  if (const auto views =
+          CServiceBroker::GetAppComponents().GetComponent<KODI::WEB::CWebViewManager>())
+    views->OnPageLayersLost();
+}
+#endif
 
 void CWinSystemWin32DX::SetDeviceFullScreen(bool fullScreen, RESOLUTION_INFO& res)
 {

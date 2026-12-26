@@ -15,6 +15,7 @@
 #include "input/mouse/MouseStat.h"
 #include "messaging/ApplicationMessenger.h"
 #include "utils/log.h"
+#include "windowing/osx/WinSystemOSX.h"
 
 #include <mutex>
 #include <optional>
@@ -239,6 +240,10 @@
 
 - (NSEvent*)InputEventHandler:(NSEvent*)nsEvent
 {
+  auto* winSystem = dynamic_cast<CWinSystemOSX*>(CServiceBroker::GetWinSystem());
+  if (winSystem && winSystem->OfferEventToPage(nsEvent))
+    return nullptr;
+
   bool passEvent = true;
   XBMC_Event newEvent = {};
 

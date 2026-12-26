@@ -13,6 +13,7 @@
 #include "drm/DRMUtils.h"
 #include "messaging/ApplicationMessenger.h"
 #include "settings/lib/ISettingCallback.h"
+#include "settings/lib/ISettingsHandler.h"
 #include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 #include "utils/DisplayInfo.h"
@@ -39,6 +40,7 @@ namespace WINDOWING
 {
 namespace GBM
 {
+class CPageLayersGbm;
 
 enum class ColorRange
 {
@@ -47,7 +49,7 @@ enum class ColorRange
   LIMITED = 2, //!< output limited range (16-235) and signal it
 };
 
-class CWinSystemGbm : public CWinSystemBase, public ISettingCallback
+class CWinSystemGbm : public CWinSystemBase, public ISettingCallback, public ISettingsHandler
 {
 public:
   CWinSystemGbm();
@@ -67,10 +69,17 @@ public:
   void UpdateResolutions() override;
 
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
+  void OnSettingsLoaded() override;
 
   bool UseLimitedColor() override;
 
   bool Hide() override;
+  bool HasKeyboard() const;
+  /*!
+   * \brief The screen's width and height in millimetres: the touch screen's,
+   * else the display's; 0 when unknown
+   */
+  std::pair<int, int> GetPhysicalSize() const;
   bool Show(bool raise = true) override;
   void Register(IDispResource* resource) override;
   void Unregister(IDispResource* resource) override;
@@ -98,6 +107,9 @@ public:
 
   std::vector<std::string> GetConnectedOutputs() override;
 
+  PageLayerCaps GetPageLayerCaps() const override;
+  std::shared_ptr<IPageLayer> CreatePageLayer(const PageSource& source) override;
+
 protected:
   void OnLostDevice();
   void OnResetDisplay();
@@ -107,6 +119,10 @@ protected:
   std::shared_ptr<CDRMUtils> m_DRM;
   std::unique_ptr<CGBMUtils> m_GBM;
   std::shared_ptr<CVideoLayerBridge> m_videoLayerBridge;
+  std::shared_ptr<CPageLayersGbm> m_pageLayers;
+  bool m_guiPlaneShowsVideo{false};
+  //! the next SetFullScreen() creates a new window, which chooses the roles of the planes again
+  bool m_planeRolesStale{false};
 
   CCriticalSection m_resourceSection;
   std::vector<IDispResource*> m_resources;
@@ -120,9 +136,15 @@ private:
   void ResetContentType();
   static void ApplyLimitGuiSize(void* userptr);
   static void ApplyColorRangeSetting(void* userptr);
+  static void ApplyPlaneRoles(void* userptr);
+  bool PlaneRolesHeld() const;
+  void PostPendingPlaneRoles();
 
   KODI::MESSAGING::ThreadMessageCallback m_limitGuiSizeCallback{ApplyLimitGuiSize, this};
   KODI::MESSAGING::ThreadMessageCallback m_colorRangeCallback{ApplyColorRangeSetting, this};
+  KODI::MESSAGING::ThreadMessageCallback m_planeRolesCallback{ApplyPlaneRoles, this};
+  // main thread only
+  bool m_planeRolesPending{false};
 
   void ApplyBroadcastRange(bool retry = false);
   void RetryBroadcastRange();

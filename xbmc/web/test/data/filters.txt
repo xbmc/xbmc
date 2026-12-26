@@ -1,0 +1,51 @@
+[Adblock Plus 2.0]
+! Title: content rule conversion test
+! Expires: 4 days
+||ads.example.com^
+||tracker.example.org^$third-party
+|https://cdn.example.net/ad|
+/banner/*/img^
+-ad-300x250.
+@@||example.com/allowed^$script
+@@||example.com^$document
+@@||news.example^$elemhide
+@@||blog.example^$generichide
+||popups.example^$popup
+||media.example^$media,~third-party
+||x.example^$domain=a.example|~b.example
+||y.example^$domain=~c.example
+||z.example^$domain=*.bad
+||imp.example^$important
+||doc.example^$document
+||case.example/Path$match-case
+||types.example^$script,image,~image
+||unknown.example^$rewrite=abp-resource
+||hide.example^$elemhide
+/regex\d+/
+||nonascii.example/ü
+||quote.example/a"b\c
+||bad.example^$badfilter
+||bad.example^
+@@||ex.example^$domain=ok.example|~no.example
+||every.example^$~script,~image,~stylesheet,~font,~media,~xhr,~subdocument,~websocket,~ping,~other,~svg
+	  ||spaces.example^
+##.ad-banner
+###sidebar-ad
+example.com##.local-ad
+example.com,~sub.example.com##.mixed
+~shop.example##.except-only
+example.com#@#.local-ad
+#@#.generic-exception
+##.generic-exception
+news.example#@#.ad-banner
+blog.example#@#.ad-banner
+news.example,~old.news.example#@#.ad-banner
+example.com##+js(set-constant, a, b)
+example.com#?#div:has-text(Ad)
+##div:-abp-has(.ad)
+example.com##^script:has-text(ad)
+example.org#$#abort-on-property-read x
+example.com$$script[tag-content="ad"]
+example.com##.ünï
+##.tab	inside
+*.bad##.bad-domain

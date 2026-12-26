@@ -38,6 +38,21 @@ void DrmFbDestroyCallback(gbm_bo* bo, void* data)
 
   delete fb;
 }
+
+// a plane without IN_FORMATS scans out each of its formats in the linear layout only
+std::vector<uint64_t> PlaneModifiers(CDRMPlane* plane, uint32_t format)
+{
+  if (!plane->SupportsProperty("IN_FORMATS"))
+    return {DRM_FORMAT_MOD_LINEAR};
+  return plane->GetModifiersForFormat(format);
+}
+
+bool DirectToPlaneChosen()
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  return settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER) &&
+         settings->GetInt(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) == 0;
+}
 } // namespace
 
 CDRMUtils::~CDRMUtils()
@@ -157,7 +172,35 @@ bool CDRMUtils::FindPreferredMode()
   return true;
 }
 
-bool CDRMUtils::FindGuiPlane(uint32_t format, uint64_t modifier)
+PlaneAbilities CDRMUtils::GetPlaneAbilities(CDRMPlane* plane,
+                                            CDRMCrtc* crtc,
+                                            uint32_t format,
+                                            uint64_t modifier)
+{
+  const PlaneType plane_type = HasQuirk(QUIRK_NEEDSPRIMARY) ? PLANE_TYPE_PRIMARY : PLANE_TYPE_ANY;
+  const RESOLUTION_INFO res = GetCurrentMode();
+  PlaneAbilities abilities;
+
+  abilities.zpos = plane->GetZpos();
+  abilities.gui = plane->Check(res.iWidth, res.iHeight, format, modifier, crtc, plane_type);
+  if (!StacksPlanes() ||
+      !plane->Check(0, 0, DRM_FORMAT_INVALID, DRM_FORMAT_MOD_INVALID, crtc, PLANE_TYPE_ANY))
+    return abilities;
+
+  const std::vector<uint64_t> modifiers = PlaneModifiers(plane, DRM_FORMAT_ARGB8888);
+  abilities.page = plane->SupportsFormat(DRM_FORMAT_ARGB8888) &&
+                   std::ranges::find(modifiers, DRM_FORMAT_MOD_LINEAR) != modifiers.end();
+  abilities.yuvFormats = std::ranges::count_if(plane->GetFormats(), CDRMPlane::IsYUV);
+  return abilities;
+}
+
+CDRMPlane* CDRMUtils::GetPlane(uint32_t id) const
+{
+  const auto plane = std::ranges::find(m_planes, id, &CDRMPlane::GetId);
+  return plane != m_planes.end() ? plane->get() : nullptr;
+}
+
+bool CDRMUtils::FindGuiPlane(uint32_t format, uint64_t modifier, struct gbm_bo* bo)
 {
   const auto output_format = std::ranges::find(m_output_formats, format, &outputformat::drm);
 
@@ -168,60 +211,47 @@ bool CDRMUtils::FindGuiPlane(uint32_t format, uint64_t modifier)
     return false;
   }
 
-  const PlaneType plane_type = HasQuirk(QUIRK_NEEDSPRIMARY) ? PLANE_TYPE_PRIMARY : PLANE_TYPE_ANY;
-  const RESOLUTION_INFO res = GetCurrentMode();
-
-  if (m_crtc && m_gui_plane &&
-      m_gui_plane->Check(res.iWidth, res.iHeight, format, modifier, m_crtc, plane_type))
-  {
-    CLog::LogF(LOGINFO,
-               "Using existing gui plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
-               res.iWidth, res.iHeight, m_gui_plane->GetId(), DRMHELPERS::FourCCToString(format),
-               DRMHELPERS::ModifierToString(modifier), m_crtc->GetId());
-    m_gui_plane->SetFormat(format);
-    m_gui_plane->SetModifier(modifier);
-    return true;
-  }
-
-  // This can only trigger during single-plane rendering, flip/flop between gui/video plane ownership
-  if (m_crtc && !m_gui_plane && m_video_plane &&
-      m_video_plane->Check(res.iWidth, res.iHeight, format, modifier, m_crtc, plane_type))
-  {
-    CLog::LogF(
-        LOGINFO,
-        "Adopting video plane as gui plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
-        res.iWidth, res.iHeight, m_video_plane->GetId(), DRMHELPERS::FourCCToString(format),
-        DRMHELPERS::ModifierToString(modifier), m_crtc->GetId());
-    m_gui_plane = m_video_plane;
-    m_gui_plane->SetFormat(format);
-    m_gui_plane->SetModifier(modifier);
-    m_video_plane = nullptr;
-    return true;
-  }
+  const drm_fb* fb = DrmFbGetFromBo(bo);
+  const uint32_t fbId = fb ? fb->fb_id : 0;
 
   for (auto& crtc : m_encoder->GetPossibleCrtcs(m_crtcs, m_crtc))
   {
+    std::vector<PlaneAbilities> abilities;
     for (auto& plane : m_planes)
+      abilities.push_back(GetPlaneAbilities(plane.get(), crtc, format, modifier));
+
+    PlaneRoles roles = ChoosePlaneRoles(abilities, m_directToPlane);
+    if (!roles.gui)
+      continue;
+
+    const char* test = roles.video ? "tested with the video plane lit" : "not tested";
+    if (roles.video && !TestPlaneRoles(roles, crtc, fbId, true))
+      test = TestPlaneRoles(roles, crtc, fbId, false) ? "tested with the video plane unlit" : "";
+    if (!*test)
     {
-      if (m_video_plane && m_video_plane->GetId() == plane.get()->GetId())
-        continue;
-
-      if (!plane->Check(res.iWidth, res.iHeight, format, modifier, crtc, plane_type))
-        continue;
-
-      plane->SetFormat(format);
-      plane->SetModifier(modifier);
-      m_old_crtc = m_crtc;
-      m_crtc = crtc;
-      if (m_video_plane)
-        CLog::LogF(LOGWARNING, "gui plane moved, releasing live D2P video plane reservation");
-      m_video_plane = nullptr;
-      m_gui_plane = plane.get();
-      CLog::LogF(LOGINFO, "Using gui plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
-                 res.iWidth, res.iHeight, m_gui_plane->GetId(), DRMHELPERS::FourCCToString(format),
-                 DRMHELPERS::ModifierToString(modifier), m_crtc->GetId());
-      return true;
+      test = "untested, so without a page plane";
+      std::ranges::for_each(abilities, [](PlaneAbilities& plane) { plane.page = false; });
+      roles = ChoosePlaneRoles(abilities, m_directToPlane);
     }
+
+    if (!m_old_crtc)
+      m_old_crtc = m_crtc;
+    m_crtc = crtc;
+    m_gui_plane = GetPlane(roles.gui);
+    m_gui_plane->SetFormat(format);
+    m_gui_plane->SetModifier(modifier);
+    m_video_role_plane = GetPlane(roles.video);
+    m_overlay_plane = GetPlane(roles.page);
+    if (m_video_plane != m_video_role_plane)
+      m_video_plane = nullptr;
+    m_plane_levels = roles.levels;
+    CLog::LogF(LOGINFO,
+               "Using gui plane id:{}, format:{}, modifier:{}, video plane id:{}, page plane "
+               "id:{}, crtc id:{}, {}",
+               roles.gui, DRMHELPERS::FourCCToString(format),
+               DRMHELPERS::ModifierToString(modifier), roles.video, roles.page, m_crtc->GetId(),
+               test);
+    return true;
   }
 
   CLog::LogF(LOGERROR, "Requested format {} and modifier {} for gui plane is not supported",
@@ -230,62 +260,12 @@ bool CDRMUtils::FindGuiPlane(uint32_t format, uint64_t modifier)
   return false;
 }
 
-bool CDRMUtils::FindVideoPlane(uint32_t format, uint64_t modifier)
+bool CDRMUtils::GuiPlaneBlends() const
 {
-  const auto output_format = std::ranges::find(m_output_formats, format, &outputformat::drm);
+  const auto output_format =
+      std::ranges::find(m_output_formats, m_gui_plane->GetFormat(), &outputformat::drm);
 
-  if (output_format == m_output_formats.end())
-  {
-    CLog::LogF(LOGERROR, "Requested format {} for video plane is not supported",
-               DRMHELPERS::FourCCToString(format));
-    return false;
-  }
-
-  const PlaneType plane_type = HasQuirk(QUIRK_NEEDSPRIMARY) ? PLANE_TYPE_PRIMARY : PLANE_TYPE_ANY;
-  const RESOLUTION_INFO res = GetCurrentMode();
-
-  // Fast-path: the current gui plane already handles this format+modifier.
-  // Flip ownership from gui to video in place, no plane search needed.
-  if (m_crtc && m_gui_plane &&
-      m_gui_plane->Check(res.iWidth, res.iHeight, format, modifier, m_crtc, plane_type))
-  {
-    CLog::LogF(LOGINFO,
-               "Adopting gui plane as video plane [{}x{}] id:{}, format:{}, modifier:{}, "
-               "crtc id:{}",
-               res.iWidth, res.iHeight, m_gui_plane->GetId(), DRMHELPERS::FourCCToString(format),
-               DRMHELPERS::ModifierToString(modifier), m_crtc->GetId());
-    m_video_plane = m_gui_plane;
-    m_video_plane->SetFormat(format);
-    m_video_plane->SetModifier(modifier);
-    m_gui_plane = nullptr;
-    return true;
-  }
-
-  for (auto& crtc : m_encoder->GetPossibleCrtcs(m_crtcs, m_crtc))
-  {
-    for (auto& plane : m_planes)
-    {
-      if (!plane->Check(res.iWidth, res.iHeight, format, modifier, crtc, plane_type))
-        continue;
-
-      plane->SetFormat(format);
-      plane->SetModifier(modifier);
-      m_old_crtc = m_crtc;
-      m_crtc = crtc;
-      m_gui_plane = nullptr;
-      m_video_plane = plane.get();
-      CLog::LogF(LOGINFO, "Using video plane [{}x{}] id:{}, format:{}, modifier:{}, crtc id:{}",
-                 res.iWidth, res.iHeight, m_video_plane->GetId(),
-                 DRMHELPERS::FourCCToString(format), DRMHELPERS::ModifierToString(modifier),
-                 m_crtc->GetId());
-      return true;
-    }
-  }
-
-  CLog::LogF(LOGERROR, "Requested format {} and modifier {} for video plane is not supported",
-             DRMHELPERS::FourCCToString(format), DRMHELPERS::ModifierToString(modifier));
-
-  return false;
+  return output_format == m_output_formats.end() || output_format->alpha >= 8;
 }
 
 bool CDRMUtils::FindVideoAndGuiPlane(uint32_t format,
@@ -296,77 +276,61 @@ bool CDRMUtils::FindVideoAndGuiPlane(uint32_t format,
   if (m_gui_plane == nullptr)
     return false;
 
-  for (auto& output_format : m_output_formats)
+  if (!GuiPlaneBlends())
   {
-    if (output_format.drm != m_gui_plane->GetFormat())
-      continue;
-    if (output_format.alpha < 8)
-    {
-      CLog::LogF(LOGWARNING, "GUI plane format {} cannot do alpha blending",
-                 DRMHELPERS::FourCCToString(m_gui_plane->GetFormat()));
-      m_video_plane = nullptr;
-      return false;
-    }
-    break;
+    CLog::LogF(LOGWARNING, "GUI plane format {} cannot do alpha blending",
+               DRMHELPERS::FourCCToString(m_gui_plane->GetFormat()));
+    m_video_plane = nullptr;
+    return false;
   }
 
-  const PlaneType plane_type = HasQuirk(QUIRK_NEEDSPRIMARY) ? PLANE_TYPE_PRIMARY : PLANE_TYPE_ANY;
   const RESOLUTION_INFO res = GetCurrentMode();
+  CDRMPlane* video = m_video_role_plane;
 
-  // check if current config already satisfies
-  if (m_video_plane != nullptr)
+  if (!video || !video->Check(width, height, format, modifier, m_crtc, PLANE_TYPE_ANY))
   {
-    if (m_video_plane == m_gui_plane)
-      CLog::LogF(LOGERROR, "m_video_plane and m_gui_plane are identical");
-    else if (m_video_plane->Check(width, height, format, modifier, m_crtc, PLANE_TYPE_ANY))
-      return true;
+    CLog::LogF(LOGWARNING,
+               "Cannot find a Video Plane [{}x{}] format:{}, modifier:{} "
+               "together with a Gui Plane [{}x{}] format:{}, modifier:{}.",
+               width, height, DRMHELPERS::FourCCToString(format),
+               DRMHELPERS::ModifierToString(modifier), res.iWidth, res.iHeight,
+               DRMHELPERS::FourCCToString(m_gui_plane->GetFormat()),
+               DRMHELPERS::ModifierToString(m_gui_plane->GetModifier()));
+    return false;
   }
 
-  for (auto& crtc : m_encoder->GetPossibleCrtcs(m_crtcs, m_crtc))
+  m_video_plane = video;
+  m_video_plane->SetFormat(format);
+  m_video_plane->SetModifier(modifier);
+
+  CLog::LogF(LOGINFO,
+             "Using gui plane [{}x{}] id:{}, video plane [{}x{}] id:{} on "
+             "crtc id:{} for video format:{}, video modifier:{}",
+             res.iWidth, res.iHeight, m_gui_plane->GetId(), width, height, m_video_plane->GetId(),
+             m_crtc->GetId(), DRMHELPERS::FourCCToString(format),
+             DRMHELPERS::ModifierToString(modifier));
+  return true;
+}
+
+std::vector<std::pair<uint32_t, uint64_t>> CDRMUtils::GetVideoFormats()
+{
+  std::vector<std::pair<uint32_t, uint64_t>> formats;
+  CDRMPlane* video = m_video_role_plane;
+  if (!video)
+    return formats;
+
+  for (uint32_t format : video->GetFormats())
   {
-    for (auto& gui_plane : m_planes)
-    {
-      if (!gui_plane->Check(res.iWidth, res.iHeight, m_gui_plane->GetFormat(),
-                            m_gui_plane->GetModifier(), crtc, plane_type))
-        continue;
-
-      for (auto& video_plane : m_planes)
-      {
-        if (video_plane->GetId() == gui_plane->GetId() ||
-            !video_plane->Check(width, height, format, modifier, crtc, PLANE_TYPE_ANY) ||
-            !gui_plane->MoveOnTopOf(video_plane.get()))
-          continue;
-
-        gui_plane->SetFormat(m_gui_plane->GetFormat());
-        gui_plane->SetModifier(m_gui_plane->GetModifier());
-        video_plane->SetFormat(format);
-        video_plane->SetModifier(modifier);
-
-        m_old_crtc = m_crtc;
-        m_crtc = crtc;
-
-        m_gui_plane = gui_plane.get();
-        m_video_plane = video_plane.get();
-
-        CLog::LogF(LOGINFO,
-                   "Using gui plane [{}x{}] id:{}, video plane [{}x{}] id:{} on "
-                   "crtc id:{} for video format:{}, video modifier:{}",
-                   res.iWidth, res.iHeight, m_gui_plane->GetId(), width, height,
-                   m_video_plane->GetId(), m_crtc->GetId(), DRMHELPERS::FourCCToString(format),
-                   DRMHELPERS::ModifierToString(modifier));
-        return true;
-      }
-    }
+    for (uint64_t modifier : PlaneModifiers(video, format))
+      formats.emplace_back(format, modifier);
   }
 
-  CLog::LogF(LOGWARNING,
-             "Cannot find a Video Plane [{}x{}] format:{}, modifier:{} "
-             "together with a Gui Plane [{}x{}] format:{}, modifier:{}.",
-             width, height, DRMHELPERS::FourCCToString(format),
-             DRMHELPERS::ModifierToString(modifier), res.iWidth, res.iHeight,
-             DRMHELPERS::FourCCToString(m_gui_plane->GetFormat()),
-             DRMHELPERS::ModifierToString(m_gui_plane->GetModifier()));
-  return false;
+  // YUV before RGB and the linear layout first within each, so that a client
+  // taking only so many entries still gets every YUV layout a plane shows
+  const auto order = [](const std::pair<uint32_t, uint64_t>& entry)
+  { return std::make_pair(!CDRMPlane::IsYUV(entry.first), entry.second != DRM_FORMAT_MOD_LINEAR); };
+  std::ranges::stable_sort(formats, {}, order);
+  return formats;
 }
 
 void CDRMUtils::PrintDrmDeviceInfo(drmDevicePtr device)
@@ -512,6 +476,17 @@ bool CDRMUtils::OpenDrm(bool needConnector)
   return false;
 }
 
+bool CDRMUtils::UpdateDirectToPlane()
+{
+  const bool chosen = DirectToPlaneChosen();
+  return m_directToPlane.exchange(chosen) != chosen;
+}
+
+bool CDRMUtils::DirectToPlaneChanged() const
+{
+  return DirectToPlaneChosen() != m_directToPlane;
+}
+
 bool CDRMUtils::InitDrm()
 {
   if (m_fd < 0)
@@ -611,6 +586,8 @@ bool CDRMUtils::InitDrm()
 
     CLog::LogF(LOGINFO, "Successfully authorized drm magic");
   }
+
+  UpdateDirectToPlane();
 
   const PlaneType plane_type = HasQuirk(QUIRK_NEEDSPRIMARY) ? PLANE_TYPE_PRIMARY : PLANE_TYPE_ANY;
   const RESOLUTION_INFO res = GetCurrentMode();
@@ -760,7 +737,10 @@ void CDRMUtils::DestroyDrm()
   m_crtc = nullptr;
   m_orig_crtc = nullptr;
   m_video_plane = nullptr;
+  m_video_role_plane = nullptr;
   m_gui_plane = nullptr;
+  m_overlay_plane = nullptr;
+  m_plane_levels.clear();
 }
 
 RESOLUTION_INFO CDRMUtils::GetResolutionInfo(drmModeModeInfoPtr mode)
@@ -775,10 +755,7 @@ RESOLUTION_INFO CDRMUtils::GetResolutionInfo(drmModeModeInfoPtr mode)
 
   // limitguisize should only apply if Direct-to-Plane is configured.
   //! @todo we are forced to check settings to detect D2P status, but this is brittle.
-  const int limit = settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER) &&
-                            settings->GetInt(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) == 0
-                        ? settings->GetInt(SETTING_VIDEOSCREEN_LIMITGUISIZE)
-                        : 0;
+  const int limit = m_directToPlane ? settings->GetInt(SETTING_VIDEOSCREEN_LIMITGUISIZE) : 0;
   if (limit > 0)
   {
     switch (limit)

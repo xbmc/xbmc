@@ -26,6 +26,10 @@
 #include "windowing/WinSystem.h"
 #include "windowing/linux/WinSystemEGL.h"
 
+#if defined(HAVE_GBM)
+#include "windowing/gbm/WinSystemGbm.h"
+#endif
+
 #include <memory>
 
 using namespace KODI::UTILS::EGL;
@@ -41,10 +45,14 @@ CBaseRenderer* CRendererDRMPRIMEGLES::Create(CVideoBuffer* buffer)
     return nullptr;
 
   auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  if (!settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER))
-    return nullptr;
-
-  if (settings->GetInt(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) != 1)
+  bool direct = settings->GetInt(CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER) != 1;
+#if defined(HAVE_GBM)
+  auto* gbm = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  const auto drm = gbm ? gbm->GetDrm() : nullptr;
+  if (drm && drm->DirectToPlaneChanged())
+    direct = drm->IsDirectToPlane() && !drm->GetVideoFormats().empty();
+#endif
+  if (direct)
     return nullptr;
 
   auto buf = dynamic_cast<CVideoBufferDRMPRIME*>(buffer);

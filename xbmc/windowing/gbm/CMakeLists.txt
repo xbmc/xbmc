@@ -1,6 +1,7 @@
 add_subdirectory(drm)
 
 set(SOURCES OptionalsReg.cpp
+            PageLayerGbm.cpp
             WinSystemGbm.cpp
             VideoSyncGbm.cpp
             GBMUtils.cpp
@@ -8,6 +9,7 @@ set(SOURCES OptionalsReg.cpp
             GBMDPMSSupport.cpp)
 
 set(HEADERS OptionalsReg.h
+            PageLayerGbm.h
             WinSystemGbm.h
             VideoSyncGbm.h
             GBMUtils.h

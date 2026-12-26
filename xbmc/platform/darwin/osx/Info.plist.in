@@ -40,5 +40,11 @@
 	<string>Used for speech recognition</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Used for intercepting media keys</string>
+	<!-- Web views: pages are served over plain http too -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

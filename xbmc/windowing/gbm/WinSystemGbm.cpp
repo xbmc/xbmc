@@ -10,6 +10,7 @@
 
 #include "GBMDPMSSupport.h"
 #include "OptionalsReg.h"
+#include "PageLayerGbm.h"
 #include "ServiceBroker.h"
 #include "VideoSyncGbm.h"
 #include "cores/VideoPlayer/VideoReferenceClock.h"
@@ -186,13 +187,23 @@ CWinSystemGbm::CWinSystemGbm()
   // registered for the lifetime of the object: applying the setting cycles the window system,
   // which would otherwise unregister the callback that is doing the applying
   CServiceBroker::GetSettingsComponent()->GetSettings()->GetSettingsManager()->RegisterCallback(
-      this, {SETTING_VIDEOSCREEN_LIMITGUISIZE, SETTING_VIDEOSCREEN_COLORRANGE});
+      this, {SETTING_VIDEOSCREEN_LIMITGUISIZE, SETTING_VIDEOSCREEN_COLORRANGE,
+             CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER,
+             CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER});
+  CServiceBroker::GetSettingsComponent()
+      ->GetSettings()
+      ->GetSettingsManager()
+      ->RegisterSettingsHandler(this);
 }
 
 CWinSystemGbm::~CWinSystemGbm()
 {
   CServiceBroker::GetSettingsComponent()->GetSettings()->GetSettingsManager()->UnregisterCallback(
       this);
+  CServiceBroker::GetSettingsComponent()
+      ->GetSettings()
+      ->GetSettingsManager()
+      ->UnregisterSettingsHandler(this);
 }
 
 const std::string CWinSystemGbm::GetName()
@@ -370,6 +381,11 @@ void CWinSystemGbm::OnSettingChanged(const std::shared_ptr<const CSetting>& sett
     // videoscreen.screenmode
     CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_limitGuiSizeCallback);
   }
+  else if (setting->GetId() == CSettings::SETTING_VIDEOPLAYER_USEPRIMEDECODER ||
+           setting->GetId() == CSettings::SETTING_VIDEOPLAYER_USEPRIMERENDERER)
+  {
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_planeRolesCallback);
+  }
   else if (setting->GetId() == SETTING_VIDEOSCREEN_COLORRANGE)
   {
     m_colorRange = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
@@ -379,6 +395,11 @@ void CWinSystemGbm::OnSettingChanged(const std::shared_ptr<const CSetting>& sett
 
     CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_colorRangeCallback);
   }
+}
+
+void CWinSystemGbm::OnSettingsLoaded()
+{
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_planeRolesCallback);
 }
 
 void CWinSystemGbm::ApplyColorRangeSetting(void* userptr)
@@ -527,6 +548,39 @@ void CWinSystemGbm::ApplyLimitGuiSize(void* userptr)
   gfx.SetVideoResolution(gfx.GetVideoResolution(), true);
 }
 
+void CWinSystemGbm::ApplyPlaneRoles(void* userptr)
+{
+  auto* winSystem = static_cast<CWinSystemGbm*>(userptr);
+
+  if (winSystem->PlaneRolesHeld())
+  {
+    winSystem->m_planeRolesPending = winSystem->m_DRM->DirectToPlaneChanged();
+    return;
+  }
+
+  winSystem->m_planeRolesPending = false;
+  if (!winSystem->m_DRM->UpdateDirectToPlane())
+    return;
+
+  winSystem->m_planeRolesStale = true;
+  ApplyLimitGuiSize(userptr);
+}
+
+// roles chosen for a GUI plane format widened for a video would outlast the video
+bool CWinSystemGbm::PlaneRolesHeld() const
+{
+  return m_videoLayerBridge || m_guiPlaneShowsVideo || (m_pageLayers && m_pageLayers->IsOnPlane());
+}
+
+void CWinSystemGbm::PostPendingPlaneRoles()
+{
+  if (!m_planeRolesPending || PlaneRolesHeld())
+    return;
+
+  m_planeRolesPending = false;
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &m_planeRolesCallback);
+}
+
 bool CWinSystemGbm::ResizeWindow(int newWidth, int newHeight, int newLeft, int newTop)
 {
   return true;
@@ -595,6 +649,9 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 
   UpdateContentType();
 
+  if (m_pageLayers)
+    m_pageLayers->AddPlanes(m_videoLayerBridge != nullptr, m_guiPlaneShowsVideo);
+
   m_DRM->FlipPage(bo, rendered, videoLayer, async);
 
   UpdateDriverLimitedRange();
@@ -610,9 +667,23 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 
     //! @todo unify D2P and single-plane teardown behind one winsystem plane API
     m_DRM->ReleaseVideoPlane();
-    auto* gui = m_DRM->GetGuiPlane();
-    m_DRM->FindGuiPlane(gui->GetFormat(), gui->GetModifier());
   }
+
+  if (m_pageLayers)
+    m_pageLayers->Flipped();
+
+  PostPendingPlaneRoles();
+}
+
+KODI::WINDOWING::PageLayerCaps CWinSystemGbm::GetPageLayerCaps() const
+{
+  return m_pageLayers ? m_pageLayers->GetCaps() : PageLayerCaps();
+}
+
+std::shared_ptr<KODI::WINDOWING::IPageLayer> CWinSystemGbm::CreatePageLayer(
+    const PageSource& source)
+{
+  return m_pageLayers ? m_pageLayers->Create(source) : nullptr;
 }
 
 bool CWinSystemGbm::UseLimitedColor()
@@ -622,6 +693,24 @@ bool CWinSystemGbm::UseLimitedColor()
     return false;
 
   return GetColorRange() == ColorRange::LIMITED;
+}
+
+bool CWinSystemGbm::HasKeyboard() const
+{
+  return m_libinput && m_libinput->HasKeyboard();
+}
+
+// a touch screen measures its own active area, which a cheap panel's EDID often misreports
+std::pair<int, int> CWinSystemGbm::GetPhysicalSize() const
+{
+  if (m_libinput && m_libinput->GetTouchWidth() > 0 && m_libinput->GetTouchHeight() > 0)
+    return {m_libinput->GetTouchWidth(), m_libinput->GetTouchHeight()};
+
+  const CDRMConnector* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector)
+    return {0, 0};
+  return {static_cast<int>(connector->GetPhysicalWidth()),
+          static_cast<int>(connector->GetPhysicalHeight())};
 }
 
 bool CWinSystemGbm::Hide()
@@ -705,22 +794,9 @@ std::vector<std::string> CWinSystemGbm::GetConnectedOutputs()
 
 bool CWinSystemGbm::SetVideoOutput(const VideoPicture* videoPicture)
 {
-  // Base: flip the gui/video plane role for the single shared output
-  // plane on GBM. videoPicture set means a video is starting and the
-  // output plane should be tracked as the video plane; nullptr means
-  // playback ended and the plane reverts to the gui role.
-  //
-  // Format and modifier come from whichever plane is currently active.
-  // EGL backends override this and rebuild the GBM/EGL output surface
-  // at the target bit depth before chaining here, so by the time we
-  // run the active plane's cached format reflects the post-rebuild
-  // surface (e.g. AR30 for 10-bit content).
-  CDRMPlane* current = m_DRM->GetGuiPlane() ? m_DRM->GetGuiPlane() : m_DRM->GetVideoPlane();
-  if (!current)
-    return false;
-
-  return videoPicture ? m_DRM->FindVideoPlane(current->GetFormat(), current->GetModifier())
-                      : m_DRM->FindGuiPlane(current->GetFormat(), current->GetModifier());
+  m_guiPlaneShowsVideo = videoPicture != nullptr;
+  PostPendingPlaneRoles();
+  return m_DRM->GetGuiPlane() != nullptr;
 }
 
 void CWinSystemGbm::SetColorimetry(const VideoPicture* videoPicture)

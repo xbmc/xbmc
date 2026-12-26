@@ -1,0 +1,2 @@
+xbmc/platform/linux/waylandhost platform/linux/waylandhost # WAYLANDSERVER
+xbmc/web/wayland web/wayland # WAYLANDSERVER

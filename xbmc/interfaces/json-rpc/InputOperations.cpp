@@ -49,14 +49,14 @@ JSONRPC_STATUS CInputOperations::SendAction(int actionID, bool wakeScreensaver /
     if (gui)
       gui->GetAudioManager().PlayActionSound(actionID);
 
+    auto action = std::make_unique<CAction>(actionID);
+    action->SetFromInput(true);
     if (waitResult)
-      CServiceBroker::GetAppMessenger()->SendMsg(
-          TMSG_GUI_ACTION, WINDOW_INVALID, -1,
-          TransferToMessenger(std::make_unique<CAction>(actionID)));
+      CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
+                                                 TransferToMessenger(std::move(action)));
     else
-      CServiceBroker::GetAppMessenger()->PostMsg(
-          TMSG_GUI_ACTION, WINDOW_INVALID, -1,
-          TransferToMessenger(std::make_unique<CAction>(actionID)));
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_GUI_ACTION, WINDOW_INVALID, -1,
+                                                 TransferToMessenger(std::move(action)));
   }
   return ACK;
 }

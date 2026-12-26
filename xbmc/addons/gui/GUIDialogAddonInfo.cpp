@@ -540,7 +540,7 @@ bool CGUIDialogAddonInfo::CanRun() const
 {
   if (m_localAddon)
   {
-    if (m_localAddon->Type() == AddonType::SCRIPT)
+    if (m_localAddon->Type() == AddonType::SCRIPT || m_localAddon->Type() == AddonType::WEBAPP)
       return true;
 
     if (GAME::CGameUtils::IsStandaloneGame(m_localAddon))
@@ -614,7 +614,7 @@ void CGUIDialogAddonInfo::OnUninstall()
     return;
 
   bool removeData = false;
-  if (CDirectory::Exists(m_localAddon->Profile()))
+  if (m_localAddon->HasUserData())
     removeData = CGUIDialogYesNo::ShowAndGetInput(CVariant{24037}, CVariant{39014});
 
   CAddonInstaller::GetInstance().UnInstall(m_localAddon, removeData);

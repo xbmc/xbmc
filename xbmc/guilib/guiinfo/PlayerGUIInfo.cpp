@@ -500,6 +500,9 @@ bool CPlayerGUIInfo::GetBool(bool& value,
     case PLAYER_HAS_VIDEO:
       value = m_appPlayer->IsPlayingVideo();
       return true;
+    case PLAYER_HAS_WEB_VIDEO:
+      value = m_appPlayer->IsShowingWebPageVideo();
+      return true;
     case PLAYER_HAS_GAME:
       value = m_appPlayer->IsPlayingGame();
       return true;

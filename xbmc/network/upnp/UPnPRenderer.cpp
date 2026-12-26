@@ -17,6 +17,8 @@
 #include "UPnPInternal.h"
 #include "URL.h"
 #include "application/Application.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
@@ -33,6 +35,7 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "video/VideoFileItemClassify.h"
+#include "web/WebTypes.h"
 
 #include <inttypes.h>
 #include <mutex>
@@ -49,6 +52,35 @@ NPT_SET_LOCAL_LOGGER("xbmc.upnp.renderer")
 namespace UPNP
 {
 
+namespace
+{
+std::optional<WEB::WebMediaState> WebPageMedia()
+{
+  return CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->GetWebPageMedia();
+}
+
+// a web app's page takes its play/pause key; Kodi's play of it is a paused play without media
+bool HasWebPage()
+{
+  return WebPageMedia().has_value();
+}
+
+void PlayWebPage(void*)
+{
+  auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (appPlayer->SetWebPagePlaying(true) == CApplicationPlayer::WebPageKey::KEPT)
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE);
+}
+
+void PauseWebPage(void*)
+{
+  CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->SetWebPagePlaying(false);
+}
+
+KODI::MESSAGING::ThreadMessageCallback playWebPage{PlayWebPage, nullptr};
+KODI::MESSAGING::ThreadMessageCallback pauseWebPage{PauseWebPage, nullptr};
+} // unnamed namespace
+
 /*----------------------------------------------------------------------
 |   CUPnPRenderer::CUPnPRenderer
 +---------------------------------------------------------------------*/
@@ -58,7 +90,8 @@ CUPnPRenderer::CUPnPRenderer(const char* friendly_name,
                              unsigned int port /*= 0*/)
   : PLT_MediaRenderer(friendly_name, show_ip, uuid, port)
 {
-  CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this, ANNOUNCEMENT::Player);
+  CServiceBroker::GetAnnouncementManager()->AddAnnouncer(this, ANNOUNCEMENT::Player |
+                                                                   ANNOUNCEMENT::WebPage);
 }
 
 /*----------------------------------------------------------------------
@@ -287,8 +320,13 @@ void CUPnPRenderer::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event)
       avt->SetStateVariable("AVTransportURIMetaData", meta);
     }
 
-    avt->SetStateVariable("TransportPlaySpeed", NPT_String::FromInteger(playing->second));
-    avt->SetStateVariable("TransportState", "PLAYING");
+    if (const auto page = WebPageMedia())
+      SetPageState(avt, *page);
+    else
+    {
+      avt->SetStateVariable("TransportPlaySpeed", NPT_String::FromInteger(playing->second));
+      avt->SetStateVariable("TransportState", "PLAYING");
+    }
 
     /* this could be a transition to next track, so clear next */
     avt->SetStateVariable("NextAVTransportURI", "");
@@ -296,8 +334,13 @@ void CUPnPRenderer::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event)
   }
   else if (std::holds_alternative<PLAYER::Pause>(event))
   {
-    avt->SetStateVariable("TransportPlaySpeed", NPT_String::FromInteger(1));
-    avt->SetStateVariable("TransportState", "PAUSED_PLAYBACK");
+    if (const auto page = WebPageMedia())
+      SetPageState(avt, *page);
+    else
+    {
+      avt->SetStateVariable("TransportPlaySpeed", NPT_String::FromInteger(1));
+      avt->SetStateVariable("TransportState", "PAUSED_PLAYBACK");
+    }
   }
   else if (const auto* speed = std::get_if<PLAYER::SpeedChanged>(&event))
   {
@@ -307,6 +350,33 @@ void CUPnPRenderer::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event)
   {
     Reset(avt);
   }
+}
+
+/*----------------------------------------------------------------------
+|   CUPnPRenderer::OnWebPageEvent
++---------------------------------------------------------------------*/
+void CUPnPRenderer::OnWebPageEvent(const ANNOUNCEMENT::WebPageEvent& event)
+{
+  NPT_AutoLock lock(m_state);
+  PLT_Service* avt;
+
+  if (NPT_FAILED(FindServiceByType("urn:schemas-upnp-org:service:AVTransport:1", avt)))
+    return;
+
+  if (const auto page = WebPageMedia())
+    SetPageState(avt, *page);
+}
+
+void CUPnPRenderer::SetPageState(PLT_Service* avt, const WEB::WebMediaState& page)
+{
+  if (!page.video && !page.audio)
+  {
+    Reset(avt);
+    return;
+  }
+
+  avt->SetStateVariable("TransportPlaySpeed", NPT_String::FromInteger(1));
+  avt->SetStateVariable("TransportState", page.playing ? "PLAYING" : "PAUSED_PLAYBACK");
 }
 
 /*----------------------------------------------------------------------
@@ -508,6 +578,10 @@ NPT_Result CUPnPRenderer::OnPause(PLT_ActionReference& action)
         TMSG_GUI_ACTION, WINDOW_SLIDESHOW, -1,
         static_cast<void*>(new CAction(ACTION_NEXT_PICTURE)));
   }
+  else if (HasWebPage())
+  {
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &pauseWebPage);
+  }
   else
   {
     if (GetTransportState() != "PAUSED_PLAYBACK")
@@ -523,6 +597,12 @@ NPT_Result CUPnPRenderer::OnPlay(PLT_ActionReference& action)
 {
   if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SLIDESHOW)
     return NPT_SUCCESS;
+
+  if (HasWebPage())
+  {
+    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_CALLBACK, -1, -1, &playWebPage);
+    return NPT_SUCCESS;
+  }
 
   const NPT_String transportState = GetTransportState();
   if (transportState == "PAUSED_PLAYBACK")
@@ -630,7 +710,7 @@ NPT_Result CUPnPRenderer::OnSetNextAVTransportURI(PLT_ActionReference& action)
   }
 
   //! @todo get rid of window checks (go via SlideshowDelegator)
-  if (GetTransportState() == "PLAYING" &&
+  if (GetTransportState() == "PLAYING" && !HasWebPage() &&
       CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() != WINDOW_SLIDESHOW)
   {
 
@@ -746,7 +826,7 @@ NPT_Result CUPnPRenderer::OnSetMute(PLT_ActionReference& action)
 +---------------------------------------------------------------------*/
 NPT_Result CUPnPRenderer::OnSeek(PLT_ActionReference& action)
 {
-  if (GetTransportState() != "PLAYING")
+  if (GetTransportState() != "PLAYING" || HasWebPage())
     return NPT_ERROR_INVALID_STATE;
 
   NPT_String unit, target;
