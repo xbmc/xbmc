@@ -52,6 +52,7 @@ bool CAudioSinkAE::Create(const DVDAudioFrame &audioframe, AVCodecID codec, bool
 
   // if passthrough isset do something else
   std::unique_lock lock(m_critSection);
+  m_drc = 0;
   unsigned int options = needresampler && !audioframe.passthrough ? AESTREAM_FORCE_RESAMPLE : 0;
   options |= AESTREAM_PAUSED;
 
@@ -85,6 +86,7 @@ void CAudioSinkAE::Destroy(bool finish)
   }
 
   m_pAudioStream = NULL;
+  m_drc = 0;
   m_sampleRate = 0;
   m_iBitsPerSample = 0;
   m_bPassthrough = false;
@@ -183,8 +185,11 @@ void CAudioSinkAE::SetVolume(float volume)
 void CAudioSinkAE::SetDynamicRangeCompression(long drc)
 {
   std::unique_lock lock(m_critSection);
-  if (m_pAudioStream)
+  if (m_pAudioStream && drc != m_drc)
+  {
     m_pAudioStream->SetAmplification(powf(10.0f, (float)drc / 2000.0f));
+    m_drc = drc;
+  }
 }
 
 void CAudioSinkAE::Pause()
@@ -300,6 +305,7 @@ double CAudioSinkAE::GetMaxDelay()
 
 double CAudioSinkAE::GetPlayingPts()
 {
+  std::unique_lock lock(m_critSection);
   if (m_playingPts == DVD_NOPTS_VALUE)
     return 0.0;
 

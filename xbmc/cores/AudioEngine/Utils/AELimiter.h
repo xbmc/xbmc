@@ -18,6 +18,8 @@ class CAELimiter
     float m_amplify;
     float m_attenuation;
     float m_samplerate;
+    float m_limiterHold;
+    float m_limiterRelease;
     int   m_holdcounter;
     float m_increase;
 
@@ -34,10 +36,7 @@ class CAELimiter
       return m_amplify;
     }
 
-    void SetSamplerate(int samplerate)
-    {
-      m_samplerate = (float)samplerate;
-    }
+    void SetSamplerate(int samplerate);
 
     float Run(float* frame[AE_CH_MAX], int channels, int offset = 0, bool planar = false);
 };
