@@ -36,6 +36,11 @@ echo Building %buildconfig%
 IF EXIST buildlog.html del buildlog.html /q
 
 ECHO Compiling testsuite...
+IF EXIST build.ninja (
+  rem Ninja target names are case-sensitive.
+  FOR /F %%i IN ('powershell.exe -NoProfile -Command "$env:APP_NAME.ToLowerInvariant()"') DO SET APP_NAME=%%i
+  IF DEFINED MAXTHREADS SET CMAKE_BUILD_PARALLEL_LEVEL=%MAXTHREADS%
+)
 cmake.exe --build . --config "%buildconfig%" --target %APP_NAME%-test
 SET buildresult=%errorlevel%
 
