@@ -153,6 +153,9 @@ protected:
   void ReleaseSurfaceTexture(void);
 
   CDVDStreamInfo m_hints;
+  // As given to Open(), m_hints can get other values
+  FFmpegExtraData m_streamExtradata;
+  double m_streamAspect{0.0};
   std::string m_mime;
   std::string m_codecname;
   std::string m_formatname;

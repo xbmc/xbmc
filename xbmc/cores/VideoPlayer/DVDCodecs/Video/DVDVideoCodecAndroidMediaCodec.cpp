@@ -391,6 +391,8 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   m_state = MEDIACODEC_STATE_UNINITIALIZED;
   m_codecControlFlags = 0;
   m_hints = hints;
+  m_streamExtradata = hints.extradata;
+  m_streamAspect = hints.aspect;
   m_dtsShift = DVD_NOPTS_VALUE;
   m_useDTSforPTS = false;
 
@@ -1353,13 +1355,41 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
 
 bool CDVDVideoCodecAndroidMediaCodec::Reconfigure(CDVDStreamInfo &hints)
 {
+  // With key rotation only the DRM session changes, MediaCrypto can be moved to the new one
+  CDVDStreamInfo newHints(hints);
+  const bool isSessionChanged =
+      m_crypto && m_hints.cryptoSession && hints.cryptoSession &&
+      m_hints.cryptoSession->keySystem == hints.cryptoSession->keySystem &&
+      m_hints.cryptoSession->flags == hints.cryptoSession->flags &&
+      m_hints.cryptoSession->sessionId != hints.cryptoSession->sessionId &&
+      hints.aspect == m_streamAspect; // not compared by Equal()
+  if (isSessionChanged)
+  {
+    newHints.cryptoSession = m_hints.cryptoSession;
+    if (hints.extradata == m_streamExtradata)
+      newHints.extradata = m_hints.extradata;
+  }
+
   // The codec and the bitstream converter are set up with the SPS/PPS of the extradata.
   // The rotation is applied at configure time and Equal() does not compare it.
   if (m_hints.orientation == hints.orientation &&
-      m_hints.Equal(hints, CDVDStreamInfo::COMPARE_ALL & ~CDVDStreamInfo::COMPARE_ID))
+      m_hints.Equal(newHints, CDVDStreamInfo::COMPARE_ALL & ~CDVDStreamInfo::COMPARE_ID))
   {
+    if (isSessionChanged)
+    {
+      const std::string& sessionId = hints.cryptoSession->sessionId;
+      m_crypto->setMediaDrmSession(std::vector<char>(sessionId.begin(), sessionId.end()));
+      if (xbmc_jnienv()->ExceptionCheck())
+      {
+        xbmc_jnienv()->ExceptionClear();
+        CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reconfigure: false, "
+                            "setMediaDrmSession failed");
+        return false;
+      }
+    }
     CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reconfigure: true");
-    m_hints = hints;
+    newHints.cryptoSession = hints.cryptoSession;
+    m_hints = newHints;
     return true;
   }
   CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reconfigure: false");
