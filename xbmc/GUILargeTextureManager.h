@@ -14,6 +14,7 @@
 #include "jobs/Job.h"
 #include "threads/CriticalSection.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <utility>
@@ -36,13 +37,20 @@ public:
                unsigned int targetWidth,
                unsigned int targetHeight,
                CAspectRatio::AspectRatio aspectRatio,
-               const bool useCache);
+               const bool useCache,
+               std::shared_ptr<const std::atomic<bool>> videoWanted = nullptr);
   ~CImageLoader() override;
 
   /*!
    \brief Work function that loads in a particular image.
    */
   bool DoWork() override;
+
+  /*!
+   \brief Whether the image has yet to be decoded from a video, which takes a loader made with
+   videoWanted.
+   */
+  bool NeedsVideoDecode() const { return m_needsVideoDecode; }
 
   bool          m_use_cache; ///< Whether or not to use any caching with this image
   std::string    m_path; ///< path of image to load
@@ -52,6 +60,9 @@ private:
   unsigned int m_targetWidth; ///< target width of the image
   unsigned int m_targetHeight; ///< target height of the image
   CAspectRatio::AspectRatio m_aspectRatio; ///< aspect ratio mode of the image
+  //! Given to decode a video for an image that isn't cached, and true while the image is wanted
+  std::shared_ptr<const std::atomic<bool>> m_videoWanted;
+  bool m_needsVideoDecode{false};
 };
 
 /*!
@@ -184,10 +195,19 @@ private:
                   CAspectRatio::AspectRatio aspectRatio,
                   bool useCache = true);
 
+  /*!
+   \brief Decode a video for the next image that waits for it, unless a decode is still running.
+   */
+  void StartVideoDecode();
+
+  //! The images being loaded by job id, which is 0 while an image waits for its video decode
   std::vector< std::pair<unsigned int, CLargeTexture *> > m_queued;
   std::vector<CLargeTexture *> m_allocated;
   typedef std::vector<CLargeTexture *>::iterator listIterator;
   typedef std::vector< std::pair<unsigned int, CLargeTexture *> >::iterator queueIterator;
+
+  unsigned int m_videoDecodeJob{0}; ///< the one video decode that may run at a time, 0 for none
+  std::shared_ptr<std::atomic<bool>> m_videoWanted; ///< whether the image it decodes still is
 
   CCriticalSection m_listSection;
 };
