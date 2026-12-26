@@ -1015,6 +1015,13 @@ TEST(TestFileItem, TestSimplePathSet)
   EXPECT_EQ("/local/path/dynamic/file.txt", item.GetDynURL().Get());
 }
 
+TEST(TestFileItem, WhatIsInAnArchiveIsReadOnly)
+{
+  EXPECT_FALSE(CFileItem("/movies/Film.zip", false).IsReadOnly());
+  EXPECT_TRUE(CFileItem("zip://%2fmovies%2fFilm.zip/Film.avi", false).IsReadOnly());
+  EXPECT_TRUE(CFileItem("zip://%2fmovies%2fFilm.zip/", true).IsReadOnly());
+}
+
 TEST(TestFileItem, PathAndLabelAsTheyAre)
 {
   const CFileItem item{"/local/path/folder", "label"};

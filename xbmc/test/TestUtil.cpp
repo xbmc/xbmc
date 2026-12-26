@@ -75,6 +75,36 @@ TEST(TestUtil, IsInPlaylistsFolderFollowsThePlaylistsSetting)
   EXPECT_FALSE(CUtil::IsInPlaylistsFolder("special://temp/lists/video/a.m3u", MediaSection::FILES));
 }
 
+TEST(TestUtil, SupportsDeleteAndRename)
+{
+  EXPECT_TRUE(CUtil::SupportsDeleteAndRename("/movies/Film.mkv"));
+  EXPECT_TRUE(CUtil::SupportsDeleteAndRename("smb://nas/movies/Film/"));
+  EXPECT_FALSE(CUtil::SupportsDeleteAndRename("http://nas/movies/Film.mkv"));
+
+  // An item without a file, such as a tag
+  EXPECT_FALSE(CUtil::SupportsDeleteAndRename(""));
+
+  // An archive or a disc image, but not what is in it
+  EXPECT_TRUE(CUtil::SupportsDeleteAndRename("/movies/Film.zip"));
+  EXPECT_TRUE(CUtil::SupportsDeleteAndRename("/movies/Film.iso"));
+  EXPECT_TRUE(CUtil::SupportsDeleteAndRename("stack:///movies/A.avi , /movies/B.avi"));
+  EXPECT_TRUE(CUtil::SupportsDeleteAndRename(
+      "multipath://%2fmovies%2f/zip%3a%2f%2f%252fmovies%252fA.zip%2f/"));
+  for (const std::string path :
+       {"zip://%2fmovies%2fFilm.zip/Film.avi", "zip://%2fmovies%2fFilm.zip/",
+        "rar://smb%3a%2f%2fnas%2fmovies%2fFilm.rar/Film.avi",
+        "archive://%2fmovies%2fFilm.7z/Film.avi", "apk://%2fapps%2fA.apk/assets/a.png",
+        "xbt://%2fskin%2fTextures.xbt/a.png", "udf://%2fmovies%2fFilm.iso/BDMV/",
+        "bluray://udf%3a%2f%2f%252fmovies%252fFilm.iso%2f/BDMV/PLAYLIST/00800.mpls",
+        "stack:///movies/A.avi , zip://%2fmovies%2fB.zip/B.avi",
+        "multipath://zip%3a%2f%2f%252fmovies%252fA.zip%2f/zip%3a%2f%2f%252fmovies%252fB.zip%2f/"})
+  {
+    EXPECT_FALSE(CUtil::SupportsDeleteAndRename(path)) << path;
+    // The export writes files beside an archive or image
+    EXPECT_TRUE(CUtil::SupportsWriteFileOperations(path)) << path;
+  }
+}
+
 TEST(TestUtil, MakeLegalPath)
 {
   std::string path;

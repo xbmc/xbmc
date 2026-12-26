@@ -940,7 +940,7 @@ bool CGUIWindowFileManager::CanRename(int iList)
   if (m_Directory[iList]->IsVirtualDirectoryRoot()) return false;
   if (m_Directory[iList]->IsReadOnly()) return false;
 
-  return true;
+  return !HasReadOnlyItem(iList);
 }
 
 bool CGUIWindowFileManager::CanCopy(int iList)
@@ -961,14 +961,14 @@ bool CGUIWindowFileManager::CanMove(int iList)
   // can't move if the destination is not writeable, or if the source is a share or not writeable!
   if (m_Directory[0]->IsVirtualDirectoryRoot() || m_Directory[0]->IsReadOnly()) return false;
   if (m_Directory[1]->IsVirtualDirectoryRoot() || m_Directory[1]->IsReadOnly()) return false;
-  return true;
+  return !HasReadOnlyItem(iList);
 }
 
 bool CGUIWindowFileManager::CanDelete(int iList)
 {
   if (m_Directory[iList]->IsVirtualDirectoryRoot()) return false;
   if (m_Directory[iList]->IsReadOnly()) return false;
-  return true;
+  return !HasReadOnlyItem(iList);
 }
 
 bool CGUIWindowFileManager::CanNewFolder(int iList)
@@ -976,6 +976,20 @@ bool CGUIWindowFileManager::CanNewFolder(int iList)
   if (m_Directory[iList]->IsVirtualDirectoryRoot()) return false;
   if (m_Directory[iList]->IsReadOnly()) return false;
   return true;
+}
+
+// Whether one of the marked items, or the focused one when none is, can't be changed. A folder can
+// list the only file of an archive in place of the archive.
+bool CGUIWindowFileManager::HasReadOnlyItem(int iList)
+{
+  const int focused{NumSelected(iList) == 0 ? GetSelectedItem(iList) : -1};
+  for (int i = 0; i < m_vecItems[iList]->Size(); ++i)
+  {
+    const std::shared_ptr<CFileItem> item{m_vecItems[iList]->Get(i)};
+    if ((item->IsSelected() || i == focused) && item->IsReadOnly())
+      return true;
+  }
+  return false;
 }
 
 int CGUIWindowFileManager::NumSelected(int iList)

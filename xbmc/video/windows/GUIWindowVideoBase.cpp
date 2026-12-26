@@ -1365,7 +1365,7 @@ void CGUIWindowVideoBase::OnDeleteItem(const CFileItemPtr& item)
   if ((CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
            CSettings::SETTING_FILELISTS_ALLOWFILEDELETION) ||
        m_vecItems->IsPath(CUtil::PlaylistsPathOf(KODI::MEDIA::MediaSection::VIDEO))) &&
-      CUtil::SupportsWriteFileOperations(item->GetPath()))
+      CUtil::SupportsDeleteAndRename(item->GetPath()))
   {
     CFileUtils::DeleteItemWithConfirm(item);
   }
