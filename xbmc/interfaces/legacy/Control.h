@@ -17,6 +17,8 @@
 #include "swighelper.h"
 #include "utils/ColorUtils.h"
 
+#include <mutex>
+#include <utility>
 #include <vector>
 
 
@@ -92,7 +94,7 @@ namespace XBMCAddon
       ///
       getId()
 #else
-      virtual int getId() { return iControlId; }
+      virtual int getId();
 #endif
 
       inline bool operator==(const Control& other) const { return iControlId == other.iControlId; }
@@ -602,6 +604,20 @@ namespace XBMCAddon
 #endif
 
 #ifndef SWIG
+      std::pair<int, int> GetControlIds() const
+      {
+        std::lock_guard lock(m_idMutex);
+        return {iParentId, iControlId};
+      }
+      void SetControlIds(int parentId, int controlId)
+      {
+        std::lock_guard lock(m_idMutex);
+        iParentId = parentId;
+        iControlId = controlId;
+      }
+      void ResetControlIds() { SetControlIds(0, 0); }
+
+      mutable std::mutex m_idMutex;
       int iControlId = 0;
       int iParentId = 0;
       int dwPosX = 0;

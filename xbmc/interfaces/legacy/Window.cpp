@@ -190,8 +190,7 @@ namespace XBMCAddon
             AddonClass::Ref<Control> pControl = *it;
             // initialize control to zero
             pControl->pGUIControl = NULL;
-            pControl->iControlId = 0;
-            pControl->iParentId = 0;
+            pControl->ResetControlIds();
             ++it;
           }
           vecControls.clear();
@@ -370,8 +369,7 @@ namespace XBMCAddon
 
       // we have a valid control here, fill in all the 'Control' data
       pControl->pGUIControl = pGUIControl;
-      pControl->iControlId = pGUIControl->GetID();
-      pControl->iParentId = iWindowId;
+      pControl->SetControlIds(iWindowId, pGUIControl->GetID());
       pControl->dwHeight = (int)pGUIControl->GetHeight();
       pControl->dwWidth = (int)pGUIControl->GetWidth();
       pControl->dwPosX = (int)pGUIControl->GetXPosition();
@@ -455,8 +453,7 @@ namespace XBMCAddon
       for (const auto& control : vecControls)
       {
         control->pGUIControl = nullptr;
-        control->iControlId = 0;
-        control->iParentId = 0;
+        control->ResetControlIds();
       }
       // getControl() may have returned a control that Python holds no reference to yet
       m_unloadedControls.insert(m_unloadedControls.end(), vecControls.begin(), vecControls.end());
@@ -585,7 +582,8 @@ namespace XBMCAddon
 
       {
         MaybeLock mlock(gcontext);
-        if (pControl->iParentId != iWindowId || !ref(window)->GetControl(pControl->iControlId))
+        const auto [parentId, controlId] = pControl->GetControlIds();
+        if (parentId != iWindowId || !ref(window)->GetControl(controlId))
           throw WindowException("Control does not exist in window");
       }
 
@@ -594,12 +592,13 @@ namespace XBMCAddon
       CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, iWindowId, wait);
 
       MaybeLock mlock(gcontext);
+      const int controlId = pControl->getId();
       // delete control from vecControls in window object
       std::vector<AddonClass::Ref<Control>>::iterator it = vecControls.begin();
       while (it != vecControls.end())
       {
         AddonClass::Ref<Control> control = (*it);
-        if (control->iControlId == pControl->iControlId)
+        if (control->getId() == controlId)
         {
           it = vecControls.erase(it);
         }
@@ -611,8 +610,7 @@ namespace XBMCAddon
 
       // initialize control to zero
       pControl->pGUIControl = NULL;
-      pControl->iControlId = 0;
-      pControl->iParentId = 0;
+      pControl->ResetControlIds();
     }
 
     void Window::removeControls(std::vector<Control*> pControls)
@@ -742,26 +740,29 @@ namespace XBMCAddon
       if(pControl == NULL)
         throw WindowException("NULL Control passed to WindowBase::addControl");
 
-      if(pControl->iControlId != 0)
+      if (pControl->getId() != 0)
         throw WindowException("Control is already used");
 
       // lock kodi GUI before accessing data from it
       CGUIControl* control;
       {
         MaybeLock mlock(gcontext);
-        pControl->iParentId = iWindowId;
 
         // assign control id, if id is already in use, try next id
-        do pControl->iControlId = ++iCurrentControlId;
-        while (ref(window)->GetControl(pControl->iControlId));
+        int controlId;
+        do
+          controlId = ++iCurrentControlId;
+        while (ref(window)->GetControl(controlId));
+
+        pControl->SetControlIds(iWindowId, controlId);
 
         pControl->Create();
 
         // set default navigation for control
-        pControl->iControlUp = pControl->iControlId;
-        pControl->iControlDown = pControl->iControlId;
-        pControl->iControlLeft = pControl->iControlId;
-        pControl->iControlRight = pControl->iControlId;
+        pControl->iControlUp = controlId;
+        pControl->iControlDown = controlId;
+        pControl->iControlLeft = controlId;
+        pControl->iControlRight = controlId;
 
         pControl->pGUIControl->SetAction(ACTION_MOVE_UP, CGUIAction(pControl->iControlUp));
         pControl->pGUIControl->SetAction(ACTION_MOVE_DOWN, CGUIAction(pControl->iControlDown));

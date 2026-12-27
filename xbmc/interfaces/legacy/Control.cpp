@@ -750,6 +750,11 @@ namespace XBMCAddon
       throw WindowException("Object is a Control, but can't be added to a window");
     }
 
+    int Control::getId()
+    {
+      return GetControlIds().second;
+    }
+
     std::vector<int> Control::getPosition()
     {
       std::vector<int> ret(2);
@@ -1055,9 +1060,14 @@ namespace XBMCAddon
                                 const String& label2)
     {
       strText = label;
-      CGUIMessage msg(GUI_MSG_LABEL_SET, iParentId, iControlId);
+
+      const auto [parentId, controlId] = GetControlIds();
+      if (parentId == 0 || controlId == 0)
+        return;
+
+      CGUIMessage msg(GUI_MSG_LABEL_SET, parentId, controlId);
       msg.SetLabel(strText);
-      CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg, iParentId);
+      CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg, parentId);
     }
 
     String ControlLabel::getLabel()
