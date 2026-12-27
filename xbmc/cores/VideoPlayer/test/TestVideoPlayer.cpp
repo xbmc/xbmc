@@ -17,6 +17,7 @@
 #include "cores/VideoPlayer/DVDOverlayContainer.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
+#include "filesystem/File.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
@@ -26,15 +27,18 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestAnnouncements.h"
+#include "test/TestUtils.h"
 #include "threads/Event.h"
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -85,6 +89,38 @@ public:
   }
   bool InvokeEvaluateIsStreaming() const { return EvaluateIsStreaming(); }
   void InvokeUpdatePlayState() { UpdatePlayState(0); }
+
+  bool ReadEdits(const CFileItem& item) { return m_Edl.ReadEditDecisionLists(item, 0, 0ms); }
+
+  /*!
+   * \brief Checks for an edit to skip while both streams play
+   * \param timeInFile where playback is, cuts included
+   * \param sinceUpdate how long ago the state was updated
+   * \return where the player is told to seek to, if an edit is skipped
+   */
+  std::optional<std::chrono::milliseconds> InvokeCheckAutoSceneSkip(
+      std::chrono::milliseconds timeInFile, std::chrono::milliseconds sinceUpdate)
+  {
+    for (CCurrentStream* stream : {&m_CurrentAudio, &m_CurrentVideo})
+    {
+      stream->id = 0;
+      stream->inited = true;
+      stream->syncState = IDVDStreamPlayer::SYNC_INSYNC;
+    }
+    m_messenger.Init();
+    m_Edl.ResetLastEditTime();
+    m_clock.Discontinuity(DVD_MSEC_TO_TIME((timeInFile - sinceUpdate).count()));
+    UpdatePlayState(0);
+    m_clock.Discontinuity(DVD_MSEC_TO_TIME(timeInFile.count()));
+    CheckAutoSceneSkip();
+
+    std::shared_ptr<CDVDMsg> msg;
+    if (m_messenger.Get(msg, 0ms) != MSGQ_OK || !msg->IsType(CDVDMsg::PLAYER_SEEK))
+      return std::nullopt;
+    const double time{std::static_pointer_cast<CDVDMsgPlayerSeek>(msg)->GetTime()};
+    EXPECT_EQ(MSGQ_TIMEOUT, m_messenger.Get(msg, 0ms)) << "more than one message";
+    return std::chrono::milliseconds{std::lround(time)};
+  }
 
   static CVideoPlayer::SpeedChangeNotifications InvokeGetSpeedChangeNotifications(int previousSpeed,
                                                                                   int newSpeed,
@@ -659,6 +695,43 @@ private:
   bool m_isStreaming{false};
 };
 } // namespace
+
+TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
+{
+  XFILE::CFile* edits{XBMC_CREATETEMPFILE(".edl")};
+  ASSERT_NE(nullptr, edits);
+  const std::string path{XBMC_TEMPFILEPATH(edits)};
+  // A cut, and a commercial break right after it
+  constexpr std::string_view lines{"10 30 0\n30.04 90 3\n"};
+  edits->Write(lines.data(), lines.size());
+  edits->Close();
+
+  // Commercial breaks are kept as they are in the file
+  const auto advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const int autowait{std::exchange(advancedSettings->m_iEdlCommBreakAutowait, 0)};
+  const int autowind{std::exchange(advancedSettings->m_iEdlCommBreakAutowind, 0)};
+  const bool merge{std::exchange(advancedSettings->m_bEdlMergeShortCommBreaks, false)};
+
+  CTestPlayerCallback playercallback;
+  CTestVideoPlayer player(playercallback);
+  player.SetDemuxer(std::make_unique<CTestDemux>());
+  const bool found{player.ReadEdits(CFileItem{URIUtils::ReplaceExtension(path, ".mkv"), false})};
+  EXPECT_TRUE(XBMC_DELETETEMPFILE(edits));
+  advancedSettings->m_iEdlCommBreakAutowait = autowait;
+  advancedSettings->m_iEdlCommBreakAutowind = autowind;
+  advancedSettings->m_bEdlMergeShortCommBreaks = merge;
+  ASSERT_TRUE(found);
+
+  EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(5s, 100ms));
+  // The state is from before the cut
+  EXPECT_EQ(30s, player.InvokeCheckAutoSceneSkip(10050ms, 100ms));
+  // The state is from inside the cut, where the time without the cuts stands still
+  EXPECT_EQ(30s, player.InvokeCheckAutoSceneSkip(20s, 0ms));
+  EXPECT_EQ(30s, player.InvokeCheckAutoSceneSkip(20s, 100ms));
+  // The state is from the end of the cut, which has the same time without the cuts as its start
+  EXPECT_EQ(90s, player.InvokeCheckAutoSceneSkip(30010ms, 10ms));
+  EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(100s, 100ms));
+}
 
 TEST_F(TestVideoPlayer, IsStreamingLocalFileReturnsFalse)
 {
