@@ -4154,7 +4154,7 @@
       },
       "imdbnumber": {
         "type": "string",
-        "description": "For video library items, the legacy default unique ID, not necessarily an IMDb ID. Use uniqueid.imdb when present."
+        "description": "For videos other than PVR channels and broadcasts, the legacy default unique ID, not necessarily an IMDb ID. Use uniqueid.imdb when present."
       },
       "premiered": {
         "type": "string"
