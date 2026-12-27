@@ -11,6 +11,7 @@
 #include "filesystem/CacheStrategy.h"
 #include "filesystem/CircularCache.h"
 #include "filesystem/FileCache.h"
+#include "filesystem/IFileTypes.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/Event.h"
@@ -911,4 +912,67 @@ TEST(TestFileCache, UnknownSizeSeekSeeksSource)
   EXPECT_EQ(256 * 1024, forwardSeek);
   EXPECT_EQ(0, startSeek);
   EXPECT_EQ(0, sourcePtr->GetSourcePosition());
+}
+
+#ifdef _WIN64
+TEST(TestFileCache, CircularCacheMapsMoreThan4GiB)
+{
+  constexpr size_t fourGiB = size_t{1} << 32;
+  CCircularCache cache(fourGiB, 1024 * 1024);
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  // Position 4 GiB is stored in the last MiB of the buffer
+  ASSERT_TRUE(cache.Reset(fourGiB));
+  char value = 'a';
+  ASSERT_EQ(1, cache.WriteToCache(&value, 1));
+  value = 0;
+  EXPECT_EQ(1, cache.ReadFromCache(&value, 1));
+  EXPECT_EQ('a', value);
+}
+#endif
+
+TEST(TestFileCache, NegativeMemorySizeUsesDiskCache)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  ASSERT_TRUE(settings);
+  const int memorySize = settings->GetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE);
+  settings->SetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE, -1);
+
+  auto source = std::make_unique<CGatedFileCacheSource>();
+  auto* sourcePtr = source.get();
+  SCacheStatus status{};
+  bool opened = false;
+  {
+    TestFileCache cache{0, std::move(source)};
+    opened = cache.Open(CURL{"mock://server/file.bin"});
+    if (opened)
+    {
+      cache.IoControl(IOControl::CACHE_STATUS, &status);
+      sourcePtr->AllowFirstRead();
+      cache.Close();
+    }
+  }
+  settings->SetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE, memorySize);
+
+  ASSERT_TRUE(opened);
+  EXPECT_EQ(1024u * 1024u, status.maxforward);
+}
+
+TEST(TestFileCache, DoubleCacheSpaceEventFollowsActiveCache)
+{
+  using namespace std::chrono_literals;
+
+  CDoubleCache cache(new CCircularCache(1024, 1024));
+  ASSERT_EQ(CACHE_RC_OK, cache.Open());
+
+  char buffer[512] = {};
+  ASSERT_EQ(512, cache.WriteToCache(buffer, sizeof(buffer)));
+  ASSERT_EQ(512, cache.ReadFromCache(buffer, sizeof(buffer)));
+  EXPECT_TRUE(cache.GetSpaceEvent().Wait(0ms));
+
+  // An uncached position swaps in the other inner cache
+  ASSERT_TRUE(cache.Reset(1024 * 1024));
+  ASSERT_EQ(512, cache.WriteToCache(buffer, sizeof(buffer)));
+  ASSERT_EQ(512, cache.ReadFromCache(buffer, sizeof(buffer)));
+  EXPECT_TRUE(cache.GetSpaceEvent().Wait(0ms));
 }
