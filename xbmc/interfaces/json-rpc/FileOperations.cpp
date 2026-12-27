@@ -17,6 +17,7 @@
 #include "Util.h"
 #include "VideoLibrary.h"
 #include "filesystem/Directory.h"
+#include "media/ItemCapabilities.h"
 #include "media/MediaLockState.h"
 #include "playlists/PlayListFileItemClassify.h"
 #include "settings/AdvancedSettings.h"
@@ -244,9 +245,27 @@ JSONRPC_STATUS CFileOperations::SetFileDetails(const CVariant& parameterObject, 
   if (!CFileUtils::RemoteAccessAllowed(file))
     return InvalidParams;
 
+  // Asked before the file is added, so that a refused call changes nothing
+  const CFileItem item{file, false};
+  if (!CJSONRPCUtils::AllowsChanges(item, parameterObject, {"file", "media"}))
+    return FailedToExecute;
+
   CVideoDatabase videodatabase;
   if (!videodatabase.Open())
     return InternalError;
+
+  // Without a play count, a last played date marks an unwatched file watched, and an empty one
+  // marks a watched file unwatched
+  if (!parameterObject["lastplayed"].isNull() && parameterObject["playcount"].isNull())
+  {
+    CDateTime date;
+    SetFromDBDateTime(parameterObject["lastplayed"], date);
+    const bool watched{videodatabase.GetPlayCount(file) > 0};
+    using enum KODI::MEDIA::Capability;
+    if ((date.IsValid() && !watched && !KODI::MEDIA::Can(item, MARK_FINISHED)) ||
+        (!date.IsValid() && watched && !KODI::MEDIA::Can(item, MARK_UNFINISHED)))
+      return FailedToExecute;
+  }
 
   int fileId = videodatabase.AddFile(file);
 

@@ -24,6 +24,7 @@
 #include "input/WindowTranslator.h"
 #include "input/actions/ActionTranslator.h"
 #include "interfaces/AnnouncementManager.h"
+#include "media/ItemCapabilities.h"
 #include "media/LibraryQuery.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
@@ -31,6 +32,7 @@
 #include "utils/Variant.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <string.h>
 #include <utility>
 
@@ -385,6 +387,37 @@ void CJSONRPCUtils::NotifyItemUpdated(const std::shared_ptr<CFileItem>& item)
   auto& wm = CServiceBroker::GetGUI()->GetWindowManager();
   CGUIMessage message(GUI_MSG_NOTIFY_ALL, wm.GetActiveWindow(), 0, GUI_MSG_UPDATE_ITEM, 0, item);
   wm.SendThreadMessage(message);
+}
+
+bool CJSONRPCUtils::AllowsChanges(const CFileItem& item,
+                                  const CVariant& parameterObject,
+                                  std::initializer_list<std::string_view> idKeys)
+{
+  using enum KODI::MEDIA::Capability;
+  for (auto field = parameterObject.begin_map(); field != parameterObject.end_map(); ++field)
+  {
+    const auto& [name, value] = *field;
+    if (value.isNull() || std::ranges::find(idKeys, name) != idKeys.end())
+      continue;
+
+    KODI::MEDIA::Capability capability{EDIT_DETAILS};
+    if (name == "playcount")
+      capability = value.asInteger() > 0 ? MARK_FINISHED : MARK_UNFINISHED;
+    else if (name == "lastplayed")
+      capability = PROGRESS;
+    else if (name == "resume")
+      capability = value["position"].asDouble() > 0.0 ? RESUME : CLEAR_POSITION;
+    else if (name == "userrating")
+      capability = USER_RATING;
+    else if (name == "art" || name == "thumbnail" || name == "fanart")
+      capability = CHOOSE_ART;
+    else if (name == "set")
+      capability = MANAGE_SETS;
+
+    if (!KODI::MEDIA::Can(item, capability))
+      return false;
+  }
+  return true;
 }
 
 void CJSONRPCUtils::NotifyItemUpdated(const CVideoInfoTag& info, const KODI::ART::Artwork& artwork)
