@@ -335,8 +335,14 @@ int CPosixFile::Stat(const CURL& url, struct __stat64* buffer)
 {
   assert(buffer != NULL);
   const std::string filename(getFilename(url));
-  if (filename.empty() || !buffer)
+  if (!buffer)
     return -1;
+
+  if (filename.empty())
+  {
+    errno = ENOENT;
+    return -1;
+  }
 
 // Use statx to get file creation date (btime) which isn't available with just stat. This fills the
 // buffer with the same data as the Windows implementation. Useful for the music library so that
