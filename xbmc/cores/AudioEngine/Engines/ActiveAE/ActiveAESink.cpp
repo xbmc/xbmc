@@ -900,7 +900,13 @@ std::string CActiveAESink::ValidateOuputDevice(const std::string& device, bool p
 
 void CActiveAESink::EnumerateOutputDevices(AEDeviceList &devices, bool passthrough)
 {
-  EnumerateSinkList(false, "");
+  // search only once, EnumerateSinkList waits between its retries
+  if (m_sinkInfoList.empty())
+  {
+    std::string driver;
+    CAESinkFactory::EnumerateEx(m_sinkInfoList, true, driver);
+    PrintSinks(driver);
+  }
 
   for (auto itt = m_sinkInfoList.begin(); itt != m_sinkInfoList.end(); ++itt)
   {
