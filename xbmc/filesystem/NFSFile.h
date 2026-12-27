@@ -167,6 +167,8 @@ public:
   CNfsContextLease GetContext(const CURL& url, std::string& relativePath);
   // no longer hands context out, its users keep it until they release it
   void RetireContext(const CNfsContext& context);
+  // the same for every context, as a server that restarts drops the clients of all of them
+  void RetireAllContexts();
   std::list<std::string> GetExportList(const CURL &url);
   //this functions splits the url into the exportpath (feed to mount) and the rest of the path
   //relative to the mounted export

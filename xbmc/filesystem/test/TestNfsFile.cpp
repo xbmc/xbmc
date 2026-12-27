@@ -32,8 +32,14 @@
 #include <utility>
 #include <vector>
 
+#include <arpa/inet.h>
 #include <gtest/gtest.h>
+#include <netinet/in.h>
 #include <nfsc/libnfs.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+
+#include "PlatformDefs.h"
 
 using ::testing::Test;
 using ::testing::WithParamInterface;
@@ -301,6 +307,133 @@ TEST_F(TestNfsContextPool, RetiredContextIsDestroyedWithItsLastLease)
   EXPECT_FALSE(created.expired());
   second.Reset();
   EXPECT_TRUE(created.expired());
+}
+
+// The server, on libnfs's fixed port, lets NFSv4.0 clients mount, but knows none of them in later
+// calls, as after a restart.
+TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const int version{settings->GetInt("nfs.version")};
+  const SOCKET listener{socket(AF_INET, SOCK_STREAM, 0)};
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK + 1);
+  address.sin_port = htons(2049);
+  if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+      listen(listener, 8) != 0)
+  {
+    closesocket(listener);
+    GTEST_SKIP() << "127.0.0.2:2049 isn't available";
+  }
+
+  ASSERT_TRUE(settings->SetInt("nfs.version", 4));
+
+  std::atomic<int> mounts{0};
+  const auto serve = [&](SOCKET client)
+  {
+    uint32_t marker{};
+    while (recv(client, reinterpret_cast<char*>(&marker), sizeof(marker), MSG_WAITALL) ==
+           sizeof(marker))
+    {
+      std::vector<uint32_t> call((ntohl(marker) & 0x7fffffff) / 4);
+      const int size{static_cast<int>(call.size() * 4)};
+      if (recv(client, reinterpret_cast<char*>(call.data()), size, MSG_WAITALL) != size)
+        break;
+      for (uint32_t& word : call)
+        word = ntohl(word);
+
+      std::vector<uint32_t> reply{0, call[0], 1, 0, 0, 0, 0};
+      if (call[5] != 0) // libnfs starts with a NULL call, which has no results
+      {
+        // the operations are after the credential, the verifier, the tag and the minor version
+        size_t pos{6};
+        pos += 2 + call[pos + 1] / 4;
+        pos += 2 + call[pos + 1] / 4;
+        pos += 2 + call[pos] / 4;
+        const uint32_t count{call[pos]};
+        const uint32_t first{call[pos + 1]};
+
+        // the operation that libnfs needs the result of, NFS4_OK and the fields after it
+        std::vector<uint32_t> result;
+        if (first == 35) // SETCLIENTID
+        {
+          result = {35, 0, 0, 1, 0, 1};
+          ++mounts;
+        }
+        else if (first == 36) // SETCLIENTID_CONFIRM
+        {
+          result = {36, 0};
+        }
+        else if (first == 24) // PUTROOTFH, for a GETFH
+        {
+          result = {10, 0, 4, 1};
+        }
+        else if (count == 2) // PUTFH and GETATTR
+        {
+          // the read and write limits, and since libnfs 8.1 the lease time
+          const uint32_t attributes{call.back()};
+          if (attributes & (1 << 10))
+            result = {9, 0, 1, attributes, 20, 90, 0, 32768, 0, 32768};
+          else
+            result = {9, 0, 1, attributes, 16, 0, 32768, 0, 32768};
+        }
+
+        if (result.empty())
+          reply.insert(reply.end(), {10022, 0, 0}); // NFS4ERR_STALE_CLIENTID
+        else
+        {
+          reply.insert(reply.end(), {0, 0, 1});
+          reply.insert(reply.end(), result.begin(), result.end());
+        }
+      }
+      reply[0] = 0x80000000 | static_cast<uint32_t>((reply.size() - 1) * 4);
+      for (uint32_t& word : reply)
+        word = htonl(word);
+      send(client, reinterpret_cast<const char*>(reply.data()), static_cast<int>(reply.size() * 4),
+           0);
+    }
+    closesocket(client);
+  };
+
+  std::atomic<bool> stop{false};
+  std::thread server(
+      [&]
+      {
+        std::vector<std::thread> connections;
+        while (!stop)
+        {
+          fd_set readable;
+          FD_ZERO(&readable);
+          FD_SET(listener, &readable);
+          timeval wait{0, 50000};
+          if (select(static_cast<int>(listener) + 1, &readable, nullptr, nullptr, &wait) == 1)
+            connections.emplace_back(serve, accept(listener, nullptr, nullptr));
+        }
+        for (std::thread& connection : connections)
+          connection.join();
+      });
+
+  const CURL url("nfs://127.0.0.2/folder/file");
+  for (const bool write : {false, true})
+  {
+    {
+      std::string path;
+      const CNfsContextLease first = gNfsConnection.GetContext(url, path);
+      const CNfsContextLease second = gNfsConnection.GetContext(url, path);
+      EXPECT_TRUE(first && second);
+    }
+    const int lost{mounts};
+    XFILE::CNFSFile file;
+    EXPECT_FALSE(write ? file.OpenForWrite(url, true) : file.Open(url));
+    EXPECT_EQ(lost + 1, mounts); // not the other one in the pool, which is lost too
+    gNfsConnection.Deinit();
+  }
+
+  stop = true;
+  server.join();
+  closesocket(listener);
+  EXPECT_TRUE(settings->SetInt("nfs.version", version));
 }
 
 /*!
