@@ -423,6 +423,42 @@ protected:
     return testing::AssertionSuccess();
   }
 
+  //! \brief Feed two fragments to the server-side client as separate reads would,
+  //! returning false if the server has not accepted the connection in time
+  bool PushAsTwoReads(SOCKET client, const std::string& first, const std::string& rest)
+  {
+    sockaddr_in local{};
+    socklen_t localLength = sizeof(local);
+    if (getsockname(client, reinterpret_cast<sockaddr*>(&local), &localLength) != 0)
+      return false;
+
+    CTCPServer::CTCPClient* serverClient = nullptr;
+    for (auto waited = 0ms; waited < 5s && serverClient == nullptr; waited += 10ms)
+    {
+      {
+        std::unique_lock lock(CTCPServer::ServerInstance->m_connectionsCritSection);
+        for (const auto& connection : CTCPServer::ServerInstance->m_connections)
+        {
+          const auto* peer = reinterpret_cast<const sockaddr_in*>(&connection->m_cliaddr);
+          if (peer->sin_port == local.sin_port && peer->sin_addr.s_addr == local.sin_addr.s_addr)
+          {
+            serverClient = connection.get();
+            break;
+          }
+        }
+      }
+      if (serverClient == nullptr)
+        std::this_thread::sleep_for(10ms);
+    }
+    if (serverClient == nullptr)
+      return false;
+
+    CTCPServer* const host = CTCPServer::ServerInstance.get();
+    serverClient->PushBuffer(host, first.data(), static_cast<int>(first.size()));
+    serverClient->PushBuffer(host, rest.data(), static_cast<int>(rest.size()));
+    return true;
+  }
+
   int m_port{0};
   std::vector<SOCKET> m_clients;
   std::unique_ptr<CTestMethods> m_methods;
@@ -488,6 +524,21 @@ TEST_F(TestTCPServer, AnOversizedRequestIsDropped)
   std::string request = R"({"jsonrpc":"2.0","id":"oversized")";
   request.append(4 * 1024 * 1024 + 1024, 'x');
   EXPECT_TRUE(RequestsCloseOn(request)) << "the connection was not dropped";
+}
+
+TEST_F(TestTCPServer, ARequestSplitInsideAStringIsAnswered)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+
+  // The second half opens with a brace that is string content, not structure
+  const std::string first = R"({"jsonrpc":"2.0","id":"X)";
+  const std::string rest = R"(}Y","method":"Test.Record"})";
+
+  ASSERT_TRUE(PushAsTwoReads(client, first, rest)) << "the server did not accept the connection";
+
+  EXPECT_TRUE(ReadUntil(client, "\"OK\"", 5s))
+      << "a request split inside a string was not answered";
 }
 
 TEST_F(TestTCPServer, APeerThatStopsReadingHoldsUpNoAnnouncement)

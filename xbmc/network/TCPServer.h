@@ -165,6 +165,7 @@ namespace JSONRPC
       int m_announcementflags;
       int m_beginBrackets, m_endBrackets;
       char m_beginChar, m_endChar;
+      bool m_inObject, m_inString, m_escapeNext;
       std::string m_buffer;
 
       std::atomic<bool> m_closing{false};
