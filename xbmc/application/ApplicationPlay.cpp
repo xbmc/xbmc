@@ -258,6 +258,11 @@ bool CApplicationPlay::GetPlaylistIfDisc()
   {
     case SHOW_DISC_MENU:
     {
+      // Keep the player this was decided for. The rules could choose another for the menu's path,
+      // or without the stream details that are dropped for it.
+      if (m_player.empty())
+        m_player = CServiceBroker::GetPlayerCoreFactory().GetDefaultPlayer(m_item);
+
       // Generate a bluray:// menu path
       m_item.SetDynPath(URIUtils::GetBlurayMenuPath(m_item.GetDynPath()));
       break;
@@ -411,6 +416,9 @@ CApplicationPlay::GatherPlaybackDetailsResult CApplicationPlay::GatherPlaybackDe
   if (!GetPlaylistIfDisc())
     return GatherPlaybackDetailsResult::
         RESULT_NO_PLAYLIST_SELECTED; // Playlist needed but none selected (ie. user cancelled) so abort playback
+
+  if (!isStack && URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
+    VIDEO::UTILS::DropStreamDetailsForDiscMenu(m_item);
 
   DetermineFullScreen();
 

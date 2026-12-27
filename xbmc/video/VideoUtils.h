@@ -225,6 +225,13 @@ std::string FindEditionInName(const std::string& name, const std::vector<std::st
 bool CanSaveDiscPlaylist(const CFileItem& item);
 
 /*!
+ \brief Drop the stream details of an item that plays its disc's menu, unless they are from an nfo.
+ Another playlist than the stored one can be played from the menu, so they are read when playback
+ ends.
+ */
+void DropStreamDetailsForDiscMenu(CFileItem& item);
+
+/*!
  \brief Point the library record of a movie or episode at the disc playlist the item now has,
  replacing the file it was scanned with. The caller owns the database transaction, so that this can
  be rolled back along with any related change.

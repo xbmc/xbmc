@@ -741,6 +741,18 @@ bool CanSaveDiscPlaylist(const CFileItem& item)
          tag->m_iDbId > 0 && tag->m_iFileId > 0;
 }
 
+void DropStreamDetailsForDiscMenu(CFileItem& item)
+{
+  if (!item.HasVideoInfoTag())
+    return;
+
+  // Those from before their source was stored are LEGACY, so CVideoInfoTag::HasNFOStreamDetails()
+  // is true for them too
+  CStreamDetails& details{item.GetVideoInfoTag()->m_streamDetails};
+  if (details.GetSources() != CStreamDetail::NFO)
+    details.Reset();
+}
+
 int SaveDiscPlaylistToLibrary(const CFileItem& item, CVideoDatabase& db)
 {
   return SaveDiscPlaylistToLibrary(item, item.GetVideoContentType(),
