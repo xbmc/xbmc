@@ -1502,7 +1502,14 @@ void CFileItem::UpdateInfo(const CFileItem& item,
     SetLabel2(item.GetLabel2());
   if (!item.GetArt().empty())
     SetArt(item.GetArt());
+
+  // Preserve the lack of property, in case the version flattening setting changed during playback.
+  const bool inAssetFolder{HasProperty(ITEM::PROPERTY::IN_ASSET_FOLDER)};
+
   AppendProperties(item);
+
+  if (!inAssetFolder)
+    ClearProperty(ITEM::PROPERTY::IN_ASSET_FOLDER);
 
   SetContentLookup(item.m_doContentLookup);
   SetMimeType(item.m_mimetype);
