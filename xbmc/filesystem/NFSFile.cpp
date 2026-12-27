@@ -172,6 +172,7 @@ struct CNFSFile::ReadAheadSlot
 {
   uint64_t offset = 0;
   std::vector<char> buffer; // sized to the read
+  std::chrono::steady_clock::time_point sent;
   ssize_t result = 0; // bytes read, or a negative errno
   size_t consumed = 0;
   bool done = false;
@@ -207,8 +208,9 @@ public:
       // handles closed since CheckIfIdle() are no longer in the list
       for (struct nfsfh* pFileHandle : context->GetDueKeepAlives(std::chrono::steady_clock::now()))
       {
-        keepAlive(*context, pFileHandle);
-        context->resetKeepAlive(pFileHandle);
+        const bool answered = keepAlive(*context, pFileHandle);
+        const auto now = std::chrono::steady_clock::now();
+        context->resetKeepAlive(pFileHandle, answered ? std::optional{now} : std::nullopt, now);
       }
     }
     m_released.clear();
@@ -600,12 +602,16 @@ std::vector<struct nfsfh*> CNfsContext::GetDueKeepAlives(
 }
 
 //reset timeouts on read
-void CNfsContext::resetKeepAlive(struct nfsfh* pFileHandle)
+void CNfsContext::resetKeepAlive(
+    struct nfsfh* pFileHandle,
+    std::optional<std::chrono::time_point<std::chrono::steady_clock>> answeredAt,
+    std::chrono::time_point<std::chrono::steady_clock> now)
 {
   std::unique_lock lock(m_stateLock);
   //refresh last access time of the context aswell
-  m_lastUsed = std::chrono::steady_clock::now();
-  m_lastRead = m_lastUsed;
+  m_lastUsed = now;
+  if (answeredAt)
+    m_lastRead = std::max(m_lastRead, *answeredAt);
   //adds new keys - refreshes existing ones
   m_keepAliveTimeouts[pFileHandle] = m_lastUsed + KEEP_ALIVE_TIMEOUT;
 }
@@ -780,7 +786,7 @@ void CNfsConnection::CheckIfIdle()
 //by blindly doing a read 32bytes - seek back to where
 //we were before
 // called with the context lock held
-void CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
+bool CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
 {
   uint64_t offset = 0;
   char buffer[32];
@@ -804,10 +810,11 @@ void CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
   if (bytes < 0)
   {
     CLog::LogF(LOGERROR, "nfs_read - Error ({}, {})", bytes, nfs_get_error(pContext));
-    return;
+    return false;
   }
 
   nfs_lseek(pContext, _pFileHandle, offset, SEEK_SET, &offset);
+  return true;
 }
 
 int CNfsConnection::stat(const CURL& url, nfs_stat_64* statbuff)
@@ -1071,8 +1078,9 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
     FillReadAhead(position);
 
   const bool readAhead = !m_readAhead.empty();
+  std::optional<std::chrono::steady_clock::time_point> answeredAt;
   if (readAhead)
-    numberOfBytesRead = ReadFromReadAhead(position, lpBuf, uiBufSize);
+    numberOfBytesRead = ReadFromReadAhead(position, lpBuf, uiBufSize, answeredAt);
 
   // libnfs before 6.0 fails a read in flight that isn't serviced within the timeout, as while
   // playback is paused, where a new read succeeds
@@ -1094,10 +1102,13 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
           nfs_read(m_context->GetNfsContext(), m_pFileHandle, uiBufSize, (char*)lpBuf);
 #endif
       nfs_set_timeout(m_context->GetNfsContext(), timeout);
+      if (numberOfBytesRead >= 0)
+        answeredAt = std::chrono::steady_clock::now();
     }
   }
 
-  m_context->resetKeepAlive(m_pFileHandle); //triggers keep alive timer reset for this filehandle
+  //triggers keep alive timer reset for this filehandle
+  m_context->resetKeepAlive(m_pFileHandle, answeredAt);
 
   //something went wrong ...
   if (numberOfBytesRead < 0)
@@ -1124,6 +1135,7 @@ void CNFSFile::FillReadAhead(uint64_t position)
   {
     auto slot = std::make_unique<ReadAheadSlot>();
     slot->offset = offset;
+    slot->sent = std::chrono::steady_clock::now();
     slot->buffer.resize(
         static_cast<size_t>(std::min(chunkSize, static_cast<uint64_t>(m_fileSize) - offset)));
 #ifdef LIBNFS_API_V2
@@ -1140,7 +1152,11 @@ void CNFSFile::FillReadAhead(uint64_t position)
   }
 }
 
-ssize_t CNFSFile::ReadFromReadAhead(uint64_t position, void* lpBuf, size_t uiBufSize)
+ssize_t CNFSFile::ReadFromReadAhead(
+    uint64_t position,
+    void* lpBuf,
+    size_t uiBufSize,
+    std::optional<std::chrono::steady_clock::time_point>& answeredAt)
 {
   struct nfs_context* nfs = m_context->GetNfsContext();
   size_t copied = 0;
@@ -1170,6 +1186,8 @@ ssize_t CNFSFile::ReadFromReadAhead(uint64_t position, void* lpBuf, size_t uiBuf
     std::memcpy(static_cast<char*>(lpBuf) + copied, slot.buffer.data() + slot.consumed, bytes);
     slot.consumed += bytes;
     copied += bytes;
+    // the answer can have arrived long ago, as before a pause in which the connection was lost
+    answeredAt = slot.sent;
 
     if (slot.consumed == static_cast<size_t>(slot.result))
     {

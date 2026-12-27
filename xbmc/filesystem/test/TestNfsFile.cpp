@@ -183,6 +183,22 @@ TEST_F(TestNfsContextPool, ContextInConstantUseIsReplacedWithoutReads)
   EXPECT_EQ(2u, m_created);
 }
 
+// As when the file cache or the keep alive goes on trying to read on a lost connection
+TEST_F(TestNfsContextPool, OnlyReadsThatSucceedKeepAContext)
+{
+  const auto now = std::chrono::steady_clock::now();
+  CNfsContextLease file = Checkout(KEY, 1, now);
+  file->resetKeepAlive(nullptr, now + 50s, now + 50s);
+  file->resetKeepAlive(nullptr, now + 40s, now + 90s); // read ahead before a pause
+  file->resetKeepAlive(nullptr, {}, now + 100s); // failed
+  file.Reset();
+
+  Checkout(KEY, 1, now + 105s);
+  EXPECT_EQ(1u, m_created);
+  Checkout(KEY, 1, now + 115s);
+  EXPECT_EQ(2u, m_created);
+}
+
 TEST_F(TestNfsContextPool, StaleContextWithUsersIsKept)
 {
   const auto now = std::chrono::steady_clock::now();

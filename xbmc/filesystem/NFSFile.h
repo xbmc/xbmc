@@ -53,7 +53,12 @@ public:
   // The keep alive list may only be changed while holding the context lock.
   //adds the filehandle to the keep alive list or resets
   //the timeout for this filehandle if already in list
-  void resetKeepAlive(struct nfsfh* pFileHandle);
+  //answeredAt: when the connection last worked, if the read this follows got data. A connection isn't
+  //kept for reads that fail
+  void resetKeepAlive(
+      struct nfsfh* pFileHandle,
+      std::optional<std::chrono::time_point<std::chrono::steady_clock>> answeredAt,
+      std::chrono::time_point<std::chrono::steady_clock> now = std::chrono::steady_clock::now());
   //removes file handle from keep alive list
   void removeFromKeepAliveList(struct nfsfh* pFileHandle);
 
@@ -71,7 +76,7 @@ private:
   void Touch(std::chrono::time_point<std::chrono::steady_clock> now);
   bool IsExpired(std::chrono::time_point<std::chrono::steady_clock> now,
                  std::chrono::steady_clock::duration timeout) const;
-  // Whether no file was read on it for CONTEXT_TIMEOUT. Other calls don't count, as they go on
+  // Whether no read succeeded on it for CONTEXT_TIMEOUT. Other calls don't count, as they go on
   // failing on a lost NFSv4 connection, which libnfs before 6.0 doesn't make again.
   bool IsStale(std::chrono::time_point<std::chrono::steady_clock> now) const;
   std::vector<struct nfsfh*> GetDueKeepAlives(
@@ -199,7 +204,7 @@ private:
 
   void mount(CNfsContext& context, const std::string& hostName);
   static std::string resolveHost(const CURL& url); //resolve hostname by dnslookup
-  static void keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle);
+  static bool keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle);
   // returns the NFS version the context will use
   static int setOptions(struct nfs_context* context);
 };
@@ -248,7 +253,10 @@ namespace XFILE
 
     // The read-ahead members are used with the context lock held.
     void FillReadAhead(uint64_t position);
-    ssize_t ReadFromReadAhead(uint64_t position, void* lpBuf, size_t uiBufSize);
+    ssize_t ReadFromReadAhead(uint64_t position,
+                              void* lpBuf,
+                              size_t uiBufSize,
+                              std::optional<std::chrono::steady_clock::time_point>& answeredAt);
     void DiscardReadAhead();
     static void OnReadAhead(int err, struct nfs_context* nfs, void* data, void* privateData);
 
