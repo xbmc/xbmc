@@ -80,6 +80,12 @@ public:
   const std::vector<EDL::Edit>& GetRawEditList() const { return m_vecEdits; }
 
   /*!
+   * @brief Whether an episode played from a file with several is cut from the others by their
+   * bookmarks. That isn't done for an item that isn't on the LAN.
+   */
+  bool AreEpisodesCut() const { return m_areEpisodesCut; }
+
+  /*!
    * @brief Get the EDL edit list.
    * @return The EDL edits or an empty vector if no edits exist. Edits are
    * provided with respect to the actual timeline, i.e. considering EDL cuts
@@ -180,6 +186,7 @@ private:
 
   // total cut time (edl cuts) in ms
   std::chrono::milliseconds m_totalCutTime;
+  bool m_areEpisodesCut{false};
   std::vector<EDL::Edit> m_vecEdits;
   std::vector<std::chrono::milliseconds> m_vecSceneMarkers;
 
