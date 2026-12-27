@@ -27,6 +27,17 @@
 
 using namespace KODI::WINDOWING::GBM;
 
+CRendererDRMPRIME::CRendererDRMPRIME()
+{
+  // Hold the bridge from construction: while only the window system owns it,
+  // CWinSystemGbm::FlipPage treats that as the end of video and releases the
+  // video plane.
+  auto* winSystem = static_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem());
+  if (winSystem)
+    m_videoLayerBridge =
+        std::dynamic_pointer_cast<CVideoLayerBridgeDRMPRIME>(winSystem->GetVideoLayerBridge());
+}
+
 CRendererDRMPRIME::~CRendererDRMPRIME()
 {
   Flush(false);
