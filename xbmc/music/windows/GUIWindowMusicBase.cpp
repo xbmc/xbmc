@@ -971,6 +971,10 @@ bool CGUIWindowMusicBase::OnSelect(int iItem)
 void CGUIWindowMusicBase::OnInitWindow()
 {
   CGUIMediaWindow::OnInitWindow();
+
+  if (!m_musicdatabase.IsOpen())
+    return;
+
   // Prompt for rescan of library to read music file tags that were not processed by previous versions
   // and accommodate any changes to the way some tags are processed
   if (m_musicdatabase.GetMusicNeedsTagScan() != 0)
@@ -994,13 +998,19 @@ void CGUIWindowMusicBase::OnInitWindow()
 
         CMusicLibraryQueue::GetInstance().ScanLibrary("", flags, true);
 
-        m_musicdatabase.SetMusicTagScanVersion(); // once is enough (user may interrupt, but that's up to them)
+        // This window and m_musicdatabase can be closed while the prompt is open.
+        CMusicDatabase database;
+        if (database.Open())
+          database
+              .SetMusicTagScanVersion(); // once is enough (user may interrupt, but that's up to them)
       }
     }
     else
     {
       // no need to force a rescan if there's no music in the library or if a library scan is already active
-      m_musicdatabase.SetMusicTagScanVersion();
+      CMusicDatabase database;
+      if (database.Open())
+        database.SetMusicTagScanVersion();
     }
   }
 }
