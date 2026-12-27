@@ -263,6 +263,14 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     }
   }
 
+  if (m_restoreScreenSaverDialog)
+  {
+    m_restoreScreenSaverDialog = false;
+    const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+    if (appPower && appPower->IsInScreenSaver())
+      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_SCREENSAVER);
+  }
+
   return true;
 }
 
@@ -288,8 +296,13 @@ void CApplicationSkinHandling::UnloadSkin()
 
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-  if (appPower && appPower->IsInScreenSaver())
+  // A skin update unloads twice. Don't repeat a cancelled unlock prompt.
+  if (!m_restoreScreenSaverDialog && appPower && appPower->IsInScreenSaver())
+  {
+    const bool dialogWasOpen = gui->GetWindowManager().IsWindowActive(WINDOW_SCREENSAVER);
     appPower->WakeUpScreenSaverAndDPMS();
+    m_restoreScreenSaverDialog = dialogWasOpen && appPower->IsInScreenSaver();
+  }
 
   gui->GetWindowManager().DeInitialize();
 

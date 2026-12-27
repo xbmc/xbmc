@@ -57,6 +57,7 @@ protected:
   bool m_ignoreSkinSettingChanges = false;
   bool m_pendingSkinReload = false;
   bool m_pendingSkinReloadConfirm = false;
+  bool m_restoreScreenSaverDialog = false;
   IMsgTargetCallback* m_msgCb;
   IWindowManagerCallback* m_wCb;
   bool& m_bInitializing;
