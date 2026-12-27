@@ -1074,6 +1074,8 @@ CHDRCapabilities CWinSystemGbm::GetDisplayHDRCapabilities() const
     caps.SetHLG();
 
   caps.SetMaxLuminance(m_info->GetMaxLuminance());
+  caps.SetMaxAverageLuminance(m_info->GetMaxAverageLuminance());
+  caps.SetMinLuminance(m_info->GetMinLuminance());
 
   return caps;
 }
