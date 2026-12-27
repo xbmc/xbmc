@@ -209,7 +209,7 @@ bool CMediaPipelineWasm::Load()
     }
   }
 
-  // Past the last packet, so that none is refused; a stream of unknown length plays as live.
+  // Past the last packet, so that none is refused; infinity when the length is unknown.
   const int lengthMs = m_streamLength ? m_streamLength() : 0;
   const double duration =
       lengthMs > 0 ? lengthMs / 1000.0 + 1.0 : std::numeric_limits<double>::infinity();

@@ -369,7 +369,8 @@ mergeInto(LibraryManager.library, {
       return -1;
     try
     {
-      source.emss.duration = isFinite(seconds) ? seconds : Infinity;
+      // The TV ignores seeks in a source of infinite duration.
+      source.emss.duration = isFinite(seconds) ? seconds : 4294967296;
       return 0;
     }
     catch (e)
