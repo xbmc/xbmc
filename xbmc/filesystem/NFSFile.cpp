@@ -358,7 +358,8 @@ CNfsContext::CNfsContext(std::string key,
     m_resolvedHostName(std::move(resolvedHostName)),
     m_exportPath(std::move(exportPath)),
     m_pNfsContext(pNfsContext),
-    m_lastUsed(std::chrono::steady_clock::now())
+    m_lastUsed(std::chrono::steady_clock::now()),
+    m_lastRead(m_lastUsed)
 {
 }
 
@@ -420,16 +421,16 @@ void CNfsContextLease::Reset()
 
 CNfsContextLease CNfsContextPool::Checkout(const std::string& key,
                                            unsigned int maxContexts,
-                                           const Factory& create)
+                                           const Factory& create,
+                                           TimePoint now)
 {
   std::vector<std::shared_ptr<CNfsContext>> expired; // destroyed after m_lock is released
   std::unique_lock lock(m_lock);
 
-  const auto now = std::chrono::steady_clock::now();
   auto& contexts = m_contexts[key];
   for (auto it = contexts.begin(); it != contexts.end();)
   {
-    if ((*it)->m_users == 0 && (*it)->IsExpired(now, CONTEXT_TIMEOUT))
+    if ((*it)->m_users == 0 && (*it)->IsStale(now))
     {
       CLog::Log(LOGDEBUG, "NFS: Old context timed out - destroying it");
       expired.push_back(std::move(*it));
@@ -577,6 +578,12 @@ std::vector<std::shared_ptr<CNfsContext>> CNfsContextPool::GetKeepAlivesDue(Time
   return due;
 }
 
+bool CNfsContext::IsStale(std::chrono::time_point<std::chrono::steady_clock> now) const
+{
+  std::unique_lock lock(m_stateLock);
+  return now - m_lastRead > CONTEXT_TIMEOUT;
+}
+
 std::vector<struct nfsfh*> CNfsContext::GetDueKeepAlives(
     std::chrono::time_point<std::chrono::steady_clock> now) const
 {
@@ -596,6 +603,7 @@ void CNfsContext::resetKeepAlive(struct nfsfh* pFileHandle)
   std::unique_lock lock(m_stateLock);
   //refresh last access time of the context aswell
   m_lastUsed = std::chrono::steady_clock::now();
+  m_lastRead = m_lastUsed;
   //adds new keys - refreshes existing ones
   m_keepAliveTimeouts[pFileHandle] = m_lastUsed + KEEP_ALIVE_TIMEOUT;
 }

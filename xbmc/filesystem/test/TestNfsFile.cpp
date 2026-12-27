@@ -112,15 +112,18 @@ constexpr auto KEY = "server/export";
 class TestNfsContextPool : public Test
 {
 protected:
-  CNfsContextLease Checkout(const std::string& key = KEY, unsigned int maxContexts = MAX_CONTEXTS)
+  CNfsContextLease Checkout(const std::string& key = KEY,
+                            unsigned int maxContexts = MAX_CONTEXTS,
+                            CNfsContextPool::TimePoint now = std::chrono::steady_clock::now())
   {
-    return m_pool.Checkout(key, maxContexts,
-                           [this, &key]
-                           {
-                             m_created++;
-                             return std::make_shared<CNfsContext>(key, "server", "/export",
-                                                                  nullptr);
-                           });
+    return m_pool.Checkout(
+        key, maxContexts,
+        [this, &key]
+        {
+          m_created++;
+          return std::make_shared<CNfsContext>(key, "server", "/export", nullptr);
+        },
+        now);
   }
 
   // Checks out a context on each of count threads at once, and holds them all.
@@ -159,6 +162,26 @@ TEST_F(TestNfsContextPool, ReusesContextWithoutUsers)
   const CNfsContextLease lease = Checkout();
   EXPECT_EQ(first, &*lease);
   EXPECT_EQ(1u, m_created);
+}
+
+// As on a dead connection, which calls go on failing on
+TEST_F(TestNfsContextPool, ContextInConstantUseIsReplacedWithoutReads)
+{
+  const auto now = std::chrono::steady_clock::now();
+  for (auto elapsed = 0s; elapsed <= 50s; elapsed += 10s)
+    Checkout(KEY, MAX_CONTEXTS, now + elapsed);
+  EXPECT_EQ(1u, m_created);
+
+  Checkout(KEY, MAX_CONTEXTS, now + 70s);
+  EXPECT_EQ(2u, m_created);
+}
+
+TEST_F(TestNfsContextPool, StaleContextWithUsersIsKept)
+{
+  const auto now = std::chrono::steady_clock::now();
+  const CNfsContextLease file = Checkout(KEY, 1, now);
+  const CNfsContextLease lease = Checkout(KEY, 1, now + 70s);
+  EXPECT_EQ(&*file, &*lease);
 }
 
 TEST_F(TestNfsContextPool, ConcurrentCheckoutsTakeDistinctContexts)

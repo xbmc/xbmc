@@ -71,6 +71,9 @@ private:
   void Touch(std::chrono::time_point<std::chrono::steady_clock> now);
   bool IsExpired(std::chrono::time_point<std::chrono::steady_clock> now,
                  std::chrono::steady_clock::duration timeout) const;
+  // Whether no file was read on it for CONTEXT_TIMEOUT. Other calls don't count, as they go on
+  // failing on a lost NFSv4 connection, which libnfs before 6.0 doesn't make again.
+  bool IsStale(std::chrono::time_point<std::chrono::steady_clock> now) const;
   std::vector<struct nfsfh*> GetDueKeepAlives(
       std::chrono::time_point<std::chrono::steady_clock> now) const;
 
@@ -89,8 +92,9 @@ private:
   unsigned int m_users = 0;
   bool m_retired = false;
 
-  mutable CCriticalSection m_stateLock; // guards the two members below, never held across I/O
+  mutable CCriticalSection m_stateLock; // guards the members below, never held across I/O
   std::chrono::time_point<std::chrono::steady_clock> m_lastUsed;
+  std::chrono::time_point<std::chrono::steady_clock> m_lastRead; // or when it was created
   std::map<struct nfsfh*, std::chrono::time_point<std::chrono::steady_clock>> m_keepAliveTimeouts;
 };
 
@@ -127,10 +131,11 @@ public:
 
   // Takes a use of a context for key: one without users, else a new one from create(), called
   // under the pool lock, while key has fewer than maxContexts, else the one with fewest users.
-  // Expired contexts are replaced.
+  // Stale contexts without users are replaced.
   CNfsContextLease Checkout(const std::string& key,
                             unsigned int maxContexts,
-                            const Factory& create);
+                            const Factory& create,
+                            TimePoint now = std::chrono::steady_clock::now());
 
   // Stops handing context out. It is dropped once its last user releases it.
   void Retire(const CNfsContext& context);
