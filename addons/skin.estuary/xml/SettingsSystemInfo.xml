@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <window>
 	<defaultcontrol always="true">95</defaultcontrol>
+	<onunload>ClearProperty(StorageTable,systeminfo)</onunload>
 	<controls>
 		<include>DefaultBackground</include>
 		<control type="multiimage">
@@ -20,10 +21,12 @@
 			<top>133</top>
 			<include>OpenClose_Right</include>
 			<control type="grouplist">
+				<description>Info rows, filled by the window (labels 2 to 13)</description>
 				<left>420</left>
 				<top>30</top>
 				<height>550</height>
 				<orientation>vertical</orientation>
+				<visible>![!String.IsEmpty(Window(systeminfo).Property(StorageTable)) + System.Platform.Linux]</visible>
 				<control type="label" id="2">
 					<height>47</height>
 					<width>1400</width>
@@ -83,6 +86,86 @@
 					<height>47</height>
 					<width>1400</width>
 					<font>font12</font>
+				</control>
+			</control>
+			<control type="grouplist">
+				<description>Storage on Linux, Android, webOS and FreeBSD: the same rows in Mono26, so the columns of the disk usage table line up. No ids here, a second label with the same id would keep stale text.</description>
+				<left>420</left>
+				<top>30</top>
+				<height>550</height>
+				<orientation>vertical</orientation>
+				<visible>!String.IsEmpty(Window(systeminfo).Property(StorageTable)) + System.Platform.Linux</visible>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(2)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(3)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(4)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(5)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(6)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(7)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(8)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(9)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(10)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(11)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(12)]</label>
+				</control>
+				<control type="label">
+					<height>47</height>
+					<width>1400</width>
+					<font>Mono26</font>
+					<label>$INFO[Control.GetLabel(13)]</label>
 				</control>
 			</control>
 			<control type="textbox" id="30">
@@ -159,6 +242,7 @@
 				<ondown>9000</ondown>
 				<onright>60</onright>
 				<control type="button" id="95">
+					<onfocus>ClearProperty(StorageTable,systeminfo)</onfocus>
 					<description>Button Summary Values</description>
 					<include content="DefaultSettingButton">
 						<param name="height" value="85" />
@@ -167,6 +251,7 @@
 					<label>$LOCALIZE[20037]</label>
 				</control>
 				<control type="button" id="94">
+					<onfocus>SetProperty(StorageTable,true,systeminfo)</onfocus>
 					<description>Button Storage</description>
 					<include content="DefaultSettingButton">
 						<param name="height" value="85" />
@@ -175,6 +260,7 @@
 					<label>$LOCALIZE[13277]</label>
 				</control>
 				<control type="button" id="96">
+					<onfocus>ClearProperty(StorageTable,systeminfo)</onfocus>
 					<description>Button Network</description>
 					<include content="DefaultSettingButton">
 						<param name="height" value="85" />
@@ -183,6 +269,7 @@
 					<label>$LOCALIZE[13279]</label>
 				</control>
 				<control type="button" id="97">
+					<onfocus>ClearProperty(StorageTable,systeminfo)</onfocus>
 					<description>Button Video</description>
 					<include content="DefaultSettingButton">
 						<param name="height" value="85" />
@@ -191,6 +278,7 @@
 					<label>$LOCALIZE[13280]</label>
 				</control>
 				<control type="button" id="98">
+					<onfocus>ClearProperty(StorageTable,systeminfo)</onfocus>
 					<description>Button Hardware</description>
 					<include content="DefaultSettingButton">
 						<param name="height" value="85" />
@@ -199,6 +287,7 @@
 					<label>$LOCALIZE[13281]</label>
 				</control>
 				<control type="button" id="99">
+					<onfocus>ClearProperty(StorageTable,systeminfo)</onfocus>
 					<description>Button PVR</description>
 					<include content="DefaultSettingButton">
 						<param name="height" value="85" />
@@ -207,6 +296,7 @@
 					<label>$LOCALIZE[19191]</label>
 				</control>
 				<control type="button" id="100">
+					<onfocus>ClearProperty(StorageTable,systeminfo)</onfocus>
 					<description>Button Privacy policy</description>
 					<include content="DefaultSettingButton">
 						<param name="height" value="85" />
@@ -215,6 +305,7 @@
 					<label>$LOCALIZE[12389]</label>
 				</control>
 				<control type="button" id="101">
+					<onfocus>ClearProperty(StorageTable,systeminfo)</onfocus>
 					<description>Button "Thank you!"</description>
 					<include content="DefaultSettingButton">
 						<param name="height" value="85" />
