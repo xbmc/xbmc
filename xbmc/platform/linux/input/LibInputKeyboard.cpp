@@ -22,6 +22,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <mutex>
 #include <optional>
 #include <string.h>
 
@@ -341,6 +342,8 @@ void CLibInputKeyboard::XkbComposeStateDeleter::operator()(xkb_compose_state* st
 
 bool CLibInputKeyboard::SetKeymap(const std::string& layout)
 {
+  std::unique_lock lock(m_keymapSection);
+
   xkb_rule_names names;
 
   names.rules = nullptr;
@@ -380,6 +383,8 @@ bool CLibInputKeyboard::SetKeymap(const std::string& layout)
 
 void CLibInputKeyboard::ProcessKey(libinput_event_keyboard *e)
 {
+  std::unique_lock lock(m_keymapSection);
+
   if (!m_ctx || !m_keymap || !m_state)
     return;
 
@@ -578,6 +583,8 @@ void CLibInputKeyboard::KeyRepeatTimeout()
 
 void CLibInputKeyboard::UpdateLeds(libinput_device *dev)
 {
+  std::unique_lock lock(m_keymapSection);
+
   libinput_device_led_update(dev, static_cast<libinput_led>(m_leds));
 }
 

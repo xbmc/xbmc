@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "threads/CriticalSection.h"
 #include "threads/Timer.h"
 #include "windowing/XBMC_events.h"
 
@@ -84,6 +85,7 @@ private:
   xkb_led_index_t m_ledindex[3];
 
   int m_leds;
+  CCriticalSection m_keymapSection;
 
   XBMC_Event m_repeatEvent;
   std::map<libinput_device*, std::vector<int>> m_repeatData;
