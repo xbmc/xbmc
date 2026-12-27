@@ -106,13 +106,14 @@ struct nfs_context* InitNfsContext()
   return context;
 }
 
-// Whether a call's result means the server has dropped the context's NFSv4 client, as when its
-// lease expired. libnfs up to 6.0.2 looks NFSv4 errors up in its NFSv3 table, so NFS4ERR_EXPIRED
-// and the other NFSv4-only errors come back as -ERANGE, and NFS4ERR_DELAY as -EAGAIN; later
-// versions return NFS4ERR_EXPIRED as -EAGAIN. Any other error in those groups costs one retry.
+// Whether a call's result can mean that the server has dropped the context's NFSv4 client, as when
+// its lease expired or the server restarted. libnfs up to 6.0.2 looks NFSv4 errors up in its NFSv3
+// table, so NFS4ERR_EXPIRED and the other NFSv4-only errors come back as -ERANGE, and NFS4ERR_DELAY
+// as -EAGAIN; later versions return NFS4ERR_EXPIRED as -EAGAIN, and NFS4ERR_STALE_CLIENTID as -EIO.
+// Any other error in those groups costs one retry.
 bool ClientDropped(const CNfsContext& context, int ret)
 {
-  return context.GetNfsVersion() == 4 && (ret == -ERANGE || ret == -EAGAIN);
+  return context.GetNfsVersion() == 4 && (ret == -ERANGE || ret == -EAGAIN || ret == -EIO);
 }
 
 // Serialises NFSv4 creates. libnfs makes their verifiers from an unguarded static, and two creates
@@ -712,6 +713,11 @@ void CNfsConnection::RetireContext(const CNfsContext& context)
   m_pool.Retire(context);
 }
 
+void CNfsConnection::RetireAllContexts()
+{
+  m_pool.RetireAll();
+}
+
 void CNfsConnection::Deinit()
 {
   m_pool.RetireAll();
@@ -924,7 +930,7 @@ bool CNFSFile::Open(const CURL& url)
               nfs_get_error(m_context->GetNfsContext()));
 
     lock.unlock();
-    gNfsConnection.RetireContext(*m_context);
+    gNfsConnection.RetireAllContexts();
     m_context = gNfsConnection.GetContext(url, filename);
     if (!m_context)
       return false;
@@ -1418,7 +1424,7 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
     lock.unlock();
     if (createLock.owns_lock())
       createLock.unlock();
-    gNfsConnection.RetireContext(*m_context);
+    gNfsConnection.RetireAllContexts();
     m_context = gNfsConnection.GetContext(url, filename);
     if (!m_context)
       return false;
