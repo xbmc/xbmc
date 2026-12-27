@@ -60,6 +60,8 @@ namespace DX
     // D3D Accessors.
     bool HasValidDevice() const { return m_bDeviceCreated; }
     ID3D11Device1* GetD3DDevice() const { return m_d3dDevice.Get(); }
+    // For other threads than the application thread, which can replace the device meanwhile.
+    Microsoft::WRL::ComPtr<ID3D11Device1> AcquireD3DDevice() const;
     ID3D11DeviceContext1* GetD3DContext() const { return m_deferrContext.Get(); }
     ID3D11DeviceContext1* GetImmediateContext() const { return m_d3dContext.Get(); }
     IDXGISwapChain1* GetSwapChain() const { return m_swapChain.Get(); }
@@ -199,6 +201,7 @@ namespace DX
     // scritical section
     Concurrency::critical_section m_criticalSection;
     Concurrency::critical_section m_resourceSection;
+    mutable Concurrency::critical_section m_deviceSection; // held to replace m_d3dDevice
     std::vector<ID3DResource*> m_resources;
 
     bool m_stereoEnabled;

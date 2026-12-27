@@ -241,6 +241,8 @@ std::string CDVDVideoCodecProcessor::GetStereoMode() const
 bool CDVDVideoCodecProcessor::IsOpenFor(const VideoPicture& picture) const
 {
   const VideoPicture& format = m_format.picture;
+  if (m_processor && m_processor->IsDeviceLost())
+    return false;
   return picture.videoBuffer && picture.videoBuffer->GetFormat() == format.pixelFormat &&
          format.IsSameParams(picture) && format.color_space == picture.color_space &&
          format.color_range == picture.color_range && format.colorBits == picture.colorBits;

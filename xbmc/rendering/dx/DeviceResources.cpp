@@ -113,7 +113,10 @@ void DX::DeviceResources::Release()
   m_output = nullptr;
   m_deferrContext = nullptr;
   m_d3dContext = nullptr;
-  m_d3dDevice = nullptr;
+  {
+    critical_section::scoped_lock lock(m_deviceSection);
+    m_d3dDevice = nullptr;
+  }
   m_bDeviceCreated = false;
 #ifdef _DEBUG
   if (m_d3dDebug)
@@ -122,6 +125,12 @@ void DX::DeviceResources::Release()
     m_d3dDebug = nullptr;
   }
 #endif
+}
+
+ComPtr<ID3D11Device1> DX::DeviceResources::AcquireD3DDevice() const
+{
+  critical_section::scoped_lock lock(m_deviceSection);
+  return m_d3dDevice;
 }
 
 void DX::DeviceResources::GetOutput(IDXGIOutput** ppOutput) const
@@ -426,7 +435,11 @@ void DX::DeviceResources::CreateDeviceResources()
   }
 
   // Store pointers to the Direct3D 11.1 API device and immediate context.
-  hr = device.As(&m_d3dDevice); CHECK_ERR();
+  {
+    critical_section::scoped_lock lock(m_deviceSection);
+    hr = device.As(&m_d3dDevice);
+    CHECK_ERR();
+  }
 
   // Check shared textures support
   CheckNV12SharedTexturesSupport();

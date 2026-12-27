@@ -15,10 +15,16 @@ if(TARGET ffmpeg::libpostproc)
 endif()
 
 if(CORE_SYSTEM_NAME STREQUAL windows OR CORE_SYSTEM_NAME STREQUAL windowsstore)
-  list(APPEND SOURCES DXVA.cpp
+  list(APPEND SOURCES AddonVideoProcessor.cpp
+                      DVDVideoCodecProcessor.cpp
+                      DXVA.cpp
                       DXVAReadback.cpp)
-  list(APPEND HEADERS DXVA.h
-                      DXVAReadback.h)
+  list(APPEND HEADERS AddonVideoProcessor.h
+                      DVDVideoCodecProcessor.h
+                      DXVA.h
+                      DXVAReadback.h
+                      VideoProcessorChain.h
+                      VideoProcessorSchedule.h)
 endif()
 
 if(TARGET ${APP_NAME_LC}::VDPAU)

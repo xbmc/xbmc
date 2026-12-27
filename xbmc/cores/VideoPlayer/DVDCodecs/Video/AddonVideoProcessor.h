@@ -12,6 +12,7 @@
 #include "addons/binary-addons/AddonInstanceHandler.h"
 #include "addons/kodi-dev-kit/include/kodi/c-api/addon-instance/video_processor.h"
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -52,9 +53,15 @@ public:
               double position,
               VIDEO_PROCESSOR_TEXTURES& output)
   {
-    return m_chain.Render(current, next, position, output);
+    return !m_deviceLost && m_chain.Render(current, next, position, output);
   }
   void ReleaseGraphics();
+  //! \brief The device of the stream is not the one of the renderer anymore
+  void SetDeviceLost() { m_deviceLost = true; }
+
+  // any thread
+  //! \return true when the add-ons have to be opened again
+  bool IsDeviceLost() const { return m_deviceLost; }
 
 private:
   class CInstance : public ADDON::IAddonInstanceHandler
@@ -90,4 +97,5 @@ private:
   VIDEO_PROCESSOR_OUTPUT m_output;
   std::vector<std::unique_ptr<CInstance>> m_instances;
   CVideoProcessorChain m_chain;
+  std::atomic<bool> m_deviceLost{false};
 };

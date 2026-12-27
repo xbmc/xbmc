@@ -58,9 +58,10 @@ protected:
   CRenderBuffer* CreateBuffer() override;
   static bool IsHWPicSupported(const VideoPicture& picture);
 
-private:
   void OnDestroyDevice(bool fatal) override { ResetShaderResources(); }
   void OnCreateDevice() override {}
+
+private:
   void ResetShaderResources();
   static AVColorPrimaries GetSrcPrimaries(AVColorPrimaries srcPrimaries, unsigned int width, unsigned int height);
   DXGI_FORMAT CalcIntermediateTargetFormat() const;
