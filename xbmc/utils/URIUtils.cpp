@@ -28,6 +28,8 @@
 #include "platform/win32/CharsetConverter.h"
 #endif
 #include "pvr/channels/PVRChannelsPath.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/log.h"
@@ -962,14 +964,28 @@ bool URIUtils::CompareDiscPaths(const std::string& path1, const std::string& pat
   return PathEquals(base1, base2, true, true);
 }
 
+namespace
+{
+//! Adds the GUI language's word for a disc to an expression of the advanced settings, which has the
+//! English one
+std::string AddLocalizedDisc(std::string regex)
+{
+  const std::string disc{
+      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Localize(427)};
+  if (!disc.empty())
+    StringUtils::Replace(regex, "dis[ck]", "dis[ck]|\\Q" + disc + "\\E");
+  return regex;
+}
+} // unnamed namespace
+
 std::string URIUtils::GetTitleTrailingPartNumberRegex()
 {
-  return m_advancedSettings->m_titleTrailingPartNumberRegExp;
+  return AddLocalizedDisc(m_advancedSettings->m_titleTrailingPartNumberRegExp);
 }
 
 std::string URIUtils::GetTrailingPartNumberRegex()
 {
-  return m_advancedSettings->m_trailingPartNumberRegExp;
+  return AddLocalizedDisc(m_advancedSettings->m_trailingPartNumberRegExp);
 }
 
 std::string URLEncodePath(const std::string& strPath)
