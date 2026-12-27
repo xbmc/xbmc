@@ -882,14 +882,15 @@ enum ChoosePlaylistAction
   CHOOSE_PLAYLIST_PLAY,
 };
 
-bool ChooseAndSaveDiscPlaylist(CFileItem& item)
+bool ChooseAndSaveDiscPlaylist(CFileItem& item, bool offerMenu)
 {
   const std::string oldPath{item.GetDynPath()};
   const int oldFileId{item.GetVideoInfoTag()->m_iFileId};
-  if (!VIDEO::UTILS::ChooseDiscPlaylist(item))
+  if (!VIDEO::UTILS::ChooseDiscPlaylist(item, offerMenu))
     return false;
 
-  if (item.GetDynPath() == oldPath)
+  // The disc's menu is played, but is no playlist to save
+  if (item.GetDynPath() == oldPath || URIUtils::IsBlurayMenuPath(item.GetDynPath()))
     return true;
 
   if (!VIDEO::UTILS::SaveDiscPlaylist(item))
@@ -1220,7 +1221,7 @@ bool CGUIWindowVideoBase::OnContextButton(int itemNumber, CONTEXT_BUTTON button)
   {
     const CBackgroundInfoLoader::CItemHold itemHold{m_thumbLoader, item.get()};
 
-    // The chosen playlist is assigned to a library item either way, so ask whether to play it
+    // A chosen playlist is assigned to a library item either way, so ask whether to play it
     if (VIDEO::UTILS::CanSaveDiscPlaylist(*item))
     {
       CContextButtons choices;
@@ -1231,21 +1232,25 @@ bool CGUIWindowVideoBase::OnContextButton(int itemNumber, CONTEXT_BUTTON button)
         return false;
 
       const auto chosenItem{std::make_shared<CFileItem>(*item)};
-      if (!ChooseAndSaveDiscPlaylist(*chosenItem))
+      if (!ChooseAndSaveDiscPlaylist(*chosenItem, choice == CHOOSE_PLAYLIST_PLAY &&
+                                                      VIDEO::UTILS::IsDiscMenuPlayable(*item, "")))
         return false;
 
       Refresh(true);
 
       if (choice == CHOOSE_PLAYLIST_PLAY)
       {
-        // The playlist is already chosen and saved, so don't ask again when playing it
+        // The playlist or menu is already chosen, so don't ask again when playing it
         chosenItem->SetProperty(ITEM::PROPERTY::PLAYLIST_CHOSEN, true);
+        // A resume request left on the item is for what it played before
+        chosenItem->SetStartOffset(0);
         return OnPlayMedia(chosenItem, "");
       }
       return true;
     }
 
     item->SetProperty(ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION, true);
+    item->SetStartOffset(0); // Nor is a resume request meant for what is chosen here
     return OnPlayMedia(itemNumber);
   }
   default:

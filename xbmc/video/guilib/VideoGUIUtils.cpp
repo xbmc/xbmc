@@ -660,14 +660,14 @@ std::string GetResumeString(int64_t startOffset, unsigned int partNumber)
   return resumeString;
 }
 
-bool ChooseDiscPlaylist(CFileItem& item)
+bool ChooseDiscPlaylist(CFileItem& item, bool offerMenu)
 {
   item.SetProperty(ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION, true);
 
   CFileItemList items;
   const bool chosen{XFILE::CDiscDirectoryHelper::GetOrShowPlaylistSelection(
                         item, items, XFILE::MenuDecision::SHOW_SIMPLE_MENU,
-                        /* forPlayback */ false) &&
+                        /* forPlayback */ offerMenu) &&
                     !items.IsEmpty()};
   if (chosen)
     item = *items[0];
