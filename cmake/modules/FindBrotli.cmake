@@ -125,7 +125,7 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
       # We are building as a requirement, so set LIB_BUILD property to allow calling
       # modules to know we will be building, and they will want to rebuild as well.
       # Property must be set on actual TARGET and not the ALIAS
-      set_target_properties(${aliased_target} PROPERTIES LIB_BUILD ON)
+      set_target_properties(LIBRARY::brotlidec PROPERTIES LIB_BUILD ON)
     endif()
 
     ADD_MULTICONFIG_BUILDMACRO()
