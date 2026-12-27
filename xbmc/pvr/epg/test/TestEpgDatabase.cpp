@@ -297,3 +297,29 @@ TEST_F(TestEpgDatabase, ABatchUpdateRefreshesAnUnsavedTagOverlappedByAnotherUnsa
 
   EXPECT_EQ("Updated pending programme", first->Title());
 }
+
+TEST_F(TestEpgDatabase, DeleteEpgTagsRemovesOnlyExpiredTagsOfTheGivenEpg)
+{
+  constexpr int OTHER_EPG_ID = EPG_ID + 1;
+  constexpr int64_t CUTOFF = START;
+
+  // Expired tag on target EPG (end < cutoff)
+  ASSERT_TRUE(InsertTag(CUTOFF - 7200, CUTOFF - 3600));
+  // Tag ending exactly at cutoff (kept: predicate is strict <)
+  ASSERT_TRUE(InsertTag(CUTOFF - 3600, CUTOFF));
+  // Tag spanning cutoff (start < cutoff < end, kept)
+  ASSERT_TRUE(InsertTag(CUTOFF - 1800, CUTOFF + 1800));
+  // Expired tag on a different EPG (kept)
+  ASSERT_TRUE(m_database->ExecuteQuery(
+      StringUtils::Format("REPLACE INTO epgtags (idEpg, iStartTime, iEndTime) VALUES ({}, {}, {});",
+                          OTHER_EPG_ID, CUTOFF - 7200, CUTOFF - 3600)));
+
+  ASSERT_TRUE(m_database->DeleteEpgTags(EPG_ID, CDateTime::FromSecondsSinceEpoch(CUTOFF)));
+
+  EXPECT_FALSE(HasTagAt(CUTOFF - 7200));
+  EXPECT_TRUE(HasTagAt(CUTOFF - 3600));
+  EXPECT_TRUE(HasTagAt(CUTOFF - 1800));
+  EXPECT_TRUE(HasTagAt(START));
+  EXPECT_NE(nullptr, m_database->GetEpgTagByStartTime(
+                         OTHER_EPG_ID, CDateTime::FromSecondsSinceEpoch(CUTOFF - 7200)));
+}

@@ -1256,10 +1256,14 @@ int CPVREpgDatabase::Persist(const CPVREpg& epg, bool bQueueWrite)
 bool CPVREpgDatabase::DeleteEpgTags(int iEpgId, const CDateTime& maxEndTime)
 {
   Filter filter;
+  const int64_t iMaxEndTime{ToStoredTime(maxEndTime)};
 
   std::unique_lock lock(m_critSection);
-  filter.AppendWhere(
-      PrepareSQL("idEpg = %u AND iEndTime < %lld", iEpgId, ToStoredTime(maxEndTime)));
+  // Bounding iStartTime as well lets the query seek idx_epg_idEpg_iStartTime straight to the
+  // expired tags instead of scanning all future tags of the EPG. A tag that ends before it starts
+  // is kept until its start time is before maxEndTime, too.
+  filter.AppendWhere(PrepareSQL("idEpg = %u AND iStartTime < %lld AND iEndTime < %lld", iEpgId,
+                                iMaxEndTime, iMaxEndTime));
   return DeleteValues("epgtags", filter);
 }
 

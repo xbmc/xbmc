@@ -277,7 +277,8 @@ public:
   int Persist(const CPVREpg& epg, bool bQueueWrite);
 
   /*!
-   * @brief Erase all EPG tags with the given epg ID and an end time less than the given time.
+   * @brief Erase all EPG tags with the given epg ID whose start time and end time are both less
+   * than the given time.
    * @param iEpgId The ID of the EPG.
    * @param maxEndTime The maximum allowed end time.
    * @return True if the entries were removed successfully, false otherwise.
