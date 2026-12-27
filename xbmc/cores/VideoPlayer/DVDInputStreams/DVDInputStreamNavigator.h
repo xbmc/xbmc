@@ -62,6 +62,7 @@ public:
   int64_t GetLength() override { return 0; }
   ENextStream NextStream() override ;
 
+  CDVDInputStream::IMenus* GetIMenus() override { return this; }
   void ActivateButton() override;
   void SelectButton(int iButton) override;
   void SkipStill() override;

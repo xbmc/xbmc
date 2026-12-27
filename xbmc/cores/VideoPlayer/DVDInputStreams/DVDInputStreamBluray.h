@@ -73,6 +73,7 @@ public:
 
 
   /* IMenus */
+  CDVDInputStream::IMenus* GetIMenus() override { return this; }
   void ActivateButton() override { UserInput(BD_VK_ENTER); }
   void SelectButton(int iButton) override
   {

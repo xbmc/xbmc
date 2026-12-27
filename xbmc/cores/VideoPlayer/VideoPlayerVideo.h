@@ -22,12 +22,14 @@
 
 #include <atomic>
 #include <list>
+#include <string>
 
 #define DROP_DROPPED 1
 #define DROP_VERYLATE 2
 #define DROP_BUFFER_LEVEL 4
 
 class CDemuxStreamVideo;
+class CVideoSettings;
 
 class CDroppingStats
 {
@@ -101,7 +103,7 @@ protected:
                                 std::chrono::milliseconds timeout,
                                 int& priority);
 
-  EOutputState OutputPicture(VideoPicture* src);
+  EOutputState OutputPicture(VideoPicture* src, const CVideoSettings& videoSettings);
   void ProcessOverlays(const VideoPicture* pSource, double pts);
   void OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVideoCodec> codec);
 
@@ -154,6 +156,7 @@ protected:
   CDroppingStats m_droppingStats;
   CRenderManager& m_renderManager;
   VideoPicture m_picture;
+  std::string m_lastStereoMode;
   CLiveGeometryMonitor m_liveGeometry;
 
   EOutputState m_outputSate{OUTPUT_NORMAL};
