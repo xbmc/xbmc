@@ -9,6 +9,7 @@
 #pragma once
 
 #include "interfaces/IAnnouncer.h"
+#include "threads/CriticalSection.h"
 #include "threads/Thread.h"
 
 #include <memory>
@@ -40,6 +41,7 @@ private:
   void DeviceAdded(libinput_device *dev);
   void DeviceRemoved(libinput_device *dev);
 
+  CCriticalSection m_libinputSection;
   udev *m_udev;
   libinput *m_li;
   int m_liFd;

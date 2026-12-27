@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <mutex>
 #include <string.h>
 
 #include <fcntl.h>
@@ -118,6 +119,8 @@ CLibInputHandler::~CLibInputHandler()
 
 void CLibInputHandler::OnSystemEvent(const ANNOUNCEMENT::SystemEvent& event)
 {
+  std::unique_lock lock(m_libinputSection);
+
   if (std::holds_alternative<ANNOUNCEMENT::EVENT::SYSTEM::Sleep>(event))
     libinput_suspend(m_li);
   else if (std::holds_alternative<ANNOUNCEMENT::EVENT::SYSTEM::Wake>(event))
@@ -165,6 +168,8 @@ void CLibInputHandler::Process()
   while (!m_bStop)
   {
     epoll_wait(epollFd, &event, 1, 200);
+
+    std::unique_lock lock(m_libinputSection);
 
     ret = libinput_dispatch(m_li);
     if (ret < 0)
