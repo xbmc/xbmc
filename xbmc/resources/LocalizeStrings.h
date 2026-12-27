@@ -54,8 +54,9 @@ public:
 
   void Clear();
 
-  // implementation of ILocalizer
-  std::string Localize(std::uint32_t code) const override { return Get(code); }
+  // implementation of ILocalizer. Unlike Get()'s reference, the copy outlives loading another
+  // language on another thread.
+  std::string Localize(std::uint32_t code) const override;
 
 protected:
   std::unordered_map<uint32_t, LocStr> m_strings;

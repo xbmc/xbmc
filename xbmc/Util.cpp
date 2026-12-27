@@ -431,11 +431,16 @@ std::string GetPartAndRemoveDiscFromPath(std::string& path,
   std::string basePath{path};
   URIUtils::RemoveSlashAtEnd(basePath);
 
+  // Only the last folder is looked at, as the names above it may not be valid UTF-8
+  const size_t lastFolder{basePath.find_last_of("/\\")};
+  if (lastFolder == std::string::npos)
+    return {};
+
   const std::string r{URIUtils::GetTrailingPartNumberRegex()};
   CRegExp regex{true, CRegExp::autoUtf8, r.c_str()};
-  if (regex.RegFind(basePath) != -1)
+  if (regex.RegFind(basePath.substr(lastFolder)) != -1)
   {
-    path = basePath.erase(regex.GetSubStart(0) + 1);
+    path = basePath.erase(lastFolder + 1);
     return regex.GetMatch(1);
   }
   return {};
