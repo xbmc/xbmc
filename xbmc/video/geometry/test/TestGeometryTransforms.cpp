@@ -214,6 +214,30 @@ TEST(TestGeometryTransforms, TopAndBottomSelectsOneView)
   EXPECT_EQ(view.y2, StereoViewRect("bottom_top", 3840, 2160).y2);
 }
 
+TEST(TestGeometryTransforms, ViewsInFullSizeHaveAnotherRatioThanTheFrame)
+{
+  for (const bool stated : {false, true})
+  {
+    EXPECT_FLOAT_EQ(16.0f / 9.0f, StereoViewAspect("left_right", 3840.0f / 1080.0f, stated));
+    EXPECT_FLOAT_EQ(2.4f, StereoViewAspect("right_left", 4.8f, stated));
+    EXPECT_FLOAT_EQ(16.0f / 9.0f, StereoViewAspect("top_bottom", 1920.0f / 2160.0f, stated));
+    EXPECT_FLOAT_EQ(1.2f, StereoViewAspect("bottom_top", 0.6f, stated));
+  }
+}
+
+TEST(TestGeometryTransforms, ViewsInHalfSizeHaveTheRatioOfTheFrame)
+{
+  for (const bool stated : {false, true})
+  {
+    EXPECT_FLOAT_EQ(16.0f / 9.0f, StereoViewAspect("left_right", 16.0f / 9.0f, stated));
+    EXPECT_FLOAT_EQ(2.4f, StereoViewAspect("left_right", 2.4f, stated));
+    EXPECT_FLOAT_EQ(4.0f / 3.0f, StereoViewAspect("top_bottom", 4.0f / 3.0f, stated));
+    EXPECT_FLOAT_EQ(2.76f, StereoViewAspect("top_bottom", 2.76f, stated));
+    EXPECT_FLOAT_EQ(3.56f, StereoViewAspect("mono", 3.56f, stated));
+  }
+  EXPECT_FLOAT_EQ(1920.0f / 696.0f, StereoViewAspect("left_right", 1920.0f / 696.0f, true));
+}
+
 /*!
  * An unrecognised mode must be left whole rather than guessed at. Halving a mono frame
  * would report a pillarbox that is not there, and that is the direction that masks real

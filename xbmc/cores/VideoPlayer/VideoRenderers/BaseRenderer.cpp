@@ -27,6 +27,7 @@
 #include "windowing/WinSystem.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib> // std::abs(int) prototype
 #include <optional>
 
@@ -366,6 +367,17 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
           .GetComponent<CApplicationContentGeometry>()
           ->GetRenderInputs()};
 
+  // Match stored and live measurements in coded space. CutToContent maps their
+  // fractions to the actual output rectangle, including a scaled eye.
+  CRect measuredFrame = m_sourceRect;
+  if (m_geometryWidth && m_geometryHeight && m_sourceWidth && m_sourceHeight)
+  {
+    const float x = static_cast<float>(m_geometryWidth) / m_sourceWidth;
+    const float y = static_cast<float>(m_geometryHeight) / m_sourceHeight;
+    measuredFrame = CRect{0.0f, 0.0f, std::round(m_sourceRect.Width() * x),
+                          std::round(m_sourceRect.Height() * y)};
+  }
+
   // Normal and Custom fit the measured picture to the stated screen shape, or to the display
   // when none is stated. A stated shape collapses every other view mode to Normal.
   const bool shapeStated = CServiceBroker::GetWinSystem()->GetGfxContext().IsRasterShapeStated();
@@ -373,7 +385,7 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
   {
     const KODI::VIDEO::GEOMETRY::RenderGeometry& effective = inputs.geometry;
 
-    if (CanCropSource() && KODI::VIDEO::GEOMETRY::DescribesFrame(effective, m_sourceRect))
+    if (CanCropSource() && KODI::VIDEO::GEOMETRY::DescribesFrame(effective, measuredFrame))
     {
       const KODI::VIDEO::GEOMETRY::ContentCut cut{
           KODI::VIDEO::GEOMETRY::CutToContent(effective, m_frameContentRect, m_sourceRect)};
@@ -392,7 +404,7 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
     // Judged on the measured picture when there is one, so a letterboxed frame fills too.
     CRect source = m_sourceRect;
     float pictureAspect = contentRatio;
-    if (KODI::VIDEO::GEOMETRY::DescribesFrame(inputs.geometry, m_sourceRect))
+    if (KODI::VIDEO::GEOMETRY::DescribesFrame(inputs.geometry, measuredFrame))
     {
       const KODI::VIDEO::GEOMETRY::ContentCut cut{
           KODI::VIDEO::GEOMETRY::CutToContent(inputs.geometry, m_frameContentRect, m_sourceRect)};

@@ -184,6 +184,37 @@ bool CDRMPRIMETextureYUV::SupportsFormat(uint32_t fourcc)
   return GetPlaneLayout(fourcc, dummy);
 }
 
+bool CDRMPRIMETextureYUV::CanImport(EGLDisplay eglDisplay, const CVideoBufferDRMPRIME& buffer)
+{
+  const AVDRMFrameDescriptor& descriptor = *buffer.GetDescriptor();
+  const AVDRMLayerDescriptor& layer = descriptor.layers[0];
+  PlaneLayout planeLayout;
+  if (descriptor.nb_layers != 1 || !GetPlaneLayout(layer.format, planeLayout) ||
+      layer.nb_planes != planeLayout.numPlanes)
+    return false;
+
+  // Not every driver lists its formats, so try
+  CEGLImage image{eglDisplay};
+  for (int i = 0; i < planeLayout.numPlanes; ++i)
+  {
+    const AVDRMPlaneDescriptor& plane = layer.planes[i];
+    const AVDRMObjectDescriptor& object = descriptor.objects[plane.object_index];
+
+    CEGLImage::EglAttrs attribs{};
+    attribs.width = buffer.GetWidth() >> planeLayout.planeWidthShift[i];
+    attribs.height = buffer.GetHeight() >> planeLayout.planeHeightShift[i];
+    attribs.format = planeLayout.planeFourcc[i];
+    attribs.planes[0].fd = object.fd;
+    attribs.planes[0].modifier = object.format_modifier;
+    attribs.planes[0].offset = static_cast<int>(plane.offset);
+    attribs.planes[0].pitch = static_cast<int>(plane.pitch);
+    if (!image.CreateImage(attribs))
+      return false;
+    image.DestroyImage();
+  }
+  return true;
+}
+
 // Cleanup pattern taken from CDRMPRIMETexture::~CDRMPRIMETexture (above),
 // extended to the per-plane texture array.
 CDRMPRIMETextureYUV::~CDRMPRIMETextureYUV()

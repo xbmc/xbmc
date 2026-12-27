@@ -1075,6 +1075,8 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   pVideoPicture->iFlags |= m_pFrame->flags & AV_FRAME_FLAG_INTERLACED ? DVP_FLAG_INTERLACED : 0;
   pVideoPicture->iFlags |=
       m_pFrame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST ? DVP_FLAG_TOP_FIELD_FIRST : 0;
+  if (m_pFilterGraph && !m_filterEof && m_filters.starts_with("bwdif"))
+    pVideoPicture->iFlags |= DVP_FLAG_DEINTERLACED;
 
   if (m_codecControlFlags & DVD_CODEC_CTRL_DROP)
   {

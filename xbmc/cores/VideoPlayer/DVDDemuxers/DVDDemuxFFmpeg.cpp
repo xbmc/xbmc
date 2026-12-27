@@ -1718,8 +1718,9 @@ void CDVDDemuxFFmpeg::SetProgram(int progId)
   m_newProgram = progId;
 }
 
-double CDVDDemuxFFmpeg::SelectAspect(AVStream* st, bool& forced)
+double CDVDDemuxFFmpeg::SelectAspect(AVStream* st, bool& forced, bool& view)
 {
+  view = false;
   // trust matroska container
   if (m_bMatroska && st->sample_aspect_ratio.num != 0)
   {
@@ -1730,9 +1731,15 @@ double CDVDDemuxFFmpeg::SelectAspect(AVStream* st, bool& forced)
     if (entry)
     {
       if (strcmp(entry->value, "left_right") == 0 || strcmp(entry->value, "right_left") == 0)
+      {
         dar /= 2;
+        view = true;
+      }
       else if (strcmp(entry->value, "top_bottom") == 0 || strcmp(entry->value, "bottom_top") == 0)
+      {
         dar *= 2;
+        view = true;
+      }
     }
     return dar;
   }
@@ -2089,7 +2096,7 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
 
         st->iWidth = pStream->codecpar->width;
         st->iHeight = pStream->codecpar->height;
-        st->fAspect = SelectAspect(pStream, st->bForcedAspect);
+        st->fAspect = SelectAspect(pStream, st->bForcedAspect, st->bViewAspect);
         if (pStream->codecpar->height)
           st->fAspect *= (double)pStream->codecpar->width / pStream->codecpar->height;
         st->iOrientation = 0;

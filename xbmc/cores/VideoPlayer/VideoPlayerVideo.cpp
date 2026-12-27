@@ -20,6 +20,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/MathUtils.h"
 #include "utils/log.h"
+#include "video/geometry/GeometryTransforms.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
@@ -236,6 +237,8 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
   }
 
   m_pVideoCodec = std::move(codec);
+  if (m_pVideoCodec)
+    m_pVideoCodec->SetSpeed(m_speed);
   m_hints = hint;
   m_stalled = m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET) == 0;
   m_rewindStalled = false;
@@ -790,6 +793,23 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
       }
     }
 
+    // A video processor add-on that changes the 3D layout leaves the ratio of one view
+    const VideoPicture* source =
+        m_picture.videoBuffer ? m_picture.videoBuffer->GetGeometrySource() : nullptr;
+    if (source && source->stereoMode != m_picture.stereoMode && !m_hints.view_aspect)
+    {
+      const bool stated = m_fForcedAspectRatio != 0.0f;
+      const float aspect = stated ? m_fForcedAspectRatio
+                                  : static_cast<float>(m_picture.iDisplayWidth) /
+                                        static_cast<float>(m_picture.iDisplayHeight);
+      const float view =
+          KODI::VIDEO::GEOMETRY::StereoViewAspect(source->stereoMode, aspect, stated);
+      if (view < aspect)
+        m_picture.iDisplayWidth /= 2;
+      else if (view > aspect)
+        m_picture.iDisplayHeight /= 2;
+    }
+
     const CVideoSettings videoSettings = m_processInfo.GetVideoSettings();
 
     // set stereo mode if not set by decoder
@@ -966,6 +986,9 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(
     else if (MathUtils::FloatEquals(config_framerate, 29.97, 0.02))
       config_framerate = 59.94;
   }
+  const double outputFps = m_pVideoCodec->GetOutputFps();
+  if (outputFps > 0.0)
+    config_framerate = outputFps;
 
   int sorient = videoSettings.m_Orientation;
   int orientation = sorient != 0 ? (sorient + m_hints.orientation) % 360
@@ -987,7 +1010,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(
 
   // signal to clock what our framerate is, it may want to adjust it's
   // speed to better match with our video renderer's output speed
-  m_pClock->UpdateFramerate(m_fFrameRate);
+  m_pClock->UpdateFramerate(outputFps > 0.0 ? outputFps : m_fFrameRate);
 
   // calculate the time we need to delay this picture before displaying
   double iPlayingClock, iCurrentClock;
@@ -1049,7 +1072,18 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(
     return OUTPUT_AGAIN;
   }
 
-  pPicture->contentRect = m_liveGeometry.OnPicture(*pPicture, m_hints, m_speed);
+  // The processor can resize pictures. Read the decoder's planes only at their own size, but judge
+  // them in the display ratio of the player.
+  VideoPicture decoded;
+  if (const VideoPicture* source =
+          pPicture->videoBuffer ? pPicture->videoBuffer->GetGeometrySource() : nullptr)
+  {
+    decoded.CopyRef(*source);
+    decoded.iDisplayWidth = pPicture->iDisplayWidth;
+    decoded.iDisplayHeight = pPicture->iDisplayHeight;
+  }
+  pPicture->contentRect =
+      m_liveGeometry.OnPicture(decoded.videoBuffer ? decoded : *pPicture, m_hints, m_speed);
 
   ProcessOverlays(pPicture, pPicture->pts);
 
@@ -1174,8 +1208,11 @@ void CVideoPlayerVideo::CalcFrameRate()
     //if we've measured m_iFrameRateLength seconds of framerates,
     if (m_iFrameRateCount >= MathUtils::round_int(framerate) * m_iFrameRateLength)
     {
-      //store the calculated framerate if it differs too much from m_fFrameRate
-      if (fabs(m_fFrameRate - (m_fStableFrameRate / m_iFrameRateCount)) > MAXFRAMERATEDIFF || m_bFpsInvalid)
+      //store the calculated framerate if it differs too much from m_fFrameRate,
+      //which stays the one of the stream when the codec outputs another
+      if (m_pVideoCodec->GetOutputFps() == 0.0 &&
+          (fabs(m_fFrameRate - (m_fStableFrameRate / m_iFrameRateCount)) > MAXFRAMERATEDIFF ||
+           m_bFpsInvalid))
       {
         CLog::Log(LOGDEBUG, "{} framerate was:{:f} calculated:{:f}", __FUNCTION__, m_fFrameRate,
                   m_fStableFrameRate / m_iFrameRateCount);

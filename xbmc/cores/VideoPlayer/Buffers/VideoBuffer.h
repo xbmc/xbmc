@@ -61,6 +61,7 @@ enum class ReductionResult
 
 struct AVDRMFrameDescriptor;
 
+struct VideoPicture;
 class CVideoBuffer;
 class IVideoBufferPool;
 class CVideoBufferManager;
@@ -111,6 +112,8 @@ public:
   void Release();
   int GetId() const { return m_id; }
 
+  //! Original picture for content measurement, valid for the lifetime of this buffer.
+  virtual const VideoPicture* GetGeometrySource() const { return nullptr; }
   virtual AVPixelFormat GetFormat();
   virtual uint8_t* GetMemPtr() { return nullptr; }
   virtual void GetPlanes(uint8_t* (&planes)[YuvImage::MAX_PLANES]) {}

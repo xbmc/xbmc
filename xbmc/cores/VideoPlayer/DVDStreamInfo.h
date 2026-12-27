@@ -25,6 +25,9 @@ extern "C"
 //! \brief Decode keyframes only, without the loop filter: for a picture's metadata.
 #define CODEC_KEYFRAMES_ONLY 0x08
 
+//! \brief Do not put a video processing add-on behind the decoder.
+#define CODEC_UNPROCESSED 0x10
+
 class CDemuxStream;
 struct DemuxCryptoSession;
 
@@ -74,6 +77,7 @@ public:
   int profile; // encoder profile of the stream reported by the decoder. used to qualify hw decoders.
   bool ptsinvalid;  // pts cannot be trusted (avi's).
   bool forced_aspect; // aspect is forced from container
+  bool view_aspect; // aspect is the one of a single view of a 3D picture
   int orientation; // orientation of the video in degrees counter clockwise
   int bitsperpixel;
   int bitdepth;

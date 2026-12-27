@@ -154,7 +154,7 @@ protected:
   std::string ConvertCodecToInternalStereoMode(const std::string& mode, const StereoModeConversionMap* conversionMap);
 
   void GetL16Parameters(int& channels, int& samplerate);
-  double SelectAspect(AVStream* st, bool& forced);
+  double SelectAspect(AVStream* st, bool& forced, bool& view);
 
   StreamHdrType DetermineHdrType(AVStream* pStream);
 

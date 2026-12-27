@@ -127,6 +127,11 @@ public:
   //! \brief Take VideoPicture::contentRect for the frame about to be drawn. Empty leaves the
   //! stored measurement in charge.
   void SetFrameContentRect(const CRectInt& rect) { m_frameContentRect = rect; }
+  void SetGeometrySourceSize(unsigned int width, unsigned int height)
+  {
+    m_geometryWidth = width;
+    m_geometryHeight = height;
+  }
 
   /*! \brief Get video rectangle and view window
   \param source is original size of the video
@@ -189,6 +194,8 @@ protected:
   CRect m_sourceRect;
   CRect m_viewRect;
   CRectInt m_frameContentRect;
+  unsigned int m_geometryWidth{0};
+  unsigned int m_geometryHeight{0};
 
   // rendering flags
   unsigned m_iFlags = 0;
