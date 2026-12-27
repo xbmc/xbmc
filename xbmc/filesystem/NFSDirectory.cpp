@@ -263,12 +263,10 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
   URIUtils::AddSlashAtEnd(strDirName);
 
   std::vector<std::shared_ptr<CFileItem>> fileItems;
-  struct nfsdirent* cachedDirent = nullptr;
-  while ((cachedDirent = nfs_readdir(context->GetNfsContext(), nfsdir)) != nullptr)
+  struct nfsdirent* entry = nullptr;
+  while ((entry = nfs_readdir(context->GetNfsContext(), nfsdir)) != nullptr)
   {
-    // The next nfs_opendir() of this folder gets the same entries from the context's cache while
-    // the folder is unchanged, so a symlink is resolved into a copy.
-    struct nfsdirent dirent = *cachedDirent;
+    struct nfsdirent dirent = *entry;
     const std::string name{dirent.name};
 
     if (name == "." || name == ".." || name == "lost+found")

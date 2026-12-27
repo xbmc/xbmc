@@ -29,6 +29,7 @@
 #include <inttypes.h>
 #include <mutex>
 #include <random>
+#include <utility>
 
 #include <nfsc/libnfs-raw-mount.h>
 #include <nfsc/libnfs.h>

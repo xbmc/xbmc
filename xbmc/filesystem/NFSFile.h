@@ -173,7 +173,7 @@ public:
   bool splitUrlIntoExportAndPath(const CURL& url, std::string &exportPath, std::string &relativePath, std::list<std::string> &exportList);
   bool splitUrlIntoExportAndPath(const CURL& url, std::string &exportPath, std::string &relativePath);
 
-  //special stat which uses its own context
+  //stats url on a pooled context of its export, which can be another one than the caller's
   //needed for getting intervolume symlinks to work
   int stat(const CURL& url, nfs_stat_64* statbuff);
 
