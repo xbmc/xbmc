@@ -602,13 +602,13 @@ bool URIUtils::GetParentPath(const std::string& strPath, std::string& strParent)
   return true;
 }
 
-std::string URIUtils::GetBasePath(const std::string& strPath)
+std::string URIUtils::GetContainingFolder(const std::string& strPath)
 {
   if (IsStack(strPath))
     return CStackDirectory::GetBasePath(strPath);
 
   std::string basepath{strPath};
-  if (IsBDFile(strPath) || IsDVDFile(strPath))
+  if ((IsBDFile(strPath) || IsDVDFile(strPath)) && IsDiscPath(GetDirectory(strPath)))
     basepath = GetDiscBasePath(strPath);
 
 #ifdef HAVE_LIBBLURAY
@@ -622,12 +622,16 @@ std::string URIUtils::GetBasePath(const std::string& strPath)
       basepath = hostname;
   }
 
-  basepath = GetDirectory(basepath);
+  return GetDirectory(basepath);
+}
 
-  basepath =
-      CUtil::RemoveTrailingPartNumberSegmentFromPath(basepath, CUtil::PreserveFileName::REMOVE);
+std::string URIUtils::GetBasePath(const std::string& strPath)
+{
+  const std::string folder{GetContainingFolder(strPath)};
+  if (IsStack(strPath))
+    return folder;
 
-  return basepath;
+  return CUtil::RemoveTrailingPartNumberSegmentFromPath(folder, CUtil::PreserveFileName::REMOVE);
 }
 
 bool URIUtils::IsDiscPath(const std::string& path)

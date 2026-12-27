@@ -88,9 +88,16 @@ public:
   static std::string GetParentPath(const std::string& strPath);
   static bool GetParentPath(const std::string& strPath, std::string& strParent);
 
-  /*! \brief Retrieve the base path, accounting for stacks and files in rars.
+  /*! \brief Retrieve the folder that contains an item, accounting for stacks, discs and archives.
    \param strPath path.
    \return the folder that contains the item.
+   */
+  static std::string GetContainingFolder(const std::string& strPath);
+
+  /*! \brief Retrieve the base path, accounting for stacks and files in rars.
+   \param strPath path.
+   \return the folder that contains the item or, if that is a 'Disc n' folder and the item isn't a
+   stack, the one above it.
    */
   static std::string GetBasePath(const std::string& strPath);
 
