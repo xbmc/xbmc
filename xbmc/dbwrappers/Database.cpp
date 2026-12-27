@@ -690,8 +690,7 @@ CDatabase::ConnectionState CDatabase::Connect(const std::string& dbName,
         //  This needs to be done before any table is created.
         m_pDS->exec("PRAGMA page_size=4096\n");
 
-        //  Also set the memory cache size to 16k
-        m_pDS->exec("PRAGMA default_cache_size=4096\n");
+        m_pDS->exec("PRAGMA default_cache_size=2048\n");
       }
       CreateDatabase();
     }
