@@ -104,6 +104,7 @@ enum ESCALINGMETHOD
   VS_SCALINGMETHOD_AUTO,
   VS_SCALINGMETHOD_SPLINE36_FAST,
   VS_SCALINGMETHOD_SPLINE36,
+  VS_SCALINGMETHOD_FSR1,
   VS_SCALINGMETHOD_MAX // do not use and keep as last enum value.
 };
 
@@ -148,6 +149,7 @@ private:
       {VS_SCALINGMETHOD_AUTO, "auto"},
       {VS_SCALINGMETHOD_SPLINE36_FAST, "spline36 fast"},
       {VS_SCALINGMETHOD_SPLINE36, "spline36"},
+      {VS_SCALINGMETHOD_FSR1, "fsr1"},
   });
 
   static_assert(VS_SCALINGMETHOD_MAX == scalingMethodMap.size(),

@@ -259,3 +259,101 @@ bool DefaultFilterShader::OnEnabled()
   VerifyGLState();
   return true;
 }
+
+//////////////////////////////////////////////////////////////////////
+// AMD FidelityFX Super Resolution 1.0 — EASU upscale pass
+//////////////////////////////////////////////////////////////////////
+
+FSREASUFilterShader::FSREASUFilterShader()
+{
+  VertexShader()->LoadSource("gles310_fsr.vert");
+  PixelShader()->LoadSource("gles310_fsr_easu.frag");
+}
+
+void FSREASUFilterShader::OnCompiledAndLinked()
+{
+  BaseVideoFilterShader::OnCompiledAndLinked();
+
+  m_hSourceTex = glGetUniformLocation(ProgramHandle(), "img");
+  m_hCon0 = glGetUniformLocation(ProgramHandle(), "uCon0");
+  m_hBilinearLimit = glGetUniformLocation(ProgramHandle(), "uBilinearLimit");
+  m_hOutSize = glGetUniformLocation(ProgramHandle(), "m_outSize");
+}
+
+void FSREASUFilterShader::SetOutputSize(float w, float h)
+{
+  m_outWidth = w;
+  m_outHeight = h;
+}
+
+void FSREASUFilterShader::UpdateConstants()
+{
+  // FsrEasuCon() from the reference implementation, with input viewport
+  // covering the full input texture (no dynamic resolution scaling).
+  const float inW = static_cast<float>(m_width);
+  const float inH = static_cast<float>(m_height);
+  const float outW = m_outWidth;
+  const float outH = m_outHeight;
+
+  if (inW <= 0.0f || inH <= 0.0f || outW <= 0.0f || outH <= 0.0f)
+    return;
+
+  m_con0[0] = inW / outW;
+  m_con0[1] = inH / outH;
+  m_con0[2] = 0.5f * inW / outW - 0.5f;
+  m_con0[3] = 0.5f * inH / outH - 0.5f;
+}
+
+bool FSREASUFilterShader::OnEnabled()
+{
+  BaseVideoFilterShader::OnEnabled();
+
+  UpdateConstants();
+
+  glUniform1i(m_hSourceTex, m_sourceTexUnit);
+  glUniform4f(m_hCon0, m_con0[0], m_con0[1], m_con0[2], m_con0[3]);
+  glUniform1f(m_hBilinearLimit, m_bilinearLimit);
+  glUniform2f(m_hOutSize, m_outWidth, m_outHeight);
+  VerifyGLState();
+  return true;
+}
+
+//////////////////////////////////////////////////////////////////////
+// AMD FidelityFX Super Resolution 1.0 — RCAS sharpening pass
+//////////////////////////////////////////////////////////////////////
+
+FSRRCASFilterShader::FSRRCASFilterShader()
+{
+  VertexShader()->LoadSource("gles310_fsr.vert");
+  PixelShader()->LoadSource("gles310_fsr_rcas.frag");
+}
+
+void FSRRCASFilterShader::OnCompiledAndLinked()
+{
+  BaseVideoFilterShader::OnCompiledAndLinked();
+
+  m_hSourceTex = glGetUniformLocation(ProgramHandle(), "img");
+  m_hSharpness = glGetUniformLocation(ProgramHandle(), "uSharpness");
+  m_hInSize = glGetUniformLocation(ProgramHandle(), "uInSize");
+  m_hOutSize = glGetUniformLocation(ProgramHandle(), "m_outSize");
+}
+
+void FSRRCASFilterShader::SetOutputSize(float w, float h)
+{
+  m_outWidth = w;
+  m_outHeight = h;
+}
+
+bool FSRRCASFilterShader::OnEnabled()
+{
+  BaseVideoFilterShader::OnEnabled();
+
+  glUniform1i(m_hSourceTex, m_sourceTexUnit);
+  // FsrRcasCon(): the shader uniform carries exp2(-sharpness).
+  glUniform1f(m_hSharpness, exp2f(-m_sharpness));
+  // Input is the output-resolution EASU result, sampled 1:1.
+  glUniform2f(m_hInSize, m_outWidth, m_outHeight);
+  glUniform2f(m_hOutSize, m_outWidth, m_outHeight);
+  VerifyGLState();
+  return true;
+}
