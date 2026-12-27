@@ -1051,13 +1051,15 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
     return -1;
 
   std::unique_lock lock(*m_context);
-  const auto start = std::chrono::steady_clock::now();
   uint64_t position = 0;
   nfs_lseek(m_context->GetNfsContext(), m_pFileHandle, 0, SEEK_CUR, &position);
 
   if (!m_readAhead.empty() &&
       m_readAhead.front()->offset + m_readAhead.front()->consumed != position)
     DiscardReadAhead();
+  // taken after the wait for reads that are no longer wanted, which could use up a short timeout
+  // before this read is sent
+  const auto start = std::chrono::steady_clock::now();
 
   // Read-ahead starts at the second whole chunk read in a row, as the file cache and CFile's stream
   // buffer read, not for one chunk read before a seek or close, as by a tag reader. It stops at the
