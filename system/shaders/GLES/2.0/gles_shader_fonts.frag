@@ -22,7 +22,11 @@
 
 precision mediump float;
 uniform sampler2D m_samp0;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec4 m_cord0;
+#else
 varying vec4 m_cord0;
+#endif
 varying lowp vec4 m_colour;
 uniform float m_sdrPeak;
 
