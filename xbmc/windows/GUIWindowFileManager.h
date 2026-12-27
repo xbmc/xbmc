@@ -63,6 +63,7 @@ protected:
   void GetDirectoryHistoryString(const CFileItem* pItem, std::string& strHistoryString);
   bool GetDirectory(int iList, const std::string &strDirectory, CFileItemList &items);
   int NumSelected(int iList);
+  bool HasReadOnlyItem(int iList);
   int GetFocusedList() const;
   // functions to check for actions that we can perform
   bool CanRename(int iList);

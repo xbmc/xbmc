@@ -1751,7 +1751,7 @@ void CGUIMediaWindow::OnDeleteItem(int iItem)
       return;
   }
 
-  if (!CFileUtils::DeleteItemWithConfirm(item))
+  if (!CUtil::SupportsDeleteAndRename(item->GetPath()) || !CFileUtils::DeleteItemWithConfirm(item))
     return;
 
   Refresh(true);
