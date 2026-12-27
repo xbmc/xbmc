@@ -136,7 +136,7 @@ A capability is something the user can do with an item: mark it watched, rate it
 | `chooseart` | the art dialog | art calls to list the choices, update call to store the chosen image |
 | `uploadart` | "Browse" in the art dialog, for an image file the user picks from Kodi's sources and drives. The backend reads the file through Kodi's file system and uploads it | update call: the image file |
 | `addarttype` | "Add art type" in the art dialog, for art types the user names | update call: art of the new type |
-| `editdetails` | editing the title and the sort title | update call: title, sort title |
+| `editdetails` | editing an item's details, such as its title and sort title | update call: the details it carries, such as title and sort title |
 | `refresh` | "Refresh" in the info dialogs | refresh call |
 | `delete` | "Remove from library" | remove call |
 | `sets` | an item's set: the set in the info dialog, going to the set, and listing the set's movies | listing call |
