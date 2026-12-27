@@ -1039,7 +1039,8 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
   // Read-ahead starts at the second whole chunk read in a row, as the file cache and CFile's stream
   // buffer read, not for one chunk read before a seek or close, as by a tag reader. It stops at the
   // size the file had when it was opened, which a growing file passes.
-  const bool wholeChunk = uiBufSize >= m_context->GetMaxReadChunkSize();
+  const uint64_t chunkSize = m_context->GetMaxReadChunkSize(); // 0 if the setting is
+  const bool wholeChunk = chunkSize > 0 && uiBufSize >= chunkSize;
   if (m_readAhead.empty() && wholeChunk && m_wholeChunkEnd == position &&
       position < static_cast<uint64_t>(m_fileSize))
     FillReadAhead(position);
