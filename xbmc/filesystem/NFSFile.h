@@ -50,6 +50,11 @@ public:
   uint64_t GetMaxWriteChunkSize() const { return m_writeChunkSize; }
   int GetNfsVersion() const { return m_nfsVersion; }
 
+  // Has libnfs connect again and send the calls in flight again, for a connection that can be dead
+  // without notice, as when a router has dropped it. Returns false while it still connects. Called
+  // with the context lock held.
+  bool Reconnect();
+
   // The keep alive list may only be changed while holding the context lock.
   //adds the filehandle to the keep alive list or resets
   //the timeout for this filehandle if already in list
@@ -264,6 +269,7 @@ namespace XFILE
     std::deque<std::unique_ptr<ReadAheadSlot>> m_readAhead;
     // where the last read of a whole chunk ended
     std::optional<uint64_t> m_wholeChunkEnd;
+    bool m_openedForWrite{false};
     // reads left to libnfs that it hasn't answered or failed yet, as on a failed connection
     std::shared_ptr<unsigned int> m_readsLeftToLibnfs{std::make_shared<unsigned int>(0)};
   };

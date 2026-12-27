@@ -23,6 +23,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cstring>
@@ -63,6 +64,7 @@ namespace
 
 constexpr auto CONTEXT_TIMEOUT = 60s; // 2/3 parts of lease_time
 constexpr auto KEEP_ALIVE_TIMEOUT = 45s; // half of lease_time
+constexpr auto KEEP_ALIVE_RETRY_TIME = 10s; // after a read or keep alive that failed
 // close fast unused contexts when no active connections, and an export's extra contexts
 constexpr auto IDLE_TIMEOUT = 30s;
 constexpr int KEEP_ALIVE_READ_TIMEOUT_MS = 1000;
@@ -166,6 +168,48 @@ bool ServiceUntil(struct nfs_context* nfs,
   }
   return true;
 }
+
+#ifdef LIBNFS_API_V2
+// libnfs 6.0 and later send an unanswered call again without end, whatever the timeout. So a call
+// that may only hold the context for a while is left to libnfs after that, and its callback deletes
+// it.
+struct LimitedCall
+{
+  std::array<char, 32> buffer;
+  int result = 0;
+  bool done = false;
+  bool abandoned = false;
+};
+
+void OnLimitedCall(int err, struct nfs_context* /* nfs */, void* /* data */, void* privateData)
+{
+  auto* call = static_cast<LimitedCall*>(privateData);
+  if (call->abandoned)
+  {
+    delete call;
+    return;
+  }
+  call->result = err;
+  call->done = true;
+}
+
+// Makes the call that start() sends, returns its result or -ETIMEDOUT.
+template<typename Start>
+int CallWithLimit(struct nfs_context* nfs, std::chrono::milliseconds limit, Start start)
+{
+  auto call = std::make_unique<LimitedCall>();
+  if (start(call.get()) != 0)
+    return -EIO;
+
+  ServiceUntil(nfs, [&call] { return call->done; }, std::chrono::steady_clock::now() + limit);
+  if (call->done)
+    return call->result;
+
+  call->abandoned = true;
+  call.release();
+  return -ETIMEDOUT;
+}
+#endif
 } // unnamed namespace
 
 struct CNFSFile::ReadAheadSlot
@@ -371,6 +415,11 @@ CNfsContext::~CNfsContext()
 {
   if (m_pNfsContext)
     nfs_destroy_context(m_pNfsContext);
+}
+
+bool CNfsContext::Reconnect()
+{
+  return (nfs_which_events(m_pNfsContext) & POLLIN) && nfs_service(m_pNfsContext, -1) == 0;
 }
 
 void CNfsContext::Touch(std::chrono::time_point<std::chrono::steady_clock> now)
@@ -613,7 +662,8 @@ void CNfsContext::resetKeepAlive(
   if (answeredAt)
     m_lastRead = std::max(m_lastRead, *answeredAt);
   //adds new keys - refreshes existing ones
-  m_keepAliveTimeouts[pFileHandle] = m_lastUsed + KEEP_ALIVE_TIMEOUT;
+  m_keepAliveTimeouts[pFileHandle] =
+      m_lastUsed + (answeredAt ? KEEP_ALIVE_TIMEOUT : KEEP_ALIVE_RETRY_TIME);
 }
 
 //remove file handle from keep alive list on file close
@@ -789,7 +839,6 @@ void CNfsConnection::CheckIfIdle()
 bool CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
 {
   uint64_t offset = 0;
-  char buffer[32];
   struct nfs_context* pContext = context.GetNfsContext();
 
   CLog::LogF(LOGDEBUG, "sending keep alive after {}s.",
@@ -798,15 +847,27 @@ bool CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
   nfs_lseek(pContext, _pFileHandle, 0, SEEK_CUR, &offset);
 
   // Bounded, as it holds the context: closing the file, to stop playback or exit, waits for it.
+#ifdef LIBNFS_API_V2
+  const auto read = [&]
+  {
+    return CallWithLimit(pContext, std::chrono::milliseconds(KEEP_ALIVE_READ_TIMEOUT_MS),
+                         [&](LimitedCall* call)
+                         {
+                           return nfs_pread_async(pContext, _pFileHandle, call->buffer.data(),
+                                                  call->buffer.size(), offset, OnLimitedCall, call);
+                         });
+  };
+  int bytes = read();
+  if (bytes == -ETIMEDOUT && context.Reconnect())
+    bytes = read();
+#else
+  char buffer[32];
   const int timeout = nfs_get_timeout(pContext);
   nfs_set_timeout(pContext, timeout > 0 ? std::min(timeout, KEEP_ALIVE_READ_TIMEOUT_MS)
                                         : KEEP_ALIVE_READ_TIMEOUT_MS);
-#ifdef LIBNFS_API_V2
-  int bytes = nfs_read(pContext, _pFileHandle, buffer, sizeof(buffer));
-#else
   int bytes = nfs_read(pContext, _pFileHandle, sizeof(buffer), buffer);
-#endif
   nfs_set_timeout(pContext, timeout);
+#endif
   if (bytes < 0)
   {
     CLog::LogF(LOGERROR, "nfs_read - Error ({}, {})", bytes, nfs_get_error(pContext));
@@ -1316,6 +1377,16 @@ void CNFSFile::Close()
       CLog::Log(LOGWARNING, "CNFSFile::Close: reads in flight, leaving {} open",
                 m_url.GetFileName());
     else
+#else
+    // stopping playback waits for this, over NFSv4 for the server
+    if (!m_openedForWrite)
+      ret = CallWithLimit(m_context->GetNfsContext(), DISCARD_TIMEOUT,
+                          [this](LimitedCall* call)
+                          {
+                            return nfs_close_async(m_context->GetNfsContext(), m_pFileHandle,
+                                                   OnLimitedCall, call);
+                          });
+    else
 #endif
       ret = nfs_close(m_context->GetNfsContext(), m_pFileHandle);
 
@@ -1327,6 +1398,7 @@ void CNFSFile::Close()
     m_pFileHandle = NULL;
     m_fileSize = 0;
     m_wholeChunkEnd.reset();
+    m_openedForWrite = false;
     m_readsLeftToLibnfs = std::make_shared<unsigned int>(0);
   }
   m_context.Reset();
@@ -1499,6 +1571,7 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
   }
   lock.unlock();
   m_url=url;
+  m_openedForWrite = true;
 
   struct __stat64 tmpBuffer = {};
 
