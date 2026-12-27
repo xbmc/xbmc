@@ -64,7 +64,7 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
   if(NOT ${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
     find_package(PkgConfig ${SEARCH_QUIET})
 
-    if(PKG_CONFIG_FOUND AND NOT (WIN32 OR WINDOWSSTORE))
+    if(PKG_CONFIG_FOUND AND NOT (WIN32 OR WINDOWS_STORE))
       pkg_check_modules(brotlicommon libbrotlicommon${PC_${CMAKE_FIND_PACKAGE_NAME}_FIND_SPEC} ${SEARCH_QUIET} IMPORTED_TARGET)
       if(TARGET PkgConfig::brotlicommon)
         set(brotli_VERSION ${brotlicommon_VERSION})
