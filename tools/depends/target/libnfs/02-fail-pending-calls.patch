@@ -1,0 +1,32 @@
+From db1cc8c10ebdde3d95cb72a7044480dd2d77527f Mon Sep 17 00:00:00 2001
+From: Ronnie Sahlberg <ronniesahlberg@gmail.com>
+Date: Wed, 28 Sep 2022 08:42:30 +1000
+Subject: [PATCH] libnfs-sync: fail all pdus before returning error from
+ wait_for_nfs_reply
+
+In the not-multithreaded case we need to ensure than the pdu's in flight
+are cancelled and removed from the out/wait queues before we
+return from wait_for_nfs_reply().
+This is because the cb_data structures are allocated on the stack and would
+fall out of scope once we return.
+
+Signed-off-by: Ronnie Sahlberg <ronniesahlberg@gmail.com>
+---
+ lib/libnfs-sync.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/lib/libnfs-sync.c b/lib/libnfs-sync.c
+index 03b674f..0de3767 100644
+--- a/lib/libnfs-sync.c
++++ b/lib/libnfs-sync.c
+@@ -283,6 +283,7 @@ wait_for_nfs_reply(struct nfs_context *nfs, struct sync_cb_data *cb_data)
+ 			if (revents != -1)
+ 				nfs_set_error(nfs, "nfs_service failed");
+ 			cb_data->status = -EIO;
++                        rpc_error_all_pdus(nfs->rpc, "RPC ERROR: Failed to reconnect async");
+ 			break;
+ 		}
+ 	}
+-- 
+2.56.1.windows.2
+

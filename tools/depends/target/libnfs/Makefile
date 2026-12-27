@@ -1,6 +1,7 @@
 include ../../Makefile.include LIBNFS-VERSION ../../download-files.include
 DEPS= ../../Makefile.include Makefile LIBNFS-VERSION ../../download-files.include \
-                  01-MSUWP-compat.patch
+                  01-MSUWP-compat.patch \
+                  02-fail-pending-calls.patch
 
 # configuration settings
 CMAKE_OPTIONS=-DBUILD_SHARED_LIBS=OFF \
@@ -18,6 +19,7 @@ all: .installed-$(PLATFORM)
 	cd $(PLATFORM); $(ARCHIVE_TOOL) $(ARCHIVE_TOOL_FLAGS) $(TARBALLS_LOCATION)/$(ARCHIVE)
 	cd $(PLATFORM); mkdir -p build
 	cd $(PLATFORM); patch -p1 -i ../01-MSUWP-compat.patch
+	cd $(PLATFORM); patch -p1 -i ../02-fail-pending-calls.patch
 	cd $(PLATFORM)/build; $(CMAKE) $(CMAKE_OPTIONS) ..
 	touch $@
 
