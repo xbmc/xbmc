@@ -71,6 +71,9 @@ private:
   void Touch(std::chrono::time_point<std::chrono::steady_clock> now);
   bool IsExpired(std::chrono::time_point<std::chrono::steady_clock> now,
                  std::chrono::steady_clock::duration timeout) const;
+  // Whether no file was read on it for CONTEXT_TIMEOUT. Other calls don't count, as they go on
+  // failing on a lost NFSv4 connection, which libnfs before 6.0 doesn't make again.
+  bool IsStale(std::chrono::time_point<std::chrono::steady_clock> now) const;
   std::vector<struct nfsfh*> GetDueKeepAlives(
       std::chrono::time_point<std::chrono::steady_clock> now) const;
 
@@ -89,8 +92,9 @@ private:
   unsigned int m_users = 0;
   bool m_retired = false;
 
-  mutable CCriticalSection m_stateLock; // guards the two members below, never held across I/O
+  mutable CCriticalSection m_stateLock; // guards the members below, never held across I/O
   std::chrono::time_point<std::chrono::steady_clock> m_lastUsed;
+  std::chrono::time_point<std::chrono::steady_clock> m_lastRead; // or when it was created
   std::map<struct nfsfh*, std::chrono::time_point<std::chrono::steady_clock>> m_keepAliveTimeouts;
 };
 
@@ -127,10 +131,11 @@ public:
 
   // Takes a use of a context for key: one without users, else a new one from create(), called
   // under the pool lock, while key has fewer than maxContexts, else the one with fewest users.
-  // Expired contexts are replaced.
+  // Stale contexts without users are replaced.
   CNfsContextLease Checkout(const std::string& key,
                             unsigned int maxContexts,
-                            const Factory& create);
+                            const Factory& create,
+                            TimePoint now = std::chrono::steady_clock::now());
 
   // Stops handing context out. It is dropped once its last user releases it.
   void Retire(const CNfsContext& context);
@@ -168,7 +173,7 @@ public:
   bool splitUrlIntoExportAndPath(const CURL& url, std::string &exportPath, std::string &relativePath, std::list<std::string> &exportList);
   bool splitUrlIntoExportAndPath(const CURL& url, std::string &exportPath, std::string &relativePath);
 
-  //special stat which uses its own context
+  //stats url on a pooled context of its export, which can be another one than the caller's
   //needed for getting intervolume symlinks to work
   int stat(const CURL& url, nfs_stat_64* statbuff);
 
@@ -249,8 +254,8 @@ namespace XFILE
     std::deque<std::unique_ptr<ReadAheadSlot>> m_readAhead;
     // where the last read of a whole chunk ended
     std::optional<uint64_t> m_wholeChunkEnd;
-    // reads were left to libnfs when it failed to answer them, as on a failed connection
-    bool m_readsLeftToLibnfs{false};
+    // reads left to libnfs that it hasn't answered or failed yet, as on a failed connection
+    std::shared_ptr<unsigned int> m_readsLeftToLibnfs{std::make_shared<unsigned int>(0)};
   };
 }
 

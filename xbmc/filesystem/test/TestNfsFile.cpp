@@ -8,11 +8,14 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/IDirectory.h"
 #include "filesystem/NFSFile.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
 #include "utils/URIUtils.h"
 
@@ -26,6 +29,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -109,15 +113,18 @@ constexpr auto KEY = "server/export";
 class TestNfsContextPool : public Test
 {
 protected:
-  CNfsContextLease Checkout(const std::string& key = KEY, unsigned int maxContexts = MAX_CONTEXTS)
+  CNfsContextLease Checkout(const std::string& key = KEY,
+                            unsigned int maxContexts = MAX_CONTEXTS,
+                            CNfsContextPool::TimePoint now = std::chrono::steady_clock::now())
   {
-    return m_pool.Checkout(key, maxContexts,
-                           [this, &key]
-                           {
-                             m_created++;
-                             return std::make_shared<CNfsContext>(key, "server", "/export",
-                                                                  nullptr);
-                           });
+    return m_pool.Checkout(
+        key, maxContexts,
+        [this, &key]
+        {
+          m_created++;
+          return std::make_shared<CNfsContext>(key, "server", "/export", nullptr);
+        },
+        now);
   }
 
   // Checks out a context on each of count threads at once, and holds them all.
@@ -156,6 +163,26 @@ TEST_F(TestNfsContextPool, ReusesContextWithoutUsers)
   const CNfsContextLease lease = Checkout();
   EXPECT_EQ(first, &*lease);
   EXPECT_EQ(1u, m_created);
+}
+
+// As on a dead connection, which calls go on failing on
+TEST_F(TestNfsContextPool, ContextInConstantUseIsReplacedWithoutReads)
+{
+  const auto now = std::chrono::steady_clock::now();
+  for (auto elapsed = 0s; elapsed <= 50s; elapsed += 10s)
+    Checkout(KEY, MAX_CONTEXTS, now + elapsed);
+  EXPECT_EQ(1u, m_created);
+
+  Checkout(KEY, MAX_CONTEXTS, now + 70s);
+  EXPECT_EQ(2u, m_created);
+}
+
+TEST_F(TestNfsContextPool, StaleContextWithUsersIsKept)
+{
+  const auto now = std::chrono::steady_clock::now();
+  const CNfsContextLease file = Checkout(KEY, 1, now);
+  const CNfsContextLease lease = Checkout(KEY, 1, now + 70s);
+  EXPECT_EQ(&*file, &*lease);
 }
 
 TEST_F(TestNfsContextPool, ConcurrentCheckoutsTakeDistinctContexts)
@@ -380,6 +407,8 @@ class CNFSFileUnderTest : public XFILE::CNFSFile
 public:
   //! The calls on the file's context that wait for an answer
   int InFlight() { return nfs_queue_length(m_context->GetNfsContext()); }
+  int GetTimeout() { return nfs_get_timeout(m_context->GetNfsContext()); }
+  void SetTimeout(int milliseconds) { nfs_set_timeout(m_context->GetNfsContext(), milliseconds); }
 };
 } // namespace
 
@@ -387,6 +416,14 @@ public:
 class TestNfsRead : public TestNfsListing
 {
 protected:
+  void TearDown() override
+  {
+    TestNfsListing::TearDown();
+    // the next test gets a context without this one's timeout, or the calls that timed out, which
+    // libnfs before 6.0 goes on counting
+    gNfsConnection.Deinit();
+  }
+
   //! The test file's bytes from \p from to \p to
   static std::vector<char> Bytes(uint64_t from, uint64_t to)
   {
@@ -461,6 +498,28 @@ TEST_F(TestNfsRead, ReadsInWholeChunksKeepReadsInFlight)
   EXPECT_EQ(0, file.InFlight());
 }
 
+// As when playback is paused for longer than the NFS timeout
+TEST_F(TestNfsRead, ReadsGoOnAfterReadsInFlightTimedOut)
+{
+  const std::string url{WriteFile("file.bin", FILE_SIZE)};
+  ASSERT_FALSE(url.empty());
+  CNFSFileUnderTest file;
+  ASSERT_TRUE(file.Open(CURL(url)));
+  const size_t chunk{static_cast<size_t>(file.GetChunkSize())};
+  ASSERT_TRUE(ReadAndCheck(file, chunk));
+
+  const int timeout{file.GetTimeout()};
+  file.SetTimeout(1000);
+  ASSERT_TRUE(ReadAndCheck(file, chunk));
+  ASSERT_GT(file.InFlight(), 0);
+  // libnfs's clock can have a resolution of a second, for which it adds one to the timeout
+  std::this_thread::sleep_for(2500ms);
+  file.SetTimeout(timeout);
+
+  while (file.GetPosition() < file.GetLength())
+    ASSERT_TRUE(ReadAndCheck(file, chunk));
+}
+
 TEST_F(TestNfsRead, SmallReadsAreNotReadAhead)
 {
   const std::string url{WriteFile("file.bin", FILE_SIZE)};
@@ -499,6 +558,26 @@ TEST_F(TestNfsRead, SeeksAndReadsOfAnySizeGiveTheFilesBytes)
   ASSERT_TRUE(ReadAndCheck(file, chunk));
   ASSERT_EQ(static_cast<int64_t>(FILE_SIZE / 2 + 2 * chunk + 1), file.Seek(1, SEEK_CUR));
   ASSERT_TRUE(ReadAndCheck(file, chunk));
+}
+
+// The settings dialog doesn't offer 0, but JSON-RPC and guisettings.xml can set it
+TEST_F(TestNfsRead, AChunkSizeOfZeroIsReadWithoutReadAhead)
+{
+  const std::string url{WriteFile("file.bin", FILE_SIZE)};
+  ASSERT_FALSE(url.empty());
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const int chunkSize{settings->GetInt("nfs.chunksize")};
+  gNfsConnection.Deinit(); // a context reads the setting when it is mounted
+  ASSERT_TRUE(settings->SetInt("nfs.chunksize", 0));
+  CNFSFileUnderTest file;
+  const bool opened{file.Open(CURL(url))};
+  ASSERT_TRUE(settings->SetInt("nfs.chunksize", chunkSize));
+  ASSERT_TRUE(opened);
+
+  ASSERT_EQ(0, file.GetChunkSize());
+  ASSERT_TRUE(ReadAndCheck(file, 65536));
+  ASSERT_TRUE(ReadAndCheck(file, 65536));
+  EXPECT_EQ(0, file.InFlight());
 }
 
 // A file still being written, as a recording, is read past the size it had when it was opened
