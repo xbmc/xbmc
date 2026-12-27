@@ -55,7 +55,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     # target.
     find_path(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_INCLUDE_DIR NAMES flatbuffers/flatbuffers.h
                                                                HINTS ${DEPENDS_PATH}/include
-                                                               ${${CORE_PLATFORM_LC}_SEARCH_CONFIG})
+                                                               ${${CORE_SYSTEM_NAME}_SEARCH_CONFIG})
 
     if(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_INCLUDE_DIR)
       set(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND 1)
