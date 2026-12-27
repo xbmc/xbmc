@@ -26,6 +26,8 @@
 #include "utils/Variant.h"
 #include "windowing/WinSystem.h"
 
+#include <optional>
+
 #define ACTIVE_WINDOW CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow()
 
 namespace XBMCAddon
@@ -613,7 +615,11 @@ namespace XBMCAddon
         throw WindowException("Object should be of type Control");
 
       {
-        XBMCAddonUtils::GuiLock lock(languageHook, false);
+        // only the checks for an existing window need to keep the GUI thread out
+        std::optional<XBMCAddonUtils::GuiLock> lock;
+        if (existingWindow)
+          lock.emplace(languageHook, false);
+        MaybeLock mlock(gcontext);
         if (pControl->iParentId != iWindowId || !ref(window)->GetControl(pControl->iControlId) ||
             (existingWindow &&
              (pControl->m_controlsGeneration != ref(window)->GetControlsGeneration() ||

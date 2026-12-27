@@ -20,6 +20,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -403,4 +404,76 @@ TEST_F(TestWindowExistingProxy, AddControlsRefreshesQueuedControlWhenLaterContro
   const int addedId = control->iControlId;
   EXPECT_NO_THROW(window.removeControl(control.get()));
   EXPECT_EQ(guiWindow->GetControl(addedId), nullptr);
+}
+
+TEST_F(TestWindowExistingProxy, RemoveControlWaitsForFrameMoveGuard)
+{
+  XBMCAddon::xbmcgui::Window window(WINDOW_ID);
+  XBMCAddon::AddonClass::Ref<XBMCAddon::xbmcgui::ControlGroup> control(
+      new XBMCAddon::xbmcgui::ControlGroup(0, 0, 10, 10));
+  std::unique_lock frameLock(g_application.GetFrameMoveGuard());
+
+  std::atomic<bool> started{false};
+  std::atomic<bool> finished{false};
+  bool threwWindowException{false};
+
+  std::thread worker(
+      [&]()
+      {
+        started = true;
+        try
+        {
+          window.removeControl(control.get());
+        }
+        catch (const XBMCAddon::xbmcgui::WindowException&)
+        {
+          threwWindowException = true;
+        }
+        finished = true;
+      });
+
+  while (!started.load())
+    std::this_thread::yield();
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_FALSE(finished.load());
+
+  frameLock.unlock();
+  worker.join();
+
+  EXPECT_TRUE(finished.load());
+  EXPECT_TRUE(threwWindowException);
+}
+
+TEST_F(TestWindowExistingProxy, OwnWindowRemoveControlDoesNotWaitForFrameMoveGuard)
+{
+  XBMCAddon::AddonClass::Ref<XBMCAddon::xbmcgui::Window> window(new XBMCAddon::xbmcgui::Window(-1));
+  XBMCAddon::AddonClass::Ref<XBMCAddon::xbmcgui::ControlGroup> control(
+      new XBMCAddon::xbmcgui::ControlGroup(0, 0, 10, 10));
+  std::unique_lock frameLock(g_application.GetFrameMoveGuard());
+
+  std::promise<bool> threwPromise;
+  auto threwFuture = threwPromise.get_future();
+
+  std::thread worker(
+      [&]()
+      {
+        bool threw{false};
+        try
+        {
+          window->removeControl(control.get());
+        }
+        catch (const XBMCAddon::xbmcgui::WindowException&)
+        {
+          threw = true;
+        }
+        threwPromise.set_value(threw);
+      });
+
+  const auto status = threwFuture.wait_for(std::chrono::seconds(2));
+  frameLock.unlock();
+  worker.join();
+  window->dispose();
+
+  ASSERT_EQ(status, std::future_status::ready);
+  EXPECT_TRUE(threwFuture.get());
 }
