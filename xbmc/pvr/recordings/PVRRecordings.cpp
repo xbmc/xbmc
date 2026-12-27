@@ -83,6 +83,12 @@ void CPVRRecordings::Unload()
   m_iTVRecordings = 0;
   m_iRadioRecordings = 0;
   m_recordings.clear();
+  if (m_database)
+  {
+    if (m_database->IsOpen())
+      m_database->Close();
+    m_database.reset();
+  }
 }
 
 void CPVRRecordings::UpdateInProgressSize()
@@ -360,18 +366,20 @@ bool CPVRRecordings::ResetResumePoint(const std::shared_ptr<CPVRRecording>& reco
 
 bool CPVRRecordings::DeleteRecording(const std::shared_ptr<CPVRRecording>& recording)
 {
+  // Use a local connection so Unload() during a profile switch cannot close or switch the
+  // database while the backend delete is in progress.
+  CVideoDatabase database;
+  if (!database.Open())
   {
-    std::unique_lock lock(m_critSection);
-    if (!GetVideoDatabase().IsOpen())
-      return false;
+    CLog::LogF(LOGERROR, "Failed to open the video database");
+    return false;
   }
 
   if (!recording->Delete())
     return false;
 
-  // The connection is shared with the updates from the backend
   std::unique_lock lock(m_critSection);
-  recording->DeleteMetadata(GetVideoDatabase());
+  recording->DeleteMetadata(database);
   return true;
 }
 
