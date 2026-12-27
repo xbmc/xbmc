@@ -2639,7 +2639,8 @@ bool CLinuxRendererGL::Supports(ERENDERFEATURE feature) const
       feature == RENDERFEATURE_PIXEL_RATIO || feature == RENDERFEATURE_POSTPROCESS ||
       feature == RENDERFEATURE_ROTATION || feature == RENDERFEATURE_BRIGHTNESS ||
       feature == RENDERFEATURE_CONTRAST || feature == RENDERFEATURE_HUE ||
-      feature == RENDERFEATURE_SATURATION || feature == RENDERFEATURE_TONEMAP)
+      feature == RENDERFEATURE_SATURATION || feature == RENDERFEATURE_TONEMAP ||
+      feature == RENDERFEATURE_FRAME_BLENDING)
     return true;
 
   if (feature == RENDERFEATURE_GAMMA)
