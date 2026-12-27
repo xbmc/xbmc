@@ -18,6 +18,7 @@
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
 #include "filesystem/File.h"
+#include "guilib/test/TestGUIStubs.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
@@ -34,6 +35,7 @@
 #include "utils/Variant.h"
 
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -159,7 +161,18 @@ public:
     m_CurrentSubtitle.source = source;
     m_CurrentSubtitle.demuxerId = -1;
   }
+  void InvokeOnExit() { OnExit(); }
   void InvokeUpdateContentState() { UpdateContentState(); }
+  void InvokeProcess() { Process(); }
+  void RequestStop() { m_bCloseRequest = true; }
+  void SetPlayed() { m_inputCreated = true; }
+  void SetFailedAt(double time, bool started)
+  {
+    m_inputCreated = true;
+    m_error = true;
+    m_State.time = time;
+    m_State.streamsReady = started;
+  }
   void InvokeForgetSubtitleSelection() { ForgetSubtitleSelection(); }
   void SetHasVideo(bool hasVideo) { m_HasVideo = hasVideo; }
   void SetHasAudio(bool hasAudio) { m_HasAudio = hasAudio; }
@@ -991,6 +1004,7 @@ public:
     if (m_closed.empty())
     {
       m_closed = file.GetDynPath();
+      m_closedAt = bookmark.timeInSeconds;
       m_stoppedBeforeEnd =
           file.GetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END).asBoolean(false);
       m_closedEvent.Set();
@@ -999,6 +1013,7 @@ public:
 
   std::string m_settingsFor;
   std::string m_closed;
+  double m_closedAt{0.0};
   bool m_stoppedBeforeEnd{false};
   CEvent m_closedEvent;
 };
@@ -1216,4 +1231,109 @@ TEST_F(TestVideoPlayer, AnnouncedAudioUsesVisualImpairedFlag)
     ASSERT_TRUE(changed && changed->currentAudioStream);
     EXPECT_FALSE((*changed->currentAudioStream)["isimpaired"].asBoolean());
   }
+}
+
+namespace
+{
+class CErrorCallback : public CClosedFileCallback
+{
+public:
+  void OnPlayBackError() override { m_errorEvent.Set(); }
+  void OnPlayBackStopped() override { m_stoppedEvent.Set(); }
+
+  CEvent m_errorEvent;
+  CEvent m_stoppedEvent;
+};
+
+//! A disc whose title counts as left before its end only if it was stopped
+class CTestStoppedInputStream : public CTestDiscInputStream
+{
+public:
+  using CTestDiscInputStream::CTestDiscInputStream;
+  UpdateState UpdateItemFromSavedStates(CFileItem& item, double time, bool& closed) override
+  {
+    item.SetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END, closed);
+    if (m_onUpdate)
+      m_onUpdate();
+    return UpdateState::NONE;
+  }
+
+  std::function<void()> m_onUpdate;
+};
+} // namespace
+
+// The stream held here makes OpenInputStream() throw before the item has a stream of its own
+TEST_F(TestVideoPlayer, AnExceptionWhileOpeningEndsPlaybackWithAnError)
+{
+  KODI::GUILIB::TEST::CTestWinSystem winSystem;
+  CServiceBroker::RegisterWinSystem(&winSystem);
+  {
+    CErrorCallback callback;
+    CTestVideoPlayer player(callback);
+    const CFileItem item{"/movies/Film/Film.mkv", false};
+    player.SetItem(item);
+    auto held{std::make_shared<CTestDiscInputStream>(item, "")};
+    player.SetInputStream(held);
+
+    EXPECT_NO_THROW(player.InvokeProcess());
+    held.reset();
+    player.InvokeOnExit();
+
+    EXPECT_FALSE(player.IsPlaying());
+    EXPECT_TRUE(callback.m_errorEvent.Wait(5s));
+    EXPECT_EQ("", callback.m_closed);
+  }
+  CServiceBroker::UnregisterWinSystem();
+}
+
+// Nothing is saved for a file that failed while opening, even when resuming it, and only the position
+// after that, as when it is stopped
+TEST_F(TestVideoPlayer, AFailedFileSavesItsPositionOnlyIfItPlayed)
+{
+  KODI::GUILIB::TEST::CTestWinSystem winSystem;
+  CServiceBroker::RegisterWinSystem(&winSystem);
+  const std::string path{"/movies/Film/Film.mkv"};
+  for (const bool started : {false, true})
+  {
+    SCOPED_TRACE(started);
+    CErrorCallback callback;
+    CTestVideoPlayer player(callback);
+    const CFileItem item{path, false};
+    player.SetItem(item);
+    player.SetInputStream(std::make_shared<CTestStoppedInputStream>(item, path));
+    player.SetFailedAt(60000.0, started);
+
+    player.InvokeOnExit();
+
+    EXPECT_TRUE(callback.m_errorEvent.Wait(5s));
+    EXPECT_EQ(started ? path : "", callback.m_closed);
+    EXPECT_EQ(started ? 60.0 : 0.0, callback.m_closedAt);
+    EXPECT_EQ(started, callback.m_stoppedBeforeEnd);
+    EXPECT_EQ("", callback.m_settingsFor);
+  }
+  CServiceBroker::UnregisterWinSystem();
+}
+
+// The stop comes from another thread, so it can arrive while the end of the video is being handled
+TEST_F(TestVideoPlayer, AStopWhileTheVideoEndsIsKept)
+{
+  KODI::GUILIB::TEST::CTestWinSystem winSystem;
+  CServiceBroker::RegisterWinSystem(&winSystem);
+  {
+    const std::string path{"/movies/Film/Film.mkv"};
+    CErrorCallback callback;
+    CTestVideoPlayer player(callback);
+    const CFileItem item{path, false};
+    player.SetItem(item);
+    auto stream{std::make_shared<CTestStoppedInputStream>(item, path)};
+    stream->m_onUpdate = [&player] { player.RequestStop(); };
+    player.SetInputStream(stream);
+    player.SetPlayed();
+    stream.reset();
+
+    player.InvokeOnExit();
+
+    EXPECT_TRUE(callback.m_stoppedEvent.Wait(5s));
+  }
+  CServiceBroker::UnregisterWinSystem();
 }
