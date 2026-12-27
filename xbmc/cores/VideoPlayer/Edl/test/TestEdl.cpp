@@ -10,6 +10,7 @@
 #include "Edl/EdlParsers/MultipleEpisodeEdlParser.h"
 #include "FileItem.h"
 #include "ServiceBroker.h"
+#include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Edl.h"
 #include "filesystem/Directory.h"
 #include "platform/Filesystem.h"
@@ -27,6 +28,7 @@
 #include <fstream>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -668,6 +670,38 @@ TEST_F(TestEdl, TestMultipleEpisodeEdlProcess)
     EXPECT_EQ(result.GetEdits().at(0).edit.start, 0ms);
     EXPECT_EQ(result.GetEdits().at(0).edit.end, 1200000ms);
   }
+}
+
+TEST(TestDataCacheCore, TimesInTheFile)
+{
+  // The second of three episodes of 20 minutes, with 2 minutes cut in it
+  CDataCacheCore cache;
+  cache.SetFileEdits({{.start = 0s, .end = 1200s, .action = Action::CUT},
+                      {.start = 1500s, .end = 1620s, .action = Action::CUT},
+                      {.start = 1700s, .end = 1710s, .action = Action::MUTE},
+                      {.start = 2400s, .end = 3600s, .action = Action::CUT}});
+
+  // The time of the player and the place in the file
+  const std::pair<std::chrono::milliseconds, std::chrono::milliseconds> times[]{
+      {0ms, 1200s},  {1ms, 1200001ms}, {299s, 1499s}, {300s, 1620s},
+      {900s, 2220s}, {1079s, 2399s},   {1080s, 3600s}};
+  for (const auto& [time, timeInFile] : times)
+  {
+    SCOPED_TRACE(time.count());
+    EXPECT_EQ(timeInFile, cache.GetTimeInFile(time));
+    EXPECT_EQ(time, cache.GetTimeWithoutCuts(timeInFile));
+  }
+
+  // Places that are cut, among them the starts of the other episodes
+  EXPECT_EQ(0ms, cache.GetTimeWithoutCuts(0ms));
+  EXPECT_EQ(0ms, cache.GetTimeWithoutCuts(600s));
+  EXPECT_EQ(300s, cache.GetTimeWithoutCuts(1560s));
+  EXPECT_EQ(1080s, cache.GetTimeWithoutCuts(2400s));
+
+  // Without edits they are the same
+  cache.SetFileEdits({});
+  EXPECT_EQ(600s, cache.GetTimeInFile(600s));
+  EXPECT_EQ(600s, cache.GetTimeWithoutCuts(600s));
 }
 
 class TestParseEditsForEpisode : public ::testing::Test

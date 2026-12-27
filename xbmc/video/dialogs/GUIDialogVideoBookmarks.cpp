@@ -15,6 +15,7 @@
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "cores/DataCacheCore.h"
 #include "dialogs/GUIDialogContextMenu.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "guilib/GUIComponent.h"
@@ -47,6 +48,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -70,6 +72,35 @@ std::vector<CVideoInfoTag> EpisodesOfPlayingFile()
   if (playing.HasVideoInfoTag() && playing.GetVideoInfoTag()->m_iEpisode > -1)
     LIBRARY::GetEpisodesByFile(playing.GetDynPath(), episodes);
   return episodes;
+}
+
+//! Whether the bookmarks of the episodes are places in the playing file, by which the player cuts
+//! the others from the one it plays (see CEdl::ReadEditDecisionLists()). It doesn't for a stack or a
+//! file that isn't on the LAN, whose bookmarks are times of the player as all others are.
+bool AreEpisodesCut()
+{
+  const CFileItem& playing{g_application.CurrentFileItem()};
+  return !playing.IsStack() && URIUtils::IsLocalOrLAN(playing.GetDynPath());
+}
+
+std::chrono::milliseconds ToMilliseconds(double seconds)
+{
+  return std::chrono::milliseconds{std::llround(seconds * 1000.0)};
+}
+
+//! The place in the playing file of a time of the player, which leaves out what is cut
+double GetTimeInFile(double seconds)
+{
+  return std::chrono::duration<double>{
+      CServiceBroker::GetDataCacheCore().GetTimeInFile(ToMilliseconds(seconds))}
+      .count();
+}
+
+double GetTimeWithoutCuts(double secondsInFile)
+{
+  return std::chrono::duration<double>{
+      CServiceBroker::GetDataCacheCore().GetTimeWithoutCuts(ToMilliseconds(secondsInFile))}
+      .count();
 }
 } // namespace
 
@@ -264,6 +295,7 @@ void CGUIDialogVideoBookmarks::OnRefreshList()
     appPlayer->SetBookmarks(CBookmark::BookmarksToPositions(m_bookmarks));
 
   std::vector<CFileItemPtr> items;
+  const bool areEpisodesCut{AreEpisodesCut()};
 
   std::unique_lock lock(m_refreshSection);
   m_vecItems->Clear();
@@ -283,7 +315,10 @@ void CGUIDialogVideoBookmarks::OnRefreshList()
     CFileItemPtr item(new CFileItem(StringUtils::Format(localizeStrings.Get(299), i + 1)));
     item->SetLabel2(bookmarkTime);
     item->SetArt(KODI::ART::TYPE::THUMB, m_bookmarks[i].thumbNailImage);
-    item->SetProperty("resumepoint", m_bookmarks[i].timeInSeconds);
+    // The list is sorted, and gone to, by the time of the player
+    item->SetProperty("resumepoint", m_bookmarks[i].type == CBookmark::EPISODE && areEpisodesCut
+                                         ? GetTimeWithoutCuts(m_bookmarks[i].timeInSeconds)
+                                         : m_bookmarks[i].timeInSeconds);
     item->SetProperty("playerstate", m_bookmarks[i].playerState);
     item->SetProperty("isbookmark", "true");
     item->SetProperty("bookmark", i);
@@ -321,10 +356,13 @@ void CGUIDialogVideoBookmarks::OnRefreshList()
     items.push_back(item);
   }
 
-  // sort items by resume point
-  std::sort(items.begin(), items.end(), [](const CFileItemPtr &item1, const CFileItemPtr &item2) {
-    return item1->GetProperty("resumepoint").asDouble() < item2->GetProperty("resumepoint").asDouble();
-  });
+  // sort items by resume point, which several episodes that are cut can have in common
+  std::stable_sort(items.begin(), items.end(),
+                   [](const CFileItemPtr& item1, const CFileItemPtr& item2)
+                   {
+                     return item1->GetProperty("resumepoint").asDouble() <
+                            item2->GetProperty("resumepoint").asDouble();
+                   });
 
   // add items to file list and mark the proper item as selected if the current playtime is above
   int selectedItemIndex = 0;
@@ -395,8 +433,11 @@ void CGUIDialogVideoBookmarks::ClearBookmarks()
 bool CGUIDialogVideoBookmarks::AddBookmark(CVideoInfoTag* tag)
 {
   CBookmark bookmark;
-  bookmark.timeInSeconds = (int)g_application.GetTime();
-  bookmark.totalTimeInSeconds = (int)g_application.GetTotalTime();
+  const double time{g_application.GetTime()};
+  const double totalTime{g_application.GetTotalTime()};
+  const bool isInFile{tag && AreEpisodesCut()};
+  bookmark.timeInSeconds = static_cast<int>(isInFile ? GetTimeInFile(time) : time);
+  bookmark.totalTimeInSeconds = static_cast<int>(isInFile ? GetTimeInFile(totalTime) : totalTime);
 
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
@@ -475,7 +516,7 @@ bool CGUIDialogVideoBookmarks::AddBookmark(CVideoInfoTag* tag)
   bookmark.thumbNailImage = URIUtils::AddFileToFolder(
       profileManager->GetBookmarksThumbFolder(),
       StringUtils::Format("{:08x}_{}.jpg", Crc32::ComputeFromLowerCase(dynPath),
-                          (int)bookmark.timeInSeconds));
+                          static_cast<int>(time)));
 
   // player OSD markers are an in-memory player update; done on this thread so
   // the marker shows at once and the worker touches no player state

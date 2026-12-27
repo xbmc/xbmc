@@ -101,6 +101,24 @@ public:
   std::vector<EDL::Edit> GetEditList() const;
 
   /*!
+   * @brief Set the EDL edits with their times in the file, cuts included.
+   * @param edits The edits, sorted by start.
+   */
+  void SetFileEdits(const std::vector<EDL::Edit>& edits);
+
+  /*!
+   * @brief Get the place in the file of a time of the player, which leaves out what is cut.
+   * @param time The time as the player shows it. Where there is a cut, the place is after it.
+   */
+  std::chrono::milliseconds GetTimeInFile(std::chrono::milliseconds time) const;
+
+  /*!
+   * @brief Get the time of the player for a place in the file.
+   * @param timeInFile The place. The time of one that is cut is where the cut is.
+   */
+  std::chrono::milliseconds GetTimeWithoutCuts(std::chrono::milliseconds timeInFile) const;
+
+  /*!
    * @brief Set the list of cut markers in cache.
    * @return The list of cuts or an empty list if no cuts exist
    */
@@ -287,6 +305,18 @@ protected:
     const std::vector<EDL::Edit>& GetEditList() const { return m_editList; }
 
     /*!
+      * @brief Set the EDL edits with their times in the file in cache.
+      * @param edits the edits to store in cache
+      */
+    void SetFileEdits(const std::vector<EDL::Edit>& edits) { m_fileEdits = edits; }
+
+    /*!
+      * @brief Get the EDL edits with their times in the file in cache.
+      * @return the edits in cache
+      */
+    const std::vector<EDL::Edit>& GetFileEdits() const { return m_fileEdits; }
+
+    /*!
       * @brief Save the list of cut markers in cache.
       * @param cuts the list of cut markers to store in cache
       */
@@ -349,6 +379,7 @@ protected:
     void Reset()
     {
       m_editList.clear();
+      m_fileEdits.clear();
       m_chapters.clear();
       m_cuts.clear();
       m_sceneMarkers.clear();
@@ -358,6 +389,8 @@ protected:
   private:
     /*!< list of EDL edits */
     std::vector<EDL::Edit> m_editList;
+    /*!< edits with their times in the file */
+    std::vector<EDL::Edit> m_fileEdits;
     /*!< name and position for chapters */
     std::vector<std::pair<std::string, int64_t>> m_chapters;
     /*!< position for EDL cuts */
