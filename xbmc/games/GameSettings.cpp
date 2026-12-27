@@ -32,6 +32,7 @@
 #include "utils/SystemInfo.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "windowing/GraphicContext.h"
 
 #include <algorithm>
 #include <vector>
@@ -166,6 +167,11 @@ unsigned int CGameSettings::MaxRewindTimeSec()
 
 int CGameSettings::AdjustRefreshRate() const
 {
+  // Disabled where the display can't be switched for a game
+  const auto setting = m_settings->GetSetting(SETTING_GAMES_ADJUST_REFRESH_RATE);
+  if (!setting || !setting->IsEnabled())
+    return ADJUST_REFRESHRATE_OFF;
+
   return m_settings->GetInt(SETTING_GAMES_ADJUST_REFRESH_RATE);
 }
 
