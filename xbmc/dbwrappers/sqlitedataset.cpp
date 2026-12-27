@@ -19,6 +19,7 @@
 #include "utils/log.h"
 
 #include <chrono>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -209,6 +210,20 @@ int busy_callback(void*, int /*busyCount*/)
 }
 } // unnamed namespace
 
+extern "C"
+{
+  using SqliteAutoExtFn = void (*)();
+
+  // Match cache_spill to cache_size for every connection in the process (including Python add-ons)
+  // so writes above the soft heap limit do not spill after 2 pages and take an EXCLUSIVE lock early
+  // (2047, not 2048: SQLite <= 3.40 truncates 2048 to uint8_t 0, disabling spilling).
+  static int ConfigureConnectionCacheSpill(sqlite3* db, char**, const sqlite3_api_routines*)
+  {
+    sqlite3_exec(db, "PRAGMA cache_spill=2047;", nullptr, nullptr, nullptr);
+    return SQLITE_OK;
+  }
+}
+
 namespace dbiplus
 {
 using enum dsStates;
@@ -318,15 +333,25 @@ int SqliteDatabase::connect(bool create)
   if (host.empty() || db.empty())
     return DB_CONNECTION_NONE;
 
-  {
-    static bool showed_ver_info = false;
-    if (!showed_ver_info)
-    {
-      const char* version_string = sqlite3_libversion();
-      CLog::Log(LOGINFO, "SqliteDatabase: library version {}", version_string);
-      showed_ver_info = true;
-    }
-  }
+  static std::once_flag initFlag;
+  std::call_once(initFlag,
+                 []()
+                 {
+                   const char* version_string = sqlite3_libversion();
+                   CLog::Log(LOGINFO, "SqliteDatabase: library version {}", version_string);
+                   if (const int rc = sqlite3_auto_extension(
+                           reinterpret_cast<SqliteAutoExtFn>(ConfigureConnectionCacheSpill));
+                       rc == SQLITE_OK)
+                   {
+                     constexpr sqlite3_int64 softHeapLimit = 32 * 1024 * 1024;
+                     sqlite3_soft_heap_limit64(softHeapLimit);
+                   }
+                   else
+                   {
+                     CLog::Log(LOGWARNING, "SqliteDatabase: failed to register auto-extension ({})",
+                               rc);
+                   }
+                 });
 
   //CLog::Log(LOGDEBUG, "Connecting to sqlite:{}:{}", host, db);
 
