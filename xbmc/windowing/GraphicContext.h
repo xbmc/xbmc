@@ -89,18 +89,14 @@ public:
   bool IsFullScreenRoot() const;
   void ToggleFullScreen();
   /*!
-   * \brief Set whether video is shown full screen, changing the display mode as the video
-   * setting says. Leaving full screen follows the setting it was entered with.
+   * \brief Enter or leave full screen video, switching the video resolution if needed
    * \param abortEvent see SetVideoResolution()
-   */
-  void SetFullScreenVideo(bool bOnOff, CEvent* abortEvent = nullptr);
-  /*!
-   * \brief As SetFullScreenVideo(bool), changing the display mode as adjustRefreshRate says
-   * \param abortEvent see SetVideoResolution()
+   * \param gameAdjustRefreshRate The setting to follow until the next entry instead of the
+   * video setting
    */
   void SetFullScreenVideo(bool bOnOff,
-                          AdjustRefreshRate adjustRefreshRate,
-                          CEvent* abortEvent = nullptr);
+                          CEvent* abortEvent = nullptr,
+                          std::optional<AdjustRefreshRate> gameAdjustRefreshRate = std::nullopt);
   /*!
    * \brief Set whether video is rendered full screen, without changing the display mode
    */
@@ -360,7 +356,7 @@ protected:
 
   bool m_bFullScreenRoot = true;
   bool m_bFullScreenVideo = false;
-  std::optional<AdjustRefreshRate> m_fullScreenVideoAdjustRefreshRate;
+  std::optional<AdjustRefreshRate> m_gameAdjustRefreshRate;
   bool m_bCalibrating = false;
   RESOLUTION m_Resolution = RES_INVALID;
   float m_fFPSOverride = 0.0f;

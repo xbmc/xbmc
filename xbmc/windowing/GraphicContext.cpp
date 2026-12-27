@@ -417,30 +417,21 @@ RESOLUTION_INFO CGraphicContext::GetRasterResInfo() const
   return info;
 }
 
-void CGraphicContext::SetFullScreenVideo(bool bOnOff, CEvent* abortEvent)
-{
-  std::unique_lock lock(*this);
-
-  // A game is stopped without knowing that it was a game, so remember how it was entered
-  if (!bOnOff && m_fullScreenVideoAdjustRefreshRate)
-    SetFullScreenVideo(bOnOff, *m_fullScreenVideoAdjustRefreshRate, abortEvent);
-  else
-    SetFullScreenVideo(bOnOff,
-                       static_cast<AdjustRefreshRate>(
-                           CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-                               CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE)),
-                       abortEvent);
-}
-
 void CGraphicContext::SetFullScreenVideo(bool bOnOff,
-                                         AdjustRefreshRate adjustRefreshRate,
-                                         CEvent* abortEvent)
+                                         CEvent* abortEvent,
+                                         std::optional<AdjustRefreshRate> gameAdjustRefreshRate)
 {
   std::unique_lock lock(*this);
 
   m_bFullScreenVideo = bOnOff;
+
+  // A game is stopped without knowing that it was a game, so remember its setting
   if (bOnOff)
-    m_fullScreenVideoAdjustRefreshRate = adjustRefreshRate;
+    m_gameAdjustRefreshRate = gameAdjustRefreshRate;
+
+  const AdjustRefreshRate adjustRefreshRate = m_gameAdjustRefreshRate.value_or(
+      static_cast<AdjustRefreshRate>(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+          CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE)));
 
   if (m_bFullScreenRoot)
   {

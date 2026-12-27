@@ -28,6 +28,8 @@
 #include "windowing/GraphicContext.h" //! @todo Remove me
 #include "windowing/WinSystem.h"
 
+#include <optional>
+
 using namespace KODI;
 using namespace KODI::GUILIB;
 using namespace RETRO;
@@ -170,10 +172,13 @@ void CGameWindowFullScreen::OnInitWindow()
       CServiceBroker::GetGUI()->GetInfoManager().GetInfoProviders().GetPlayerInfoProvider();
   guiInfo.SetShowInfo(false);
 
-  // Switch resolution
-  CServiceBroker::GetWinSystem()->GetGfxContext().SetFullScreenVideo(
-      true, static_cast<AdjustRefreshRate>(
-                CServiceBroker::GetGameServices().GameSettings().AdjustRefreshRate())); //! @todo
+  // Switch resolution. With "Off", a mode that a video left is still up to the video setting.
+  std::optional<AdjustRefreshRate> adjustRefreshRate = static_cast<AdjustRefreshRate>(
+      CServiceBroker::GetGameServices().GameSettings().AdjustRefreshRate());
+  if (adjustRefreshRate == ADJUST_REFRESHRATE_OFF)
+    adjustRefreshRate.reset();
+  CServiceBroker::GetWinSystem()->GetGfxContext().SetFullScreenVideo(true, nullptr,
+                                                                     adjustRefreshRate); //! @todo
 
   CServiceBroker::GetWinSystem()->SetLowLatencyPresentation(true);
 
