@@ -102,6 +102,8 @@ protected:
    */
   void OnSearchItemFound(const CFileItem* pItem);
   bool OnManageVideoVersions();
+  //! Allows a refresh of the item shown, unless it is a version of a movie
+  void UpdateRefreshButton();
   bool OnManageVideoExtras();
   void Play(bool resume = false);
   void OnGetArt();

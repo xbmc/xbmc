@@ -13775,7 +13775,8 @@ bool CVideoDatabase::GetItemsForPath(const std::string& content,
 
   if (content == MEDIA::CONTENT::MOVIES)
   {
-    Filter filter(PrepareSQL("c%02d=%d", VIDEODB_ID_PARENTPATHID, pathID));
+    // The path is that of the movie's default version, though all are listed when flattened
+    Filter filter(PrepareSQL("c%02d=%d AND isDefaultVersion = 1", VIDEODB_ID_PARENTPATHID, pathID));
     GetMoviesByWhere(VIDEO::DB_PATH::MOVIE_TITLES, filter, items, SortDescription(), getDetails);
   }
   else if (content == MEDIA::CONTENT::EPISODES)

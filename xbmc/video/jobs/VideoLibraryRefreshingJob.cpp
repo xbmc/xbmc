@@ -455,6 +455,9 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
             *m_item->GetVideoInfoTag() = *m_scanItem->GetVideoInfoTag();
             m_item->SetArt(m_scanItem->GetArt());
           }
+          // the scraper's tag doesn't tell that the file is the movie's default version
+          if (scraper->Content() == ADDON::ContentType::MOVIES)
+            db.GetMovieInfo(m_scanItem->GetDynPath(), *m_item->GetVideoInfoTag());
           return true;
         }
       }

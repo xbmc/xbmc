@@ -168,6 +168,8 @@ bool CGUIDialogVideoInfo::OnMessage(CGUIMessage& message)
       {
         if (OnManageVideoVersions())
           m_hasUpdatedItems = true;
+        // another version may be the default now
+        UpdateRefreshButton();
       }
       else if (iControl == CONTROL_BTN_MANAGE_VIDEO_EXTRAS)
       {
@@ -272,6 +274,23 @@ bool CGUIDialogVideoInfo::OnMessage(CGUIMessage& message)
   return CGUIDialog::OnMessage(message);
 }
 
+void CGUIDialogVideoInfo::UpdateRefreshButton()
+{
+  // @todo add support to refresh movie version information
+  // A version is also listed by its file, and the dialog may have moved on to another item since it
+  // was opened, or a refresh may have made the movie a version of another
+  const CVideoInfoTag* tag{m_movieItem->GetVideoInfoTag()};
+  const bool isVersion{VIDEO::IsVideoAssetFile(*m_movieItem) ||
+                       (tag->GetMediaType() == MEDIA::TYPE::MOVIE && tag->m_iDbId > 0 &&
+                        !tag->IsDefaultVideoVersion())};
+  const bool userCanWrite{CServiceBroker::GetSettingsComponent()
+                              ->GetProfileManager()
+                              ->GetCurrentProfile()
+                              .canWriteDatabases() ||
+                          g_passwordManager.bMasterUser};
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, m_refreshEnabled && !isVersion && userCanWrite);
+}
+
 void CGUIDialogVideoInfo::OnInitWindow()
 {
   m_bRefresh = false;
@@ -286,7 +305,7 @@ void CGUIDialogVideoInfo::OnInitWindow()
   const bool userCanWrite =
       profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser;
 
-  CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, m_refreshEnabled && userCanWrite);
+  UpdateRefreshButton();
 
   if (userCanWrite)
     CONTROL_ENABLE_ON_CONDITION(
