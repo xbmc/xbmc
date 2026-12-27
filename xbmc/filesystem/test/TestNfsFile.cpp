@@ -8,11 +8,14 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/IDirectory.h"
 #include "filesystem/NFSFile.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
 #include "utils/URIUtils.h"
 
@@ -531,6 +534,26 @@ TEST_F(TestNfsRead, SeeksAndReadsOfAnySizeGiveTheFilesBytes)
   ASSERT_TRUE(ReadAndCheck(file, chunk));
   ASSERT_EQ(static_cast<int64_t>(FILE_SIZE / 2 + 2 * chunk + 1), file.Seek(1, SEEK_CUR));
   ASSERT_TRUE(ReadAndCheck(file, chunk));
+}
+
+// The settings dialog doesn't offer 0, but JSON-RPC and guisettings.xml can set it
+TEST_F(TestNfsRead, AChunkSizeOfZeroIsReadWithoutReadAhead)
+{
+  const std::string url{WriteFile("file.bin", FILE_SIZE)};
+  ASSERT_FALSE(url.empty());
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const int chunkSize{settings->GetInt("nfs.chunksize")};
+  gNfsConnection.Deinit(); // a context reads the setting when it is mounted
+  ASSERT_TRUE(settings->SetInt("nfs.chunksize", 0));
+  CNFSFileUnderTest file;
+  const bool opened{file.Open(CURL(url))};
+  ASSERT_TRUE(settings->SetInt("nfs.chunksize", chunkSize));
+  ASSERT_TRUE(opened);
+
+  ASSERT_EQ(0, file.GetChunkSize());
+  ASSERT_TRUE(ReadAndCheck(file, 65536));
+  ASSERT_TRUE(ReadAndCheck(file, 65536));
+  EXPECT_EQ(0, file.InFlight());
 }
 
 // A file still being written, as a recording, is read past the size it had when it was opened
