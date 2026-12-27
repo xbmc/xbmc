@@ -72,12 +72,10 @@ std::string CSkinVariableString::GetValue(int contextWindow,
     int context = m_context == INFO::DEFAULT_CONTEXT ? contextWindow : m_context;
     if (!it.m_condition || it.m_condition->Get(context, item))
     {
-      if (item)
-        return it.m_label.GetItemLabel(item, preferImage);
-      else
-      {
-        return it.m_label.GetLabel(context, preferImage);
-      }
+      // Evaluated on a copy: a label writes its caches while it is read, and
+      // this variable may be read by several threads at once.
+      const KODI::GUILIB::GUIINFO::CGUIInfoLabel label{it.m_label};
+      return item ? label.GetItemLabel(item, preferImage) : label.GetLabel(context, preferImage);
     }
   }
   return "";

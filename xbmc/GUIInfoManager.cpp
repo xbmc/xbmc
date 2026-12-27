@@ -13090,8 +13090,7 @@ int CGUIInfoManager::RegisterSkinVariableString(const CSkinVariableString* info)
     return 0;
 
   std::unique_lock lock(m_critInfo);
-  m_skinVariableStrings.emplace_back(*info);
-  delete info;
+  m_skinVariableStrings.emplace_back(info);
   return CONDITIONAL_LABEL_START + m_skinVariableStrings.size() - 1;
 }
 
@@ -13099,10 +13098,9 @@ int CGUIInfoManager::TranslateSkinVariableString(const std::string& name, int co
 {
   std::unique_lock lock(m_critInfo);
 
-  for (std::vector<CSkinVariableString>::const_iterator it = m_skinVariableStrings.begin();
-       it != m_skinVariableStrings.end(); ++it)
+  for (auto it = m_skinVariableStrings.begin(); it != m_skinVariableStrings.end(); ++it)
   {
-    if (StringUtils::EqualsNoCase(it->GetName(), name) && it->GetContext() == context)
+    if (StringUtils::EqualsNoCase((*it)->GetName(), name) && (*it)->GetContext() == context)
       return it - m_skinVariableStrings.begin() + CONDITIONAL_LABEL_START;
   }
   return 0;
@@ -13115,7 +13113,7 @@ std::string CGUIInfoManager::GetSkinVariableString(int info,
 {
   info -= CONDITIONAL_LABEL_START;
 
-  std::optional<CSkinVariableString> variable;
+  std::shared_ptr<const CSkinVariableString> variable;
   {
     std::unique_lock lock(m_critInfo);
     if (info < 0 || info >= static_cast<int>(m_skinVariableStrings.size()))
@@ -13124,8 +13122,8 @@ std::string CGUIInfoManager::GetSkinVariableString(int info,
     variable = m_skinVariableStrings[info];
   }
 
-  // Evaluated on the copy, with the lock let go. A skin variable may hold
-  // another, so this reaches back into the manager before it returns.
+  // Evaluated with the lock let go. A skin variable may hold another, so this
+  // reaches back into the manager before it returns.
   return variable->GetValue(contextWindow, preferImage, item);
 }
 
