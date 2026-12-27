@@ -655,24 +655,6 @@ void CRenderSystemGLES::InitialiseShaders()
     CLog::Log(LOGERROR, "GUI Shader gles_shader_rgba.frag - compile and link failed");
   }
 
-  Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BLENDCOLOR) =
-      std::make_unique<CGLESShader>("gles_shader_rgba_blendcolor.frag", defines);
-  if (!Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BLENDCOLOR)->CompileAndLink())
-  {
-    Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BLENDCOLOR)->Free();
-    Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BLENDCOLOR).reset();
-    CLog::Log(LOGERROR, "GUI Shader gles_shader_rgba_blendcolor.frag - compile and link failed");
-  }
-
-  Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BOB) =
-      std::make_unique<CGLESShader>("gles_shader_rgba_bob.frag", defines);
-  if (!Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BOB)->CompileAndLink())
-  {
-    Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BOB)->Free();
-    Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BOB).reset();
-    CLog::Log(LOGERROR, "GUI Shader gles_shader_rgba_bob.frag - compile and link failed");
-  }
-
   if (CGLExtensions::IsExtensionSupported(CGLExtensions::OES_EGL_image_external))
   {
     Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_OES) =
@@ -777,14 +759,6 @@ void CRenderSystemGLES::ReleaseShaders()
   if (Shader(ShaderMethodGLES::SM_TEXTURE_RGBA))
     Shader(ShaderMethodGLES::SM_TEXTURE_RGBA)->Free();
   Shader(ShaderMethodGLES::SM_TEXTURE_RGBA).reset();
-
-  if (Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BLENDCOLOR))
-    Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BLENDCOLOR)->Free();
-  Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BLENDCOLOR).reset();
-
-  if (Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BOB))
-    Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BOB)->Free();
-  Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_BOB).reset();
 
   if (Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_OES))
     Shader(ShaderMethodGLES::SM_TEXTURE_RGBA_OES)->Free();
