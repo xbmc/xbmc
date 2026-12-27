@@ -12,17 +12,29 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "Util.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
+#include "application/ApplicationPlayerCallback.h"
+#include "cores/IPlayerCallback.h"
+#include "cores/VideoSettings.h"
+#include "cores/playercorefactory/PlayerCoreFactory.h"
+#include "dialogs/GUIDialogYesNo.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
+#include "guilib/test/TestGUIStubs.h"
 #include "interfaces/AnnouncementManager.h"
+#include "jobs/JobManager.h"
 #include "media/MediaType.h"
+#include "messaging/ApplicationMessenger.h"
 #include "platform/Filesystem.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/MediaSettings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
+#include "threads/Event.h"
 #include "utils/Artwork.h"
 #include "utils/ItemProperties.h"
 #include "utils/SaveFileStateJob.h"
@@ -33,12 +45,16 @@
 #include "video/VideoInfoTag.h"
 #include "video/VideoUtils.h"
 #include "video/dialogs/GUIDialogVideoManagerExtras.h"
+#include "video/guilib/VideoGUIUtils.h"
 
 #include <array>
+#include <chrono>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -980,4 +996,127 @@ TEST_F(TestDiscInDriveSave, ADvdKeepsCountingItsPlaysOnTheDrivesFile)
   CBookmark resumePoint;
   ASSERT_TRUE(m_db.GetResumeBookMark(m_discId, resumePoint));
   EXPECT_EQ(100.0, resumePoint.timeInSeconds);
+}
+
+namespace
+{
+class CConfirmYesDialog : public CGUIDialogYesNo
+{
+protected:
+  void Open_Internal(bool bProcessRenderLoop, const std::string& param) override
+  {
+    m_bConfirmed = true;
+  }
+};
+
+class CMakeDefaultPlaybackCallback : public IPlayerCallback
+{
+public:
+  void OnPlayBackEnded() override { m_done.Set(); }
+  void OnPlayBackStarted(const CFileItem& file) override {}
+  void OnPlayBackStopped() override { m_done.Set(); }
+  void OnPlayBackError() override { m_done.Set(); }
+  void OnQueueNextItem() override {}
+  void RequestVideoSettings(const CFileItem& fileItem) override
+  {
+    m_application.RequestVideoSettings(fileItem);
+  }
+
+  bool WaitUntilDone() { return m_done.Wait(std::chrono::seconds{20}); }
+
+private:
+  CApplicationPlayerCallback m_application;
+  CEvent m_done;
+};
+} // namespace
+
+class TestMakeVideoSettingsDefault : public testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    m_previousDefaults = CMediaSettings::GetInstance().GetDefaultVideoSettings();
+    m_hadGuiSettings = XFILE::CFile::Exists(GUI_SETTINGS, false);
+
+    CServiceBroker::RegisterJobManager(std::make_shared<CJobManager>());
+    CServiceBroker::GetAppMessenger()->SetProcessThread(std::this_thread::get_id());
+
+    m_previousWinSystem = CServiceBroker::GetWinSystem();
+    CServiceBroker::RegisterWinSystem(&m_winSystem);
+    m_gui = std::make_unique<GUILIB::TEST::CTestGUIComponent>(
+        GUILIB::TEST::CTestGUIComponent::InfoManager::WITH);
+    ASSERT_TRUE(m_gui->GetWindowManager().Add(new CConfirmYesDialog));
+
+    if (!CServiceBroker::GetDatabaseManager().CanOpen("MyVideos"))
+    {
+      ASSERT_TRUE(CServiceBroker::GetDatabaseManager().Initialize());
+    }
+    ASSERT_TRUE(m_db.Open());
+  }
+
+  void TearDown() override
+  {
+    CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->ClosePlayer();
+
+    if (m_db.IsOpen())
+    {
+      m_db.EraseVideoSettings(m_item);
+      if (const int idFile{m_db.GetFileId(m_item)}; idFile > 0)
+        m_db.DeleteFile(idFile);
+      m_db.Close();
+    }
+
+    CMediaSettings::GetInstance().GetDefaultVideoSettings() = m_previousDefaults;
+    if (!m_hadGuiSettings)
+      XFILE::CFile::Delete(GUI_SETTINGS);
+
+    m_gui.reset();
+    if (m_previousWinSystem)
+      CServiceBroker::RegisterWinSystem(m_previousWinSystem);
+    else
+      CServiceBroker::UnregisterWinSystem();
+
+    CServiceBroker::GetAppMessenger()->SetProcessThread({});
+    CServiceBroker::GetJobManager()->CancelJobs();
+    CServiceBroker::UnregisterJobManager();
+  }
+
+  static constexpr const char* GUI_SETTINGS{"special://masterprofile/guisettings.xml"};
+  CVideoDatabase m_db;
+  const CFileItem m_item{
+      CSpecialProtocol::TranslatePath("special://temp/TestMakeVideoSettingsDefault/movie.mkv"),
+      false};
+  CMakeDefaultPlaybackCallback m_callback;
+
+private:
+  CVideoSettings m_previousDefaults;
+  bool m_hadGuiSettings{false};
+  GUILIB::TEST::CTestWinSystem m_winSystem;
+  CWinSystemBase* m_previousWinSystem{nullptr};
+  std::unique_ptr<GUILIB::TEST::CTestGUIComponent> m_gui;
+};
+
+TEST_F(TestMakeVideoSettingsDefault, KeepsDefaultFlagWhenCopyingPerVideoSettings)
+{
+  CVideoSettings stored;
+  stored.m_Brightness = 60.0f;
+  stored.m_AudioStream = 2;
+  stored.m_SubtitleStream = 3;
+  m_db.SetVideoSettings(m_item, stored);
+
+  CPlayerCoreFactory factory{*CServiceBroker::GetSettingsComponent()->GetProfileManager()};
+  factory.OnSettingsLoaded();
+
+  const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
+  ASSERT_TRUE(appPlayer->OpenFile(m_item, CPlayerOptions{}, factory, "VideoPlayer", m_callback));
+  ASSERT_TRUE(m_callback.WaitUntilDone());
+  ASSERT_EQ(std::optional<bool>{false}, appPlayer->GetVideoSettings().m_isDefaultVideoSettings);
+
+  VIDEO::UTILS::MakeVideoSettingsDefault();
+
+  const CVideoSettings& defaults{CMediaSettings::GetInstance().GetDefaultVideoSettings()};
+  EXPECT_FLOAT_EQ(60.0f, defaults.m_Brightness);
+  EXPECT_EQ(std::optional<bool>{true}, defaults.m_isDefaultVideoSettings);
+  EXPECT_EQ(-1, defaults.m_AudioStream);
+  EXPECT_EQ(-1, defaults.m_SubtitleStream);
 }

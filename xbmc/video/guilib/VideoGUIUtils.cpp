@@ -714,7 +714,11 @@ void MakeVideoSettingsDefault(const std::function<void(CVideoSettings&)>& forget
   const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
   CVideoSettings& defaults{CMediaSettings::GetInstance().GetDefaultVideoSettings()};
   defaults = appPlayer->GetVideoSettings();
-  forget(defaults);
+  defaults.m_isDefaultVideoSettings = true;
+  defaults.m_AudioStream = -1;
+  defaults.m_SubtitleStream = -1;
+  if (forget)
+    forget(defaults);
   CServiceBroker::GetSettingsComponent()->GetSettings()->Save();
 }
 

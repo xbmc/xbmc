@@ -249,8 +249,7 @@ void CGUIDialogSubtitleSettings::OnSettingAction(const std::shared_ptr<const CSe
 
 bool CGUIDialogSubtitleSettings::Save()
 {
-  KODI::VIDEO::UTILS::MakeVideoSettingsDefault([](CVideoSettings& defaults)
-                                               { defaults.m_SubtitleStream = -1; });
+  KODI::VIDEO::UTILS::MakeVideoSettingsDefault();
   return true;
 }
 

@@ -164,8 +164,7 @@ void CGUIDialogAudioSettings::OnSettingAction(const std::shared_ptr<const CSetti
 
 bool CGUIDialogAudioSettings::Save()
 {
-  KODI::VIDEO::UTILS::MakeVideoSettingsDefault([](CVideoSettings& defaults)
-                                               { defaults.m_AudioStream = -1; });
+  KODI::VIDEO::UTILS::MakeVideoSettingsDefault();
   return true;
 }
 
