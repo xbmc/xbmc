@@ -28,7 +28,10 @@ namespace
 int vfs_file_read(void* h, uint8_t* buf, int size)
 {
   CFile* pFile = static_cast<CFile*>(h);
-  return pFile->Read(buf, size);
+  const int len = pFile->Read(buf, size);
+  if (len == 0)
+    return AVERROR_EOF;
+  return len;
 }
 
 int64_t vfs_file_seek(void* h, int64_t pos, int whence)
@@ -142,6 +145,10 @@ CInfoScanner::InfoType CVideoTagLoaderFFmpeg::Load(CVideoInfoTag& tag,
                                                    bool,
                                                    std::vector<EmbeddedArt>* art)
 {
+  // A file that didn't open, as HasInfo() reports, where the loader is made without asking it
+  if (!m_file)
+    return CInfoScanner::InfoType::NONE;
+
   if (m_item.IsType(".mkv"))
     return LoadMKV(tag, art);
   else if (m_item.IsType(".mp4"))

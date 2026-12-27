@@ -19,7 +19,10 @@ using namespace XFILE;
 static int vfs_file_read(void *h, uint8_t* buf, int size)
 {
   CFile* pFile = static_cast<CFile*>(h);
-  return pFile->Read(buf, size);
+  const int len = pFile->Read(buf, size);
+  if (len == 0)
+    return AVERROR_EOF;
+  return len;
 }
 
 static int64_t vfs_file_seek(void *h, int64_t pos, int whence)
@@ -152,7 +155,7 @@ bool CMusicInfoTagLoaderFFmpeg::Load(const std::string& strFileName, CMusicInfoT
   while ((avtag = av_dict_get(fctx->metadata, "", avtag, AV_DICT_IGNORE_SUFFIX)))
     ParseTag(avtag);
 
-  const AVStream* st = fctx->streams[0];
+  const AVStream* st = fctx->nb_streams > 0 ? fctx->streams[0] : nullptr;
   if (st)
     while ((avtag = av_dict_get(st->metadata, "", avtag, AV_DICT_IGNORE_SUFFIX)))
       ParseTag(avtag);
