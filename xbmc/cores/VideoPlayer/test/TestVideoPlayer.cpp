@@ -17,20 +17,27 @@
 #include "cores/VideoPlayer/DVDOverlayContainer.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
+#include "interfaces/AnnouncementEvents.h"
+#include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
+#include "language/LanguageTag.h"
 #include "messaging/ApplicationMessenger.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "test/TestAnnouncements.h"
 #include "threads/Event.h"
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
+#include "utils/Variant.h"
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
+#include <variant>
 
 #include <gtest/gtest.h>
 
@@ -88,6 +95,18 @@ public:
 
   void SetCurrentVideoId(int id) { m_CurrentVideo.id = id; }
   void SetCurrentAudioId(int id) { m_CurrentAudio.id = id; }
+
+  void AddStream(StreamType type, StreamFlags flags)
+  {
+    SelectionStream stream;
+    stream.type = type;
+    stream.id = m_SelectionStreams.CountType(type);
+    stream.source = STREAM_SOURCE_DEMUX;
+    stream.language = KODI::LANGUAGE::CLanguageTag::Parse("en");
+    stream.flags = flags;
+    m_SelectionStreams.Update(stream);
+    UpdateContent();
+  }
 
   void AddSubtitleStream(int typeIndex, int id, int source)
   {
@@ -1052,4 +1071,76 @@ TEST(TestSelectionStreams, MatchesOnlyTheStreamsOfTheSource)
   selection.m_Streams = {CaptionSelection(0), fileSubtitle};
   CDemuxStreamSubtitle cc1{CaptionStream(1)};
   EXPECT_FALSE(selection.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX, {&cc1}));
+}
+
+namespace
+{
+class CPlayerPropertiesAnnouncements : public ANNOUNCEMENT::CAnnouncementManager
+{
+public:
+  std::optional<ANNOUNCEMENT::EVENT::PLAYER::PropertiesChanged> LastPropertiesChanged() const
+  {
+    std::optional<ANNOUNCEMENT::EVENT::PLAYER::PropertiesChanged> result;
+    for (const ANNOUNCEMENT::Announcement& announcement : m_announcementQueue)
+    {
+      if (const auto* player{std::get_if<ANNOUNCEMENT::PlayerEvent>(&announcement)})
+      {
+        if (const auto* changed{
+                std::get_if<ANNOUNCEMENT::EVENT::PLAYER::PropertiesChanged>(player)})
+          result = *changed;
+      }
+    }
+    return result;
+  }
+};
+} // namespace
+
+TEST_F(TestVideoPlayer, AnnouncedSubtitleUsesHearingImpairedFlag)
+{
+  auto announcements{std::make_shared<CPlayerPropertiesAnnouncements>()};
+  CScopedAnnouncementManager scoped{announcements};
+  CTestPlayerCallback callback;
+
+  {
+    CTestVideoPlayer player{callback};
+    player.AddStream(StreamType::SUBTITLE, StreamFlags::FLAG_HEARING_IMPAIRED);
+    player.SetSubtitle(0);
+    const auto changed{announcements->LastPropertiesChanged()};
+    ASSERT_TRUE(changed && changed->currentSubtitle);
+    EXPECT_TRUE((*changed->currentSubtitle)["isimpaired"].asBoolean());
+  }
+
+  {
+    CTestVideoPlayer player{callback};
+    player.AddStream(StreamType::SUBTITLE, StreamFlags::FLAG_VISUAL_IMPAIRED);
+    player.SetSubtitle(0);
+    const auto changed{announcements->LastPropertiesChanged()};
+    ASSERT_TRUE(changed && changed->currentSubtitle);
+    EXPECT_FALSE((*changed->currentSubtitle)["isimpaired"].asBoolean());
+  }
+}
+
+TEST_F(TestVideoPlayer, AnnouncedAudioUsesVisualImpairedFlag)
+{
+  auto announcements{std::make_shared<CPlayerPropertiesAnnouncements>()};
+  CScopedAnnouncementManager scoped{announcements};
+  CTestPlayerCallback callback;
+
+  {
+    CTestVideoPlayer player{callback};
+    player.AddStream(StreamType::AUDIO, StreamFlags::FLAG_VISUAL_IMPAIRED);
+    player.SetAudioStream(0);
+    const auto changed{announcements->LastPropertiesChanged()};
+    ASSERT_TRUE(changed && changed->currentAudioStream);
+    EXPECT_TRUE((*changed->currentAudioStream)["isimpaired"].asBoolean());
+  }
+
+  {
+    CTestVideoPlayer player{callback};
+    player.AddStream(StreamType::AUDIO, StreamFlags::FLAG_HEARING_IMPAIRED);
+    player.SetAudioStream(0);
+    const auto changed{announcements->LastPropertiesChanged()};
+    ASSERT_TRUE(changed && changed->currentAudioStream);
+    EXPECT_FALSE((*changed->currentAudioStream)["isimpaired"].asBoolean());
+  }
 }
