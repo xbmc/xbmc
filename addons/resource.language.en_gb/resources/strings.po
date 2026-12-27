@@ -26755,3 +26755,9 @@ msgstr ""
 msgctxt "#40871"
 msgid "Go to album"
 msgstr ""
+
+#. Name of the add-ons that process decoded video
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40874"
+msgid "Video processing"
+msgstr ""

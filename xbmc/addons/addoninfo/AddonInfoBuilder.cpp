@@ -662,7 +662,8 @@ bool CAddonInfoBuilder::ParseXML(const AddonInfoPtr& addon,
       addon->m_mainType == AddonType::AUDIOENCODER ||
       addon->m_mainType == AddonType::AUDIODECODER || addon->m_mainType == AddonType::VFS ||
       addon->m_mainType == AddonType::IMAGEDECODER || addon->m_mainType == AddonType::INPUTSTREAM ||
-      addon->m_mainType == AddonType::PERIPHERALDLL || addon->m_mainType == AddonType::GAMEDLL)
+      addon->m_mainType == AddonType::PERIPHERALDLL || addon->m_mainType == AddonType::GAMEDLL ||
+      addon->m_mainType == AddonType::VIDEOPROCESSOR)
   {
     if (addon->m_libname.empty())
     {

@@ -285,6 +285,7 @@ extern "C"
       struct AddonInstance_ShaderPreset* shaderpreset;
       struct AddonInstance_VFSEntry* vfs;
       struct AddonInstance_VideoCodec* videocodec;
+      struct AddonInstance_VideoProcessor* videoprocessor;
       struct AddonInstance_Visualization* visualization;
     };
   } KODI_ADDON_INSTANCE_STRUCT;
