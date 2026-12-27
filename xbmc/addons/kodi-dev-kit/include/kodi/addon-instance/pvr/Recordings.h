@@ -90,7 +90,7 @@ public:
   /// | **Genre type** | `int` | @ref PVRRecording::SetGenreType "SetGenreType" | @ref PVRRecording::GetGenreType "GetGenreType" | *optional*
   /// | **Genre sub type** | `int` | @ref PVRRecording::SetGenreSubType "SetGenreSubType" | @ref PVRRecording::GetGenreSubType "GetGenreSubType" | *optional*
   /// | **Play count** | `int` | @ref PVRRecording::SetPlayCount "SetPlayCount" | @ref PVRRecording::GetPlayCount "GetPlayCount" | *optional*
-  /// | **Last played position** | `int` | @ref PVRRecording::SetLastPlayedPosition "SetLastPlayedPosition" | @ref PVRRecording::GetLastPlayedPosition "GetLastPlayedPosition" | *optional*
+  /// | **Last played position** | `int` | @ref PVRRecording::SetLastPlayedPosition "SetLastPlayedPosition" | @ref PVRRecording::GetLastPlayedPosition "GetLastPlayedPosition" | *required if @ref PVRCapabilities::SetSupportsLastPlayedPosition "SetSupportsLastPlayedPosition" is set to true*
   /// | **Is deleted** | `bool` | @ref PVRRecording::SetIsDeleted "SetIsDeleted" | @ref PVRRecording::GetIsDeleted "GetIsDeleted" | *optional*
   /// | **EPG event id** | `unsigned int` | @ref PVRRecording::SetEPGEventId "SetEPGEventId" | @ref PVRRecording::GetEPGEventId "GetEPGEventId" | *optional*
   /// | **Channel unique id** | `int` | @ref PVRRecording::SetChannelUid "SetChannelUid" | @ref PVRRecording::GetChannelUid "GetChannelUid" | *optional*
@@ -417,8 +417,8 @@ public:
   /// @brief To get with @ref SetPlayCount changed values.
   int GetPlayCount() const { return m_cStructure->iPlayCount; }
 
-  /// @brief **optional**\n
-  /// Last played position of this recording on the client.
+  /// @brief **optional**, required if @ref PVRCapabilities::SetSupportsLastPlayedPosition "SetSupportsLastPlayedPosition" is set to true\n
+  /// Last played position of this recording on the client. Lists of recordings show this value.
   void SetLastPlayedPosition(int lastPlayedPosition)
   {
     m_cStructure->iLastPlayedPosition = lastPlayedPosition;

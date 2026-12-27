@@ -560,6 +560,9 @@ ResumeInformation GetItemResumeInformation(const CFileItem& item)
   if (item.IsLiveTV() || item.IsDeleted())
     return {};
 
+  if (item.HasVideoInfoTag())
+    item.GetVideoInfoTag()->UpdateResumePoint();
+
   int64_t startOffset{0};
   int partNumber{0};
   if (item.GetCurrentResumeTimeAndPartNumber(startOffset, partNumber) && startOffset > 0)

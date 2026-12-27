@@ -208,6 +208,9 @@ bool ResolveRecording(const CFileItem& item,
   if (ret != PVR_ERROR_NO_ERROR && ret != PVR_ERROR_NOT_IMPLEMENTED)
     return false;
 
+  // Also needed without resume. Otherwise, an outdated value could be written to the backend.
+  item.GetPVRRecordingInfoTag()->UpdateResumePoint();
+
   return true;
 }
 } // unnamed namespace

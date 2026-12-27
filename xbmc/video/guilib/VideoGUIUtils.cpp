@@ -241,6 +241,7 @@ void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileI
 
         const auto videoTag = i->GetVideoInfoTag();
 
+        videoTag->UpdateResumePoint();
         const CBookmark& bookmark = videoTag->GetResumePoint();
         if (bookmark.IsSet())
         {
@@ -289,6 +290,15 @@ void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileI
           if (db.Open())
           {
             fetchedPlayCounts = true;
+
+            // GetPlayCounts() fills an unset resume point from the database, which could replace a
+            // newer one.
+            for (const auto& entry : items)
+            {
+              if (entry->HasVideoInfoTag() && !entry->GetVideoInfoTag()->GetResumePoint().IsSet())
+                entry->GetVideoInfoTag()->UpdateResumePoint();
+            }
+
             db.GetPlayCounts(items.GetPath(), items);
           }
         }

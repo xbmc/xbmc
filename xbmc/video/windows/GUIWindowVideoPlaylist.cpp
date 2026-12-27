@@ -402,8 +402,11 @@ protected:
     const auto playlistItem{playlistPlayer.GetPlaylist(PLAYLIST::Id::TYPE_VIDEO)[m_itemIndex]};
     playlistItem->SetStartOffset(STARTOFFSET_RESUME);
     if (playlistItem->HasVideoInfoTag() && GetItem()->HasVideoInfoTag())
+    {
+      GetItem()->GetVideoInfoTag()->UpdateResumePoint();
       playlistItem->GetVideoInfoTag()->SetResumePoint(
           GetItem()->GetVideoInfoTag()->GetResumePoint());
+    }
 
     playlistPlayer.Play(m_itemIndex, m_player);
     return true;

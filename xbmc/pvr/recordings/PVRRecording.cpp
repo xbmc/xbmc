@@ -329,14 +329,16 @@ bool CPVRRecording::SetResumePoint(double timeInSeconds,
   return CVideoInfoTag::SetResumePoint(timeInSeconds, totalTimeInSeconds, playerState);
 }
 
-CBookmark CPVRRecording::GetResumePoint() const
+void CPVRRecording::UpdateResumePoint() const
 {
+  // Wait for a pending update and use its result.
+  std::unique_lock lock(m_resumePointUpdateSection);
+
   const std::shared_ptr<const CPVRClient> client =
       CServiceBroker::GetPVRManager().GetClient(m_iClientId);
   if (client && client->GetClientCapabilities().SupportsRecordingsLastPlayedPosition() &&
       m_resumePointRefetchTimeout.IsTimePast())
   {
-    // @todo: root cause should be fixed. details: https://github.com/xbmc/xbmc/pull/14961
     m_resumePointRefetchTimeout.Set(10s); // update resume point from backend at most every 10 secs
 
     int pos = -1;
@@ -351,7 +353,6 @@ CBookmark CPVRRecording::GetResumePoint() const
       pThis->CVideoInfoTag::SetResumePoint(resumePoint);
     }
   }
-  return CVideoInfoTag::GetResumePoint();
 }
 
 bool CPVRRecording::UpdateRecordingSize()
@@ -463,7 +464,7 @@ void CPVRRecording::Update(const CPVRRecording& tag, const CPVRClient& client)
     CVideoInfoTag::SetPlayCount(tag.GetLocalPlayCount());
 
   if (client.GetClientCapabilities().SupportsRecordingsLastPlayedPosition())
-    CVideoInfoTag::SetResumePoint(tag.GetLocalResumePoint());
+    CVideoInfoTag::SetResumePoint(tag.GetResumePoint());
 
   SetDuration(tag.GetDuration());
 
