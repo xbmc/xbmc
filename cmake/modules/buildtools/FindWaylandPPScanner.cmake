@@ -6,7 +6,7 @@
 #
 #   wayland::waylandppscanner - The FXC compiler
 
-if(NOT wayland::waylandppscanner)
+if(NOT TARGET wayland::waylandppscanner)
 
   find_package(PkgConfig ${SEARCH_QUIET})
   pkg_check_modules(PC_WAYLANDPP_SCANNER wayland-scanner++ ${SEARCH_QUIET})
