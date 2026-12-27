@@ -380,6 +380,8 @@ class CNFSFileUnderTest : public XFILE::CNFSFile
 public:
   //! The calls on the file's context that wait for an answer
   int InFlight() { return nfs_queue_length(m_context->GetNfsContext()); }
+  int GetTimeout() { return nfs_get_timeout(m_context->GetNfsContext()); }
+  void SetTimeout(int milliseconds) { nfs_set_timeout(m_context->GetNfsContext(), milliseconds); }
 };
 } // namespace
 
@@ -387,6 +389,14 @@ public:
 class TestNfsRead : public TestNfsListing
 {
 protected:
+  void TearDown() override
+  {
+    TestNfsListing::TearDown();
+    // the next test gets a context without this one's timeout, or the calls that timed out, which
+    // libnfs before 6.0 goes on counting
+    gNfsConnection.Deinit();
+  }
+
   //! The test file's bytes from \p from to \p to
   static std::vector<char> Bytes(uint64_t from, uint64_t to)
   {
@@ -459,6 +469,28 @@ TEST_F(TestNfsRead, ReadsInWholeChunksKeepReadsInFlight)
   std::vector<char> data(chunk);
   EXPECT_EQ(0, file.Read(data.data(), chunk));
   EXPECT_EQ(0, file.InFlight());
+}
+
+// As when playback is paused for longer than the NFS timeout
+TEST_F(TestNfsRead, ReadsGoOnAfterReadsInFlightTimedOut)
+{
+  const std::string url{WriteFile("file.bin", FILE_SIZE)};
+  ASSERT_FALSE(url.empty());
+  CNFSFileUnderTest file;
+  ASSERT_TRUE(file.Open(CURL(url)));
+  const size_t chunk{static_cast<size_t>(file.GetChunkSize())};
+  ASSERT_TRUE(ReadAndCheck(file, chunk));
+
+  const int timeout{file.GetTimeout()};
+  file.SetTimeout(1000);
+  ASSERT_TRUE(ReadAndCheck(file, chunk));
+  ASSERT_GT(file.InFlight(), 0);
+  // libnfs's clock can have a resolution of a second, for which it adds one to the timeout
+  std::this_thread::sleep_for(2500ms);
+  file.SetTimeout(timeout);
+
+  while (file.GetPosition() < file.GetLength())
+    ASSERT_TRUE(ReadAndCheck(file, chunk));
 }
 
 TEST_F(TestNfsRead, SmallReadsAreNotReadAhead)

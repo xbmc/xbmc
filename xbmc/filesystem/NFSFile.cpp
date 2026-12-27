@@ -1044,9 +1044,13 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
       position < static_cast<uint64_t>(m_fileSize))
     FillReadAhead(position);
 
-  if (!m_readAhead.empty())
+  const bool readAhead = !m_readAhead.empty();
+  if (readAhead)
     numberOfBytesRead = ReadFromReadAhead(position, lpBuf, uiBufSize);
-  else
+
+  // libnfs before 6.0 fails a read in flight that isn't serviced within the timeout, as while
+  // playback is paused, where a new read succeeds
+  if (!readAhead || numberOfBytesRead < 0)
   {
 #ifdef LIBNFS_API_V2
     numberOfBytesRead = nfs_read(m_context->GetNfsContext(), m_pFileHandle, lpBuf, uiBufSize);
