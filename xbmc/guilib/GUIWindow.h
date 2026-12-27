@@ -133,6 +133,8 @@ public:
   virtual int GetViewCount() const { return 0; }
   virtual bool CanBeActivated() const { return true; }
   virtual bool IsActive() const;
+  //! A window can stay in history after OnDeinitWindow() has closed it.
+  bool IsWindowRunning() const { return m_active; }
   void SetCoordsRes(const RESOLUTION_INFO& res) { m_coordsRes = res; }
   const RESOLUTION_INFO& GetCoordsRes() const { return m_coordsRes; }
   void SetLoadType(LOAD_TYPE loadType) { m_loadType = loadType; }

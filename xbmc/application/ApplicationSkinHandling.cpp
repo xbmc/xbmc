@@ -220,7 +220,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     if (currentFocusedControlID != -1)
     {
       CGUIWindow* pWindow = CServiceBroker::GetGUI()->GetWindowManager().GetWindow(currentWindowID);
-      if (pWindow && pWindow->HasSaveLastControl())
+      if (pWindow && pWindow->IsWindowRunning() && pWindow->HasSaveLastControl())
       {
         CGUIMessage msg(GUI_MSG_SETFOCUS, currentWindowID, currentFocusedControlID, 0);
         pWindow->OnMessage(msg);
@@ -228,17 +228,17 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     }
   }
 
-  // Runtime skin loads can follow a separate UnloadSkin() during an in-use skin update.
-  // If unloading removed the last custom window from history, make sure the new skin does
-  // not come up with WINDOW_INVALID as its active window. Initial startup handles its own
-  // splash/start window and is intentionally left unchanged.
+  // A skin update can remove the last custom window. Cancelling a code prompt
+  // can also leave a window in history that never reopened.
   if (!m_bInitializing)
   {
     auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const bool hasLogin = windowManager.HasWindowInHistory(WINDOW_LOGIN_SCREEN);
     const int activeWindow = windowManager.GetActiveWindow();
-    if (activeWindow == WINDOW_INVALID || !windowManager.GetWindow(activeWindow))
+    const auto* window = windowManager.GetWindow(activeWindow);
+    if (!window || (hasLogin && !window->IsWindowRunning()))
     {
-      const int fallback = windowManager.PrepareSkinReloadWindow(activeWindow);
+      const int fallback = hasLogin ? WINDOW_LOGIN_SCREEN : WINDOW_HOME;
       CLog::Log(LOGWARNING, "Skin load left no valid active window; activating {}", fallback);
       windowManager.ActivateWindow(fallback);
     }

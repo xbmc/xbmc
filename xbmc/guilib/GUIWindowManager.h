@@ -222,6 +222,7 @@ public:
   void AddMsgTarget( IMsgTargetCallback* pMsgTarget );
   void RemoveMsgTarget(IMsgTargetCallback* pMsgTarget);
   int GetActiveWindow() const;
+  bool HasWindowInHistory(int windowID) const;
   int PrepareSkinReloadWindow(int windowID);
   int GetActiveWindowOrDialog() const;
   bool HasModalDialog(bool ignoreClosing) const;
