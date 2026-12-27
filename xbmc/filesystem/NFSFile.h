@@ -249,8 +249,8 @@ namespace XFILE
     std::deque<std::unique_ptr<ReadAheadSlot>> m_readAhead;
     // where the last read of a whole chunk ended
     std::optional<uint64_t> m_wholeChunkEnd;
-    // reads were left to libnfs when it failed to answer them, as on a failed connection
-    bool m_readsLeftToLibnfs{false};
+    // reads left to libnfs that it hasn't answered or failed yet, as on a failed connection
+    std::shared_ptr<unsigned int> m_readsLeftToLibnfs{std::make_shared<unsigned int>(0)};
   };
 }
 
