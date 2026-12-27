@@ -199,6 +199,16 @@ TEST_F(TestNfsContextPool, OnlyReadsThatSucceedKeepAContext)
   EXPECT_EQ(2u, m_created);
 }
 
+TEST_F(TestNfsContextPool, AKeepAliveComesSoonerAfterOneThatFailed)
+{
+  const auto now = std::chrono::steady_clock::now();
+  const CNfsContextLease file = Checkout(KEY, 1, now);
+  file->resetKeepAlive(nullptr, now, now);
+  EXPECT_TRUE(m_pool.GetKeepAlivesDue(now + 40s).empty());
+  file->resetKeepAlive(nullptr, {}, now + 50s);
+  EXPECT_EQ(1u, m_pool.GetKeepAlivesDue(now + 70s).size());
+}
+
 TEST_F(TestNfsContextPool, StaleContextWithUsersIsKept)
 {
   const auto now = std::chrono::steady_clock::now();
