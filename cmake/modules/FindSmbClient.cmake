@@ -3,7 +3,7 @@
 # -------------
 # Finds the SMB Client library
 #
-# This following imported target will be defined::
+# The following imported target will be defined::
 #
 #   ${APP_NAME_LC}::SmbClient   - The SmbClient library
 

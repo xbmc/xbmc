@@ -1,5 +1,5 @@
 #.rst:
-# FindDBUS
+# FindDBus
 # -------
 # Finds the DBUS library
 #

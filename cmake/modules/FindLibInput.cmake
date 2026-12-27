@@ -1,5 +1,5 @@
 #.rst:
-# FindLibinput
+# FindLibInput
 # --------
 # Finds the libinput library
 #

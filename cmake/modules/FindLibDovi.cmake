@@ -1,4 +1,4 @@
-# FindDovi
+# FindLibDovi
 # -------
 # Finds the libdovi library
 #

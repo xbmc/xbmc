@@ -1,4 +1,4 @@
-# FindPython
+# FindPythonInterpreter
 # --------
 # Finds Python3 Interpreter
 #

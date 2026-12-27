@@ -113,7 +113,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   if(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
     if((TARGET Exiv2::exiv2lib OR TARGET exiv2lib) AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
       # Exiv alias exiv2lib in their latest cmake config. We test for the alias
-      # to workout what we need to point OUR alias at.
+      # to work out what we need to point OUR alias at.
       get_target_property(_EXIV2_ALIASTARGET exiv2lib ALIASED_TARGET)
       if(_EXIV2_ALIASTARGET)
         set(_exiv_target_name ${_EXIV2_ALIASTARGET})

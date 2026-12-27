@@ -1,5 +1,5 @@
 #.rst:
-# FindHarfbuzz
+# FindHarfBuzz
 # ------------
 # Finds the HarfBuzz library
 #

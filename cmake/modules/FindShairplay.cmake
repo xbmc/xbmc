@@ -5,7 +5,7 @@
 #
 # This will define the following target:
 #
-#   Shairplay::Shairplay - The Shairplay library
+#   ${APP_NAME_LC}::Shairplay - The Shairplay library
 
 if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
 
