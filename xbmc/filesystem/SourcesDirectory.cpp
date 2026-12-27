@@ -90,7 +90,9 @@ bool CSourcesDirectory::GetDirectory(const std::vector<CMediaSource>& sources, C
     else if (VIDEO::IsVideoDb(*pItem) || MUSIC::IsMusicDb(*pItem) || pItem->IsPlugin() ||
              pItem->IsPath(ITEM::PLACEHOLDER::MUSIC_SEARCH))
       strIcon = ART::DEFAULT::FOLDER;
-    else if (NETWORK::IsRemote(*pItem))
+    // Includes mapped network drives. The disc checks below look for files on the drive, which
+    // blocks while its server is offline.
+    else if (NETWORK::IsRemote(*pItem) || share.m_iDriveType == SourceType::REMOTE)
       strIcon = ART::DEFAULT::NETWORK;
     else if (pItem->IsISO9660())
       strIcon = ART::DEFAULT::DVD_ROM;

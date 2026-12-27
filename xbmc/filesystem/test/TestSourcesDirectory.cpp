@@ -6,8 +6,15 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "FileItem.h"
+#include "FileItemList.h"
+#include "MediaSource.h"
 #include "filesystem/SourcesDirectory.h"
 #include "media/MediaSection.h"
+#include "utils/ArtTypes.h"
+#include "utils/DefaultArt.h"
+
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -33,4 +40,17 @@ TEST(TestSourcesDirectory, AnyOtherPathIsNoSection)
   EXPECT_FALSE(CSourcesDirectory::SectionOf("sources://add/"));
   EXPECT_FALSE(CSourcesDirectory::SectionOf("videodb://movies/"));
   EXPECT_FALSE(CSourcesDirectory::SectionOf("special://video/"));
+}
+
+TEST(TestSourcesDirectory, AMappedNetworkDriveGetsTheNetworkIcon)
+{
+  CMediaSource drive;
+  drive.strPath = "Z:\\";
+  drive.strName = "Z:";
+  drive.m_iDriveType = SourceType::REMOTE;
+
+  CFileItemList items;
+  ASSERT_TRUE(CSourcesDirectory{}.GetDirectory(std::vector<CMediaSource>{drive}, items));
+  ASSERT_EQ(items.Size(), 1);
+  EXPECT_EQ(items[0]->GetArt(KODI::ART::TYPE::ICON), KODI::ART::DEFAULT::NETWORK);
 }
