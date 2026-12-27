@@ -201,19 +201,15 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   lock.unlock();
 
   // restore active window
-  // The previous window may be missing or its ID may now identify a dialog.
-  // Neither can restore an initialized main window, even if Home remains in history.
   if (!m_bInitializing && currentWindowID != WINDOW_INVALID)
   {
-    const auto* previousWindow =
-        CServiceBroker::GetGUI()->GetWindowManager().GetWindow(currentWindowID);
-    if (!previousWindow || previousWindow->IsDialog())
+    auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const int target = windowManager.PrepareSkinReloadWindow(currentWindowID);
+    if (target != currentWindowID)
     {
-      CLog::Log(
-          LOGWARNING,
-          "Previous window {} is unavailable or is now a dialog after skin load; activating Home",
-          currentWindowID);
-      currentWindowID = WINDOW_HOME;
+      CLog::Log(LOGWARNING, "Cannot restore window {} after skin load; activating {}",
+                currentWindowID, target);
+      currentWindowID = target;
       currentFocusedControlID = -1;
     }
   }
@@ -242,8 +238,9 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     const int activeWindow = windowManager.GetActiveWindow();
     if (activeWindow == WINDOW_INVALID || !windowManager.GetWindow(activeWindow))
     {
-      CLog::Log(LOGWARNING, "Skin load left no valid active window; activating Home");
-      windowManager.ActivateWindow(WINDOW_HOME);
+      const int fallback = windowManager.PrepareSkinReloadWindow(activeWindow);
+      CLog::Log(LOGWARNING, "Skin load left no valid active window; activating {}", fallback);
+      windowManager.ActivateWindow(fallback);
     }
   }
 
