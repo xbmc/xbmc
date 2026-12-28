@@ -290,6 +290,9 @@ mergeInto(LibraryManager.library, {
     ['sourceopen', 'sourceopenpending', 'sourceclosed', 'sourceended', 'sourcedetached'].forEach(
         function(type) { TizenEmss.listen(source, emss, type, readyState); });
     TizenEmss.listen(source, emss, 'playbackpositionchanged', function(event) {
+      // During a seek, the TV reports the key frame that it decodes from.
+      if (video.seeking)
+        return;
       HEAPF64[(source.statePtr + TizenEmss.POSITION) >> 3] = event.playbackPosition;
       TizenEmss.signal(source);
     });
@@ -369,7 +372,8 @@ mergeInto(LibraryManager.library, {
       return -1;
     try
     {
-      source.emss.duration = isFinite(seconds) ? seconds : Infinity;
+      // The TV ignores seeks in a source of infinite duration.
+      source.emss.duration = isFinite(seconds) ? seconds : 4294967296;
       return 0;
     }
     catch (e)
@@ -458,6 +462,8 @@ mergeInto(LibraryManager.library, {
       return;
     TizenEmss.store(source, TizenEmss.ENDED, 0);
     source.video.currentTime = seconds;
+    // A position reported just before the seek may have replaced the target.
+    HEAPF64[(source.statePtr + TizenEmss.POSITION) >> 3] = seconds;
   },
 
   tizen_emss_append__deps : [ '$TizenEmss' ],
