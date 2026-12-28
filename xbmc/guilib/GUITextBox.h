@@ -42,10 +42,12 @@ public:
   void Process(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
   void Render() override;
   bool OnMessage(CGUIMessage& message) override;
+  void QueueAnimation(ANIMATION_TYPE animType) override;
   float GetHeight() const override;
   void SetMinHeight(float minHeight);
 
   void SetPageControl(int pageControl);
+  void SetResetOnLoad(bool resetOnLoad) { m_resetOnLoad = resetOnLoad; }
 
   bool CanFocus() const override;
   void SetInfo(const KODI::GUILIB::GUIINFO::CGUIInfoLabel &info);
@@ -95,6 +97,7 @@ protected:
   CAnimation *m_autoScrollRepeatAnim;
 
   int m_pageControl;
+  bool m_resetOnLoad{false};
 
   KODI::GUILIB::GUIINFO::CGUIInfoLabel m_info;
 };
