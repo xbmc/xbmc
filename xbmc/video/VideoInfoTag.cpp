@@ -685,6 +685,7 @@ void CVideoInfoTag::Archive(CArchive& ar)
     ar << m_strStatus;
     ar << m_strProductionCode;
     ar << m_firstAired;
+    ar << m_year;
     ar << m_strShowTitle;
     ar << m_strAlbum;
     ar << m_artist;
@@ -794,6 +795,7 @@ void CVideoInfoTag::Archive(CArchive& ar)
     ar >> m_strStatus;
     ar >> m_strProductionCode;
     ar >> m_firstAired;
+    ar >> m_year;
     ar >> m_strShowTitle;
     ar >> m_strAlbum;
     ar >> m_artist;
