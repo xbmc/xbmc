@@ -336,7 +336,23 @@ public:
   }
 
   // Check if a stream can match the user settings
-  bool relevant(const SelectionStream& ss) const { return !m_filter(ss); }
+  bool relevant(const SelectionStream& ss, bool onlySubtitle = false) const
+  {
+    if (!m_filter(ss))
+      return true;
+
+    // Media default can play foreign audio. A sole forced default in the UI language
+    // can still be intended for the viewer.
+    constexpr int flags = FLAG_FORCED | FLAG_DEFAULT;
+    if (!onlySubtitle || m_subStream >= 0 || !m_filter.IsPreferredForced() ||
+        STREAM_SOURCE_MASK(ss.source) != STREAM_SOURCE_DEMUX || (ss.flags & flags) != flags ||
+        !IsKnownLanguage(ss.language))
+      return false;
+
+    const auto& language = CLanguage::GetInstance();
+    return language.AudioPreference().Is(CLanguagePreference::Kind::MediaDefault) &&
+           ss.language.Matches(language.UI());
+  }
 
   bool operator()(const SelectionStream& lh, const SelectionStream& rh) const
   {
@@ -1176,7 +1192,8 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
   if (m_CurrentSubtitle.source == STREAM_SOURCE_VIDEOMUX)
     CloseStream(m_CurrentSubtitle, false);
 
-  for (const auto& stream : m_SelectionStreams.Get(StreamType::SUBTITLE, psp))
+  const auto subtitles = m_SelectionStreams.Get(StreamType::SUBTITLE, psp);
+  for (const auto& stream : subtitles)
   {
     if (OpenStream(m_CurrentSubtitle, stream.demuxerId, stream.id, stream.source))
     {
@@ -1185,7 +1202,7 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
       // video specific settings: respect the user's choice
       if (isDefaultVideosettings)
       {
-        if (!psp.relevant(stream))
+        if (!psp.relevant(stream, subtitles.size() == 1))
           visible = false;
 
         // Image type subtitles (e.g. VOBSUB) can support "forced" flag on overlays (images)
