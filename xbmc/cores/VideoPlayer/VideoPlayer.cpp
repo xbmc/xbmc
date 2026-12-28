@@ -1585,6 +1585,8 @@ void CVideoPlayer::Prepare()
       if (edit->action == EDL::Action::CUT)
       {
         starttime = edit->end;
+        // The clock can start a little before it, CheckAutoSceneSkip() must not seek to it again
+        m_Edl.SetLastEditTime(starttime);
         CLog::Log(LOGDEBUG, "{} - Start position set to end of first cut: {}", __FUNCTION__,
                   starttime.count());
 
@@ -2987,14 +2989,14 @@ void CVideoPlayer::CheckAutoSceneSkip()
       m_CurrentVideo.inited == false)
     return;
 
-  // m_State.time is refreshed only every 200 ms, so up to that much of a break would be shown
-  // before skipping it. Advance it by what the clock moved since, unless a seek lies in between.
-  std::chrono::milliseconds clock{GetTime()};
+  // m_State is refreshed only every 200 ms, so up to that much of a break would be shown before
+  // skipping it. Advance its time by what the clock moved since, unless a seek lies in between.
+  // The time without the cuts can't be used for that, as it stands still inside a cut.
+  std::chrono::milliseconds correctClock{llrint(m_State.timeInFile)};
   const double elapsed{GetCaughtUpClock() - m_stateClock};
   if (elapsed > 0 && elapsed < DVD_MSEC_TO_TIME(1000))
-    clock += std::chrono::milliseconds{llrint(DVD_TIME_TO_MSEC(elapsed))};
+    correctClock += std::chrono::milliseconds{llrint(DVD_TIME_TO_MSEC(elapsed))};
 
-  const std::chrono::milliseconds correctClock = m_Edl.GetTimeAfterRestoringCuts(clock);
   auto hasEdit = m_Edl.InEdit(correctClock);
 
   // The renderer shows pictures ahead of the clock by its display latency, and the picture on
@@ -3031,8 +3033,7 @@ void CVideoPlayer::CheckAutoSceneSkip()
   const auto& edit = hasEdit.value();
   if (edit->action == EDL::Action::CUT)
   {
-    if ((m_playSpeed > 0 && correctClock < (edit->start + 1s)) ||
-        (m_playSpeed < 0 && correctClock < (edit->end - 1s)))
+    if (m_playSpeed > 0 || (m_playSpeed < 0 && edit->end - edit->start > 1s))
     {
       // Seeking either goes to the start or the end of the cut depending on the play direction.
       std::chrono::milliseconds seek = m_playSpeed >= 0 ? m_Edl.GetNextPlayableTime(edit->end)
@@ -3055,12 +3056,12 @@ void CVideoPlayer::CheckAutoSceneSkip()
       }
 
       // Act - and log - only once per resolved target. This is re-entered on every pass for as
-      // long as the clock still resolves into the cut, which happens whenever playback sits at
-      // the end of a leading cut: that position maps back to the cut itself.
+      // long as the clock is still inside the cut, which it can be after the seek too: it can
+      // start a little before the end of the cut.
       if (m_Edl.GetLastEditTime() != seek)
       {
-        // Report correctClock, not clock: the edit boundaries are in raw source time, whereas
-        // clock has already had the preceding cuts removed and so would not line up with them.
+        // Report correctClock, not GetTime(): the edit boundaries are in raw source time, whereas
+        // GetTime() has already had the preceding cuts removed and so would not line up with them.
         CLog::Log(LOGDEBUG, "{} - Clock in EDL cut [{} - {}]: {}. Automatically skipping over.",
                   __FUNCTION__, StringUtils::MillisecondsToTimeString(edit->start),
                   StringUtils::MillisecondsToTimeString(edit->end),
@@ -3100,7 +3101,7 @@ void CVideoPlayer::CheckAutoSceneSkip()
     // marker for commbreak may be inaccurate. allow user to skip into break from the back
     const std::chrono::milliseconds seek = m_Edl.GetNextPlayableTime(edit->end);
 
-    // Compare against correctClock: edit->end is in raw source time, whereas clock has already
+    // Compare against correctClock: edit->end is in raw source time, whereas GetTime() has already
     // had the preceding cuts removed and would make this test progressively too permissive as
     // total cut time grows.
     if (m_playSpeed >= 0 && m_Edl.GetLastEditTime() != seek && correctClock < edit->end - 1s)
@@ -3109,7 +3110,7 @@ void CVideoPlayer::CheckAutoSceneSkip()
 
       if (m_SkipCommercials)
       {
-        // Report correctClock, not clock - see the equivalent note in the CUT branch above.
+        // Report correctClock, not GetTime() - see the equivalent note in the CUT branch above.
         CLog::Log(LOGDEBUG,
                   "{} - Clock in commercial break [{} - {}]: {}. Automatically skipping to next "
                   "playable point [{}].",
@@ -3777,6 +3778,7 @@ void CVideoPlayer::HandleMessages()
         if (offset < -1000)
           offset = -1000;
         m_State.time += offset;
+        m_State.timeInFile += offset;
         m_State.timestamp = m_clock.GetAbsoluteClock();
         m_stateClock = GetCaughtUpClock();
       }
@@ -6299,6 +6301,7 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     m_processInfo->SetStateRealtime(realtime);
   }
 
+  state.timeInFile = state.time;
   if (m_Edl.HasCuts())
   {
     state.time = static_cast<double>(
