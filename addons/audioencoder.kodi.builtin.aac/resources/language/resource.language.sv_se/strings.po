@@ -7,7 +7,7 @@ msgstr ""
 "Project-Id-Version: KODI Main\n"
 "Report-Msgid-Bugs-To: translations@kodi.tv\n"
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"PO-Revision-Date: 2025-04-05 11:29+0000\n"
+"PO-Revision-Date: 2026-12-26 14:13+0000\n"
 "Last-Translator: Daniel Nylander <daniel@danielnylander.se>\n"
 "Language-Team: Swedish <https://kodi.weblate.cloud/projects/kodi-core/audioencoder-kodi-builtin-aac/sv_se/>\n"
 "Language: sv_se\n"
@@ -15,7 +15,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.10.4\n"
+"X-Generator: Weblate 2026.12.2\n"
 
 msgctxt "Addon Summary"
 msgid "AAC Audio Encoder"
@@ -35,7 +35,7 @@ msgstr "Bitfrekvens"
 #: resources/settings.xml
 msgctxt "#30001"
 msgid "Select which bitrate to use for the AAC audio encoder for audio compression."
-msgstr "Välj vilken bitfrekvens som ska användas för AAC-ljudkodaren för ljudkomprimering."
+msgstr "Välj vilken bithastighet AAC-ljudkodaren ska använda vid ljudkomprimering."
 
 #. Value format for with bitrate edited field
 #: resources/settings.xml
