@@ -14,6 +14,7 @@
 #include "filesystem/File.h"
 #include "filesystem/IDirectory.h"
 #include "filesystem/NFSFile.h"
+#include "network/DNSNameCache.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
@@ -436,6 +437,7 @@ TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
           connection.join();
       });
 
+  CServiceBroker::RegisterDNSNameCache(std::make_shared<CDNSNameCache>());
   const CURL url("nfs://127.0.0.2/folder/file");
   for (const bool write : {false, true})
   {
@@ -455,6 +457,7 @@ TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
   stop = true;
   server.join();
   closesocket(listener);
+  CServiceBroker::UnregisterDNSNameCache();
 }
 
 /*!
@@ -475,6 +478,8 @@ protected:
       GTEST_SKIP() << "set KODI_TEST_NFS_ROOT and KODI_TEST_NFS_WRITE_ROOT to run against an NFS "
                       "export";
 
+    CServiceBroker::RegisterDNSNameCache(std::make_shared<CDNSNameCache>());
+
     const std::string name{::testing::UnitTest::GetInstance()->current_test_info()->name()};
     m_nfs = URIUtils::AddFileToFolder(nfs, name);
     URIUtils::AddSlashAtEnd(m_nfs);
@@ -488,6 +493,7 @@ protected:
   {
     if (!m_write.empty())
       RemoveTree(m_write);
+    CServiceBroker::UnregisterDNSNameCache();
   }
 
   //! Removes a folder and all it holds, which CDirectory::RemoveRecursive() doesn't over every
