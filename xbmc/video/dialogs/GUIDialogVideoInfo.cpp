@@ -13,6 +13,7 @@
 #include "FileItemList.h"
 #include "GUIPassword.h"
 #include "GUIUserMessages.h"
+#include "MediaSource.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
 #include "Util.h"
@@ -23,6 +24,7 @@
 #include "dialogs/GUIDialogYesNo.h"
 #include "dialogs/ImageChoices.h"
 #include "filesystem/Directory.h"
+#include "filesystem/SpecialProtocol.h"
 #include "filesystem/VideoDatabaseDirectory.h"
 #include "filesystem/VideoDatabaseDirectory/QueryParams.h"
 #include "guilib/GUIComponent.h"
@@ -1316,6 +1318,34 @@ bool DeleteVideoAssetFromDatabase(const CFileItem& item, bool unavailable)
 
   return VIDEO::LIBRARY::RemoveVideoAsset(tag.m_iFileId);
 }
+
+//! Whether the folder a disc lies in is the disc's own, and not one of videos that it lies among.
+//! It has to be below a folder whose content is set, which the library knows for every profile and
+//! drive, and not be a source itself or hold one.
+bool IsDiscsOwnFolder(const std::string& folder)
+{
+  std::string contentFolder;
+  if (!VIDEO::LIBRARY::WithDatabase([&folder, &contentFolder](CVideoDatabase& db)
+                                    { return db.GetSourcePath(folder, contentFolder); }) ||
+      URIUtils::PathEquals(contentFolder, folder, true))
+    return false;
+
+  CMediaSource own;
+  own.strPath = CSpecialProtocol::TranslatePath(folder);
+  std::vector<CMediaSource> ownFolder{own};
+  const auto isInFolder{[&ownFolder](const std::string& path)
+                        {
+                          bool isSourceName{false};
+                          return CUtil::GetMatchingSource(CSpecialProtocol::TranslatePath(path),
+                                                          ownFolder, isSourceName) >= 0;
+                        }};
+  std::vector<CMediaSource> sources{
+      CMediaSourceSettings::GetInstance().GetSources(MediaSection::VIDEO)};
+  CServiceBroker::GetMediaManager().GetRemovableDrives(sources);
+  return std::ranges::none_of(
+      sources, [&isInFolder](const CMediaSource& source)
+      { return isInFolder(source.strPath) || std::ranges::any_of(source.vecPaths, isInFolder); });
+}
 } // namespace
 
 bool CGUIDialogVideoInfo::CanDeleteVideoItem(const std::shared_ptr<CFileItem>& item)
@@ -1449,12 +1479,21 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
     std::string strDeletePath = item->GetVideoInfoTag()->GetPath();
 
     // Asked of the file as well, as the base of a disc in an archive is the folder of the archive
-    const bool canDelete{CUtil::SupportsDeleteAndRename(URIUtils::IsBlurayPath(strDeletePath)
-                                                            ? URIUtils::GetDiscFile(strDeletePath)
-                                                            : strDeletePath)};
+    const std::string file{URIUtils::IsBlurayPath(strDeletePath)
+                               ? URIUtils::GetDiscFile(strDeletePath)
+                               : strDeletePath};
+    bool canDelete{CUtil::SupportsDeleteAndRename(file)};
 
     if (URIUtils::IsBlurayPath(strDeletePath) || VIDEO::IsDVDFile(*item) || VIDEO::IsBDFile(*item))
+    {
       strDeletePath = URIUtils::GetDiscBase(strDeletePath);
+      if (!URIUtils::IsDiscImage(file))
+      {
+        // The folder of a disc without a VIDEO_TS or BDMV folder comes without a slash at its end
+        URIUtils::AddSlashAtEnd(strDeletePath);
+        canDelete = canDelete && IsDiscsOwnFolder(strDeletePath);
+      }
+    }
 
     // check if the file/directory can be deleted, and nothing else in the library plays from it
     if (canDelete && CUtil::SupportsDeleteAndRename(strDeletePath) &&
