@@ -88,15 +88,14 @@ private:
 CDiscDirectoryHelper::CDiscDirectoryHelper()
 {
   Reset();
-
-  m_minEpisodeDuration = std::chrono::milliseconds(CServiceBroker::GetSettingsComponent()
-                                                       ->GetAdvancedSettings()
-                                                       ->m_minimumEpisodePlaylistDuration *
-                                                   1000);
 }
 
 void CDiscDirectoryHelper::Reset()
 {
+  m_minEpisodeDuration = std::chrono::milliseconds(CServiceBroker::GetSettingsComponent()
+                                                       ->GetAdvancedSettings()
+                                                       ->m_minimumEpisodePlaylistDuration *
+                                                   1000);
   m_allEpisodes = AllEpisodes::SINGLE;
   m_isSpecial = IsSpecial::EPISODE;
   m_numEpisodes = 0;
@@ -437,6 +436,20 @@ bool ArePlayAllPlaylistClipsEpisodes(const ClipMap& clips,
   }
 
   return true;
+}
+
+// The minimum duration of an episode, lowered for episodes known to be no longer than that
+std::chrono::milliseconds LowerMinEpisodeDuration(const Episodes& episodesOnDisc,
+                                                  std::chrono::milliseconds minEpisodeDuration)
+{
+  std::chrono::milliseconds lowered{minEpisodeDuration};
+  for (const Episode& e : episodesOnDisc)
+  {
+    const std::chrono::milliseconds duration{e.duration * 1000ms};
+    if (e.iSeason > 0 && duration > 0ms && duration <= minEpisodeDuration)
+      lowered = std::min(lowered, duration * (100 - DURATION_TOLERANCE_PERCENT) / 100);
+  }
+  return lowered;
 }
 
 bool AnyEpisodeDurationKnown(const Episodes& episodesOnDisc)
@@ -1961,6 +1974,79 @@ void CDiscDirectoryHelper::UseSinglePlaylistMethod(int episodeIndex,
                                 .episodeDuration = episodeDuration});
 }
 
+void CDiscDirectoryHelper::UseShortEpisodesMethod(int episodeIndex,
+                                                  const Episodes& episodesOnDisc,
+                                                  const ClipMap& clips,
+                                                  const PlaylistMap& playlists)
+{
+  // The minimum duration is there to pass over extras, and with them it passes over episodes that
+  // are as short (example Paddington (1976) UK DVDs). If they are known to be, look for them with a
+  // lower one.
+  //
+  // Assumptions
+  //   1) There is a play all playlist, or there is exactly one playlist of the length of an episode
+  //      for each of them, in episode order, and no other that could be one, or a single playlist
+  //      holds them all. Otherwise nothing tells the episodes from extras
+  //   2) There is no special, as that could be any of them
+  const std::chrono::milliseconds lowered{
+      LowerMinEpisodeDuration(episodesOnDisc, m_minEpisodeDuration)};
+  if (m_numSpecials > 0 || lowered >= m_minEpisodeDuration)
+    return;
+
+  CLog::LogF(LOGDEBUG, "Using short episodes method with a minimum duration of {}",
+             static_cast<int>(lowered.count() / 1000));
+  m_minEpisodeDuration = lowered;
+  FindPlayAllPlaylists(clips, playlists, episodesOnDisc);
+  if (m_playAllPlaylists.size() == 1)
+    UsePlayAllPlaylistMethod(episodeIndex, playlists);
+  else
+  {
+    PlaylistMap episodePlaylists;
+    std::vector<CandidatePlaylistInformation> group;
+    bool isOtherPossible{false};
+    std::set<std::pair<int64_t, std::vector<unsigned int>>> seenPlaylists;
+    for (const auto& [playlist, information] : playlists)
+    {
+      if (m_playAllPlaylists.contains(playlist) ||
+          !seenPlaylists.insert({information.duration.count(), information.clips}).second)
+        continue;
+
+      const bool isShort{information.duration < m_minEpisodeDuration};
+      if (isShort || !MatchesAnyEpisodeDuration(episodesOnDisc, information.duration))
+      {
+        // It could still be an episode whose duration is well off or, unless it is as short as a
+        // logo or menu, is not known yet
+        isOtherPossible |= std::ranges::any_of(
+            episodesOnDisc,
+            [&information, isShort](const Episode& e)
+            {
+              return (e.duration == 0 && !isShort) ||
+                     CheckDurationsWithinTolerance(e.duration * 1000ms, information.duration,
+                                                   DURATION_TOLERANCE_SCRAPED_PERCENT);
+            });
+        continue;
+      }
+
+      episodePlaylists.try_emplace(playlist, information);
+      group.emplace_back(CandidatePlaylistInformation{
+          .playlist = playlist,
+          .duration = information.duration,
+          .chapters = static_cast<unsigned int>(information.chapters.size()),
+          .clips = information.clips,
+          .languages = information.languages});
+    }
+
+    if (group.empty())
+      UseSinglePlaylistMethod(episodeIndex, episodesOnDisc, clips, playlists);
+    else if (group.size() == m_numEpisodes && !isOtherPossible &&
+             PlaylistsMatchEpisodeDurationsInOrder(episodePlaylists, episodesOnDisc))
+      GetPlaylistsFromGroup(episodeIndex, group);
+  }
+
+  ChooseSingleBestPlaylist(episodesOnDisc);
+  AddIdenticalPlaylists(playlists);
+}
+
 void CDiscDirectoryHelper::ChooseSingleBestPlaylist(const Episodes& episodesOnDisc)
 {
   // Rebuild candidatePlaylists
@@ -2457,6 +2543,8 @@ bool CDiscDirectoryHelper::GetEpisodePlaylists(
   FindGroups(playlists, episodesOnDisc);
   FindRelaxedPlayAllPlaylists(playlists); // Uses m_allGroups
   FindCandidatePlaylists(episodesOnDisc, episodeIndex, clips, playlists);
+  if (m_candidatePlaylists.empty())
+    UseShortEpisodesMethod(episodeIndex, episodesOnDisc, clips, playlists);
   FindSpecials(playlists);
   EndEpisodePlaylistSearch();
   PopulateEpisodeFileItems(url, items, allTitles, episodeIndex, episodesOnDisc, playlists);
@@ -2586,6 +2674,14 @@ bool CDiscDirectoryHelper::GetAllEpisodePlaylists(
 
     InitialiseEpisodePlaylistSearch(ALL_PLAYLISTS, episodesOnDisc);
     FindPlayAllPlaylists(clips, playlistMap, episodesOnDisc);
+
+    // Shorter episodes are listed as well. With their minimum duration there may be others
+    if (const auto lowered{LowerMinEpisodeDuration(episodesOnDisc, m_minEpisodeDuration)};
+        lowered < m_minEpisodeDuration)
+    {
+      m_minEpisodeDuration = lowered;
+      FindPlayAllPlaylists(clips, playlistMap, episodesOnDisc);
+    }
   }
 
   std::vector<PlaylistInformation> playlists;

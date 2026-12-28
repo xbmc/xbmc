@@ -487,6 +487,10 @@ private:
                                const Episodes& episodesOnDisc,
                                const ClipMap& clips,
                                const PlaylistMap& playlists);
+  void UseShortEpisodesMethod(int episodeIndex,
+                              const Episodes& episodesOnDisc,
+                              const ClipMap& clips,
+                              const PlaylistMap& playlists);
   void ChooseSingleBestPlaylist(const Episodes& episodesOnDisc);
   void AddIdenticalPlaylists(const PlaylistMap& playlists);
   void FindCandidatePlaylists(const Episodes& episodesOnDisc,
