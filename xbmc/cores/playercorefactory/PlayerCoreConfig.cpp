@@ -13,6 +13,9 @@
 #include "cores/RetroPlayer/RetroPlayer.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
 #include "cores/paplayer/PAPlayer.h"
+#if defined(TARGET_DARWIN_OSX)
+#include "cores/AVFoundationPlayer/AVFoundationPlayer.h"
+#endif
 #ifdef HAS_UPNP
 #include "network/upnp/UPnPPlayer.h"
 #endif
@@ -77,6 +80,12 @@ std::shared_ptr<IPlayer> CPlayerCoreConfig::CreatePlayer(IPlayerCallback& callba
   {
     player = std::make_shared<CExternalPlayer>(callback);
   }
+#if defined(TARGET_DARWIN_OSX)
+  else if (m_type.compare("avfoundation") == 0)
+  {
+    player = std::make_shared<CAVFoundationPlayer>(callback);
+  }
+#endif
 
 #if defined(HAS_UPNP)
   else if (m_type.compare("remote") == 0)

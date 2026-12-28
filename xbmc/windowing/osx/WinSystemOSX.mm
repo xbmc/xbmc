@@ -45,6 +45,7 @@
 #include <mutex>
 
 #import <IOKit/graphics/IOGraphicsLib.h>
+#import <QuartzCore/QuartzCore.h>
 
 using namespace KODI;
 using namespace MESSAGING;
@@ -578,6 +579,7 @@ CWinSystemOSX::CWinSystemOSX() : CWinSystemBase(), m_lostDeviceTimer(this)
 {
   m_appWindow = nullptr;
   m_glView = nullptr;
+  m_avUnderlayView = nullptr;
   m_lastDisplayNr = -1;
   m_refreshRate = 0.0;
   m_delayDispReset = false;
@@ -721,7 +723,7 @@ bool CWinSystemOSX::CreateNewWindow(const std::string& name, bool fullScreen, RE
                                                                  defaultSize:size];
 
     m_appWindow = m_appWindowController.window;
-    m_glView = m_appWindow.contentView;
+    m_glView = [(XBMCWindowControllerMacOS*)m_appWindowController glView];
     bounds = m_appWindow.contentView.bounds;
   });
 
@@ -787,6 +789,11 @@ bool CWinSystemOSX::DestroyWindowInternal()
   if (m_appWindow)
   {
     dispatch_sync(dispatch_get_main_queue(), ^{
+      if (m_avUnderlayView)
+      {
+        [m_avUnderlayView removeFromSuperview];
+        m_avUnderlayView = nil;
+      }
       [m_appWindow setContentView:nil];
       [[m_appWindowController window] close];
     });
@@ -875,7 +882,7 @@ bool CWinSystemOSX::ResizeWindow(int newWidth, int newHeight, int newLeft, int n
 
   __block OSXGLView* view;
   dispatch_sync(dispatch_get_main_queue(), ^{
-    view = m_appWindow.contentView;
+    view = m_glView;
   });
 
   if (newWidth < 0)
@@ -1291,10 +1298,10 @@ void CWinSystemOSX::MoveToScreen(unsigned int screenIdx)
 CGLContextObj CWinSystemOSX::GetCGLContextObj()
 {
   __block CGLContextObj cglcontex = nullptr;
-  if (m_appWindow)
+  if (m_glView)
   {
     dispatch_sync(dispatch_get_main_queue(), ^{
-      cglcontex = [(OSXGLView*)m_appWindow.contentView getGLContextObj];
+      cglcontex = [m_glView getGLContextObj];
     });
   }
 
@@ -1308,14 +1315,70 @@ NSOpenGLContext* CWinSystemOSX::GetNSOpenGLContext() const
 
 bool CWinSystemOSX::FlushBuffer()
 {
-  if (m_appWindow)
+  if (m_glView)
   {
     dispatch_sync(dispatch_get_main_queue(), ^{
-      [m_appWindow.contentView FlushBuffer];
+      [m_glView FlushBuffer];
     });
   }
 
   return true;
+}
+
+void CWinSystemOSX::AttachVideoUnderlayLayer(void* calayer)
+{
+  if (!m_appWindow || !m_glView || !calayer)
+    return;
+
+  auto attachBlock = ^{
+    if (m_avUnderlayView)
+    {
+      [m_avUnderlayView removeFromSuperview];
+      m_avUnderlayView = nil;
+    }
+
+    NSView* container = m_appWindow.contentView;
+    if (!container)
+      return;
+
+    CALayer* layer = (__bridge CALayer*)calayer;
+    NSView* underlay = [[NSView alloc] initWithFrame:container.bounds];
+    underlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    // Layer-hosting view: setting layer before wantsLayer keeps layer.frame synced to view bounds
+    underlay.layer = layer;
+    underlay.wantsLayer = YES;
+
+    [container addSubview:underlay positioned:NSWindowBelow relativeTo:m_glView];
+    m_avUnderlayView = underlay;
+    [m_glView setTransparent:YES];
+    [m_appWindow makeFirstResponder:m_glView];
+  };
+
+  if ([NSThread isMainThread])
+    attachBlock();
+  else
+    dispatch_sync(dispatch_get_main_queue(), attachBlock);
+}
+
+void CWinSystemOSX::DetachVideoUnderlayLayer()
+{
+  if (!m_appWindow || !m_glView)
+    return;
+
+  auto detachBlock = ^{
+    if (m_avUnderlayView)
+    {
+      [m_avUnderlayView removeFromSuperview];
+      m_avUnderlayView = nil;
+    }
+    [m_glView setTransparent:NO];
+    [m_appWindow makeFirstResponder:m_glView];
+  };
+
+  if ([NSThread isMainThread])
+    detachBlock();
+  else
+    dispatch_sync(dispatch_get_main_queue(), detachBlock);
 }
 
 #pragma mark - Vsync

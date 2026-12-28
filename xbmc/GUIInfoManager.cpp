@@ -2067,8 +2067,16 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     @return **True** when screensaver on idle is disabled.
 ///     <p>
 ///   }
+///   \table_row3{   <b>`System.HasAVFoundationPlayer`</b>,
+///                  \anchor System_HasAVFoundationPlayer
+///                  _boolean_,
+///     @return **True** when Kodi is built with the native macOS AVFoundationPlayer core.
+///     <p>
+///     @skinning_v22 **[New Boolean Condition]** \link System_HasAVFoundationPlayer `System.HasAVFoundationPlayer`\endlink
+///     <p>
+///   }
 // clang-format off
-constexpr std::array<InfoMap, 77> system_labels = {{
+constexpr std::array<InfoMap, 78> system_labels = {{
     {"hasnetwork",              SYSTEM_ETHERNET_LINK_ACTIVE},
     {"hasmediadvd",             SYSTEM_MEDIA_DVD},
     {"hasmediaaudiocd",         SYSTEM_MEDIA_AUDIO_CD},
@@ -2090,6 +2098,7 @@ constexpr std::array<InfoMap, 77> system_labels = {{
     {"cansuspend",              SYSTEM_CAN_SUSPEND},
     {"canhibernate",            SYSTEM_CAN_HIBERNATE},
     {"canreboot",               SYSTEM_CAN_REBOOT},
+    {"hasavfoundationplayer",   SYSTEM_HAS_AVFOUNDATION_PLAYER},
     {"screensaveractive",       SYSTEM_SCREENSAVER_ACTIVE},
     {"dpmsactive",              SYSTEM_DPMS_ACTIVE},
     {"cputemperature",          SYSTEM_CPU_TEMPERATURE}, // labels from here

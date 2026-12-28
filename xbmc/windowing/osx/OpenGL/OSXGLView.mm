@@ -235,4 +235,14 @@
   [m_glcontext makeCurrentContext];
   [m_glcontext flushBuffer];
 }
+
+- (void)setTransparent:(BOOL)transparent
+{
+  assert(m_glcontext);
+  GLint opaque = transparent ? 0 : 1;
+  [m_glcontext setValues:&opaque forParameter:NSOpenGLContextParameterSurfaceOpacity];
+  if (self.layer)
+    self.layer.opaque = !transparent;
+  [m_glcontext update];
+}
 @end
