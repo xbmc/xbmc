@@ -14,6 +14,7 @@
 #include "filesystem/File.h"
 #include "filesystem/IDirectory.h"
 #include "filesystem/NFSFile.h"
+#include "network/DNSNameCache.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
@@ -181,6 +182,32 @@ TEST_F(TestNfsContextPool, ContextInConstantUseIsReplacedWithoutReads)
 
   Checkout(KEY, MAX_CONTEXTS, now + 70s);
   EXPECT_EQ(2u, m_created);
+}
+
+// As when the file cache or the keep alive goes on trying to read on a lost connection
+TEST_F(TestNfsContextPool, OnlyReadsThatSucceedKeepAContext)
+{
+  const auto now = std::chrono::steady_clock::now();
+  CNfsContextLease file = Checkout(KEY, 1, now);
+  file->resetKeepAlive(nullptr, now + 50s, now + 50s);
+  file->resetKeepAlive(nullptr, now + 40s, now + 90s); // read ahead before a pause
+  file->resetKeepAlive(nullptr, {}, now + 100s); // failed
+  file.Reset();
+
+  Checkout(KEY, 1, now + 105s);
+  EXPECT_EQ(1u, m_created);
+  Checkout(KEY, 1, now + 115s);
+  EXPECT_EQ(2u, m_created);
+}
+
+TEST_F(TestNfsContextPool, AKeepAliveComesSoonerAfterOneThatFailed)
+{
+  const auto now = std::chrono::steady_clock::now();
+  const CNfsContextLease file = Checkout(KEY, 1, now);
+  file->resetKeepAlive(nullptr, now, now);
+  EXPECT_TRUE(m_pool.GetKeepAlivesDue(now + 40s).empty());
+  file->resetKeepAlive(nullptr, {}, now + 50s);
+  EXPECT_EQ(1u, m_pool.GetKeepAlivesDue(now + 70s).size());
 }
 
 TEST_F(TestNfsContextPool, StaleContextWithUsersIsKept)
@@ -410,6 +437,7 @@ TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
           connection.join();
       });
 
+  CServiceBroker::RegisterDNSNameCache(std::make_shared<CDNSNameCache>());
   const CURL url("nfs://127.0.0.2/folder/file");
   for (const bool write : {false, true})
   {
@@ -429,6 +457,7 @@ TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
   stop = true;
   server.join();
   closesocket(listener);
+  CServiceBroker::UnregisterDNSNameCache();
 }
 
 /*!
@@ -449,6 +478,8 @@ protected:
       GTEST_SKIP() << "set KODI_TEST_NFS_ROOT and KODI_TEST_NFS_WRITE_ROOT to run against an NFS "
                       "export";
 
+    CServiceBroker::RegisterDNSNameCache(std::make_shared<CDNSNameCache>());
+
     const std::string name{::testing::UnitTest::GetInstance()->current_test_info()->name()};
     m_nfs = URIUtils::AddFileToFolder(nfs, name);
     URIUtils::AddSlashAtEnd(m_nfs);
@@ -462,6 +493,7 @@ protected:
   {
     if (!m_write.empty())
       RemoveTree(m_write);
+    CServiceBroker::UnregisterDNSNameCache();
   }
 
   //! Removes a folder and all it holds, which CDirectory::RemoveRecursive() doesn't over every
