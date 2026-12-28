@@ -10694,9 +10694,23 @@ int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist, const st
     if (strAlbum.empty() && strTitle.empty())
     { // we want to return matching artists only
       if (checkPathAuthorization)
-        strSQL=PrepareSQL("SELECT DISTINCT actor.actor_id, path.strPath FROM actor INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo INNER JOIN files ON files.idFile=musicvideo.idFile INNER JOIN path ON path.idPath=files.idPath WHERE actor_link.media_type='musicvideo' AND actor.name like '%s'", strArtist.c_str());
+        strSQL = PrepareSQL("SELECT DISTINCT actor.actor_id, path.strPath "
+                            "FROM actor "
+                            "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
+                            "  INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo "
+                            "  INNER JOIN files ON files.idFile=musicvideo.idFile "
+                            "  INNER JOIN path ON path.idPath=files.idPath "
+                            "WHERE actor_link.media_type='%s' "
+                            "AND actor.name like '%s'",
+                            NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(), strArtist.c_str());
       else
-        strSQL=PrepareSQL("SELECT DISTINCT actor.actor_id FROM actor INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id WHERE actor_link.media_type='musicvideo' AND actor.name LIKE '%s'", strArtist.c_str());
+        strSQL = PrepareSQL("SELECT DISTINCT actor.actor_id "
+                            "FROM actor "
+                            "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
+                            "  INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo "
+                            "WHERE actor_link.media_type='%s' "
+                            "AND actor.name LIKE '%s'",
+                            NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(), strArtist.c_str());
     }
     else
     { // we want to return the matching musicvideo
@@ -10707,25 +10721,27 @@ int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist, const st
                             "  INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo "
                             "  INNER JOIN files ON files.idFile=musicvideo.idFile "
                             "  INNER JOIN path ON path.idPath=files.idPath "
-                            "WHERE actor_link.media_type='musicvideo' "
+                            "WHERE actor_link.media_type='%s' "
                             "AND musicvideo.c%02d LIKE '%s' "
                             "AND musicvideo.c%02d LIKE '%s' "
                             "AND actor.name LIKE '%s'",
-                            VIDEODB_ID_MUSICVIDEO_ALBUM, strAlbum.c_str(),
-                            VIDEODB_ID_MUSICVIDEO_TITLE, strTitle.c_str(), strArtist.c_str());
+                            NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(), VIDEODB_ID_MUSICVIDEO_ALBUM,
+                            strAlbum.c_str(), VIDEODB_ID_MUSICVIDEO_TITLE, strTitle.c_str(),
+                            strArtist.c_str());
       else
         strSQL = PrepareSQL("SELECT musicvideo.idMVideo "
-                            "FROM musicvideo "
-                            "  JOIN actor_link ON actor_link.media_id=musicvideo.idMVideo AND "
-                            "actor_link.media_type='musicvideo' "
-                            "  JOIN actor on actor.actor_id=actor_link.actor_id "
-                            "WHERE musicvideo.c%02d LIKE '%s' "
+                            "FROM actor "
+                            "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
+                            "  INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo "
+                            "WHERE actor_link.media_type='%s' "
                             "AND musicvideo.c%02d LIKE '%s' "
-                            "AND actor.name like '%s'",
-                            VIDEODB_ID_MUSICVIDEO_ALBUM, strAlbum.c_str(),
-                            VIDEODB_ID_MUSICVIDEO_TITLE, strTitle.c_str(), strArtist.c_str());
+                            "AND musicvideo.c%02d LIKE '%s' "
+                            "AND actor.name LIKE '%s'",
+                            NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(), VIDEODB_ID_MUSICVIDEO_ALBUM,
+                            strAlbum.c_str(), VIDEODB_ID_MUSICVIDEO_TITLE, strTitle.c_str(),
+                            strArtist.c_str());
     }
-    m_pDS->query( strSQL );
+    m_pDS->query(strSQL);
 
     if (m_pDS->eof())
       return -1;

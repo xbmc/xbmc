@@ -1061,6 +1061,7 @@ TEST_F(TestVideoDatabase, MusicVideoMatchingArtistTitleAlbum)
   profile.SetLocks(origLocks);
   sources = origSources;
 }
+
 TEST_F(TestVideoDatabase, AMusicVideoAlbumListingIsNotDuplicatedWhenRepeated)
 {
   CVideoInfoTag tag{Tag("/musicvideos/Song.mkv")};
