@@ -109,6 +109,22 @@ XBPython::XBPython()
   CHTTPPythonWsgiInvoker::GlobalInitializeModules();
 #endif
 
+#if !defined(TARGET_WINDOWS)
+  // Add-ons expect UTF-8. Py_Initialize() on its own leaves the encoding of open() to LC_CTYPE,
+  // which on Linux is "C", so ASCII, if the locale of Kodi's language and region isn't installed
+  // (CLangInfo::CRegion::SetGlobalLocale()). File names are ASCII there if Kodi is started without
+  // a locale. One letter like "ü" then makes open() fail or comes out broken in a file name.
+  PyPreConfig preConfig;
+  PyPreConfig_InitPythonConfig(&preConfig);
+  preConfig.parse_argv = 0;
+  preConfig.coerce_c_locale = 0;
+  preConfig.utf8_mode = 1;
+  const PyStatus status = Py_PreInitialize(&preConfig);
+  if (PyStatus_Exception(status))
+    CLog::Log(LOGERROR, "python: UTF-8 mode is not available: {}",
+              status.err_msg ? status.err_msg : "");
+#endif
+
   Py_Initialize();
 
   // a module adopts types shared with the others only on its first init, so
