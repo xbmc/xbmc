@@ -170,6 +170,9 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     // incorrect plane cleanup on subsequent video playback.
     m_req->CacheProperties();
 
+    if (rendered)
+      m_flipFailed = false;
+
     if (m_atomicRequestQueue.size() > 1)
       m_atomicRequestQueue.pop_front();
   }
@@ -193,6 +196,8 @@ void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, boo
 
   if (rendered)
   {
+    m_flipFailed = true; // cleared once the commit succeeds
+
     drm_fb = CDRMUtils::DrmFbGetFromBo(bo);
     if (!drm_fb)
     {

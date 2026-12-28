@@ -100,6 +100,11 @@ public:
     return std::exchange(m_outFenceFd, fd);
   }
 
+  /**
+   * @brief Whether the last rendered frame failed to reach the screen. Clears the state.
+   */
+  bool TakeFlipFailed() { return std::exchange(m_flipFailed, false); }
+
 protected:
   bool OpenDrm(bool needConnector);
   drm_fb* DrmFbGetFromBo(struct gbm_bo* bo);
@@ -120,6 +125,7 @@ protected:
   int m_inFenceFd{-1};
   int m_outFenceFd{-1};
   std::atomic<bool> m_lastFlipNonBlocking{false};
+  bool m_flipFailed{false};
 
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 

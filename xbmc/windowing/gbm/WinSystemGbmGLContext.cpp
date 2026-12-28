@@ -149,11 +149,15 @@ void CWinSystemGbmGLContext::PresentRender(bool rendered, bool videoLayer)
       if (async)
       {
         int fd = m_DRM->TakeOutFenceFd();
+        const bool flipFailed = m_DRM->TakeFlipFailed();
         if (fd != -1)
         {
           m_eglFence->CreateKMSFence(fd);
-          m_eglFence->WaitSyncGPU();
+          if (flipFailed || m_previousCommitUnfenced ||
+              m_GBM->GetDevice().GetSurface().ReleasedBufferInUse())
+            m_eglFence->WaitSyncGPU();
         }
+        m_previousCommitUnfenced = flipFailed || fd == -1;
       }
 #endif
 

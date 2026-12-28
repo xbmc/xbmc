@@ -63,6 +63,12 @@ protected:
 
   std::unique_ptr<KODI::UTILS::EGL::CEGLFence> m_eglFence;
 
+  /**
+   * @brief Whether the last commit checked failed or gave no out-fence, so the next
+   * LockFrontBuffer() may have released the buffer still on screen.
+   */
+  bool m_previousCommitUnfenced{false};
+
   struct delete_CVaapiProxy
   {
     void operator()(CVaapiProxy* p) const;
