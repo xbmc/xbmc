@@ -3247,8 +3247,9 @@ void CVideoPlayer::OnExit()
   m_pSubtitleDemuxer.reset();
   m_subtitleDemuxerMap.clear();
   m_pCCDemuxer.reset();
+  // Whoever still holds it frees it. Throwing here would leave playback without an end
   if (m_pInputStream.use_count() > 1)
-    throw std::runtime_error("m_pInputStream reference count is greater than 1");
+    CLog::LogF(LOGERROR, "m_pInputStream reference count is greater than 1");
   m_pInputStream.reset();
 
   // clean up all selection streams

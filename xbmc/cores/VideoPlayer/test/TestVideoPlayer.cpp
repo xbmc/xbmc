@@ -18,6 +18,7 @@
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
 #include "filesystem/File.h"
+#include "guilib/test/TestGUIStubs.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
@@ -159,6 +160,7 @@ public:
     m_CurrentSubtitle.source = source;
     m_CurrentSubtitle.demuxerId = -1;
   }
+  void InvokeOnExit() { OnExit(); }
   void InvokeUpdateContentState() { UpdateContentState(); }
   void InvokeForgetSubtitleSelection() { ForgetSubtitleSelection(); }
   void SetHasVideo(bool hasVideo) { m_HasVideo = hasVideo; }
@@ -1057,6 +1059,39 @@ TEST_F(TestVideoPlayer, NoSettingsAreSavedForADiscClosedBeforeATitlePlayed)
 
   ASSERT_TRUE(callback.m_closedEvent.Wait(5s));
   EXPECT_EQ("", callback.m_settingsFor);
+}
+
+namespace
+{
+class CEndedCallback : public CTestPlayerCallback
+{
+public:
+  void OnPlayBackEnded() override { m_endedEvent.Set(); }
+
+  CEvent m_endedEvent;
+};
+} // namespace
+
+// OnAction() holds the input stream for a moment, which must not keep playback from ending
+TEST_F(TestVideoPlayer, PlaybackEndsWhileItsInputStreamIsHeld)
+{
+  KODI::GUILIB::TEST::CTestWinSystem winSystem;
+  CServiceBroker::RegisterWinSystem(&winSystem);
+  {
+    CEndedCallback callback;
+    CTestVideoPlayer player(callback);
+    const CFileItem item{"/movies/Film/Film.iso", false};
+    player.SetItem(item);
+    const auto held{std::make_shared<CTestDiscInputStream>(item, "")};
+    player.SetInputStream(held);
+
+    EXPECT_NO_THROW(player.InvokeOnExit());
+
+    EXPECT_FALSE(player.IsPlaying());
+    EXPECT_TRUE(callback.m_endedEvent.Wait(5s));
+    EXPECT_EQ(1, held.use_count());
+  }
+  CServiceBroker::UnregisterWinSystem();
 }
 
 // A playlist opened on its own, eg. a short extra, is what played, so it keeps its settings
