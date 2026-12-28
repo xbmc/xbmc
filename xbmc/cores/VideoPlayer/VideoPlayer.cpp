@@ -337,7 +337,8 @@ public:
   PredicateSubtitlePriority(const CLanguageTag& playedAudioLang,
                             const CVideoSettings& settings,
                             const std::vector<SelectionStream>& subtitles)
-    : m_filter(playedAudioLang, settings.m_SubtitleStream), m_subStream(settings.m_SubtitleStream)
+    : m_filter(playedAudioLang, settings.m_SubtitleStream),
+      m_subStream(settings.m_SubtitleStream)
   {
     // A stream refresh must not undo the forced subtitle choice made on an audio switch.
     if (settings.m_AudioStream >= 0 || m_subStream >= 0 || !m_filter.IsPreferredForced() ||
@@ -345,10 +346,9 @@ public:
       return;
 
     // In-band captions can appear late. They do not compete with a sole forced default.
-    const auto tracks = std::ranges::count_if(subtitles, [](const SelectionStream& stream)
-    {
-      return STREAM_SOURCE_MASK(stream.source) != STREAM_SOURCE_VIDEOMUX;
-    });
+    const auto tracks = std::ranges::count_if(
+        subtitles, [](const SelectionStream& stream)
+        { return STREAM_SOURCE_MASK(stream.source) != STREAM_SOURCE_VIDEOMUX; });
     if (tracks != 1)
       return;
 
