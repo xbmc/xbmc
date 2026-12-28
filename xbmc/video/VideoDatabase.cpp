@@ -10678,7 +10678,9 @@ unsigned int CVideoDatabase::GetRandomMusicVideoIDs(const std::string& strWhere,
   return 0;
 }
 
-int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist, const std::string& strAlbum, const std::string& strTitle)
+int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist,
+                                          const std::string& strAlbum,
+                                          const std::string& strTitle)
 {
   try
   {
@@ -10687,13 +10689,13 @@ int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist, const st
     if (nullptr == m_pDS)
       return -1;
 
-    const bool checkPathAuthorization{m_profileManager.GetMasterProfile().getLockMode() !=
-                                          LockMode::EVERYONE &&
-                                      !g_passwordManager.bMasterUser};
+    const bool needPathAuthCheck{m_profileManager.GetMasterProfile().getLockMode() !=
+                                     LockMode::EVERYONE &&
+                                 !g_passwordManager.bMasterUser};
     std::string strSQL;
     if (strAlbum.empty() && strTitle.empty())
     { // we want to return matching artists only
-      if (checkPathAuthorization)
+      if (needPathAuthCheck)
         strSQL = PrepareSQL("SELECT DISTINCT actor.actor_id, path.strPath "
                             "FROM actor "
                             "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
@@ -10714,7 +10716,7 @@ int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist, const st
     }
     else
     { // we want to return the matching musicvideo
-      if (checkPathAuthorization)
+      if (needPathAuthCheck)
         strSQL = PrepareSQL("SELECT musicvideo.idMVideo, path.strPath "
                             "FROM actor "
                             "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
@@ -10743,20 +10745,22 @@ int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist, const st
     }
     m_pDS->query(strSQL);
 
-    if (m_pDS->eof())
-      return -1;
-
-    if (checkPathAuthorization)
-      if (!g_passwordManager.IsDatabasePathUnlocked(m_pDS->fv("path.strPath").get_asString(),
+    int result{-1};
+    while (!m_pDS->eof())
+    {
+      if (!needPathAuthCheck ||
+          g_passwordManager.IsDatabasePathUnlocked(
+              m_pDS->fv("path.strPath").get_asString(),
               CMediaSourceSettings::GetInstance().GetSources(MediaSection::VIDEO)))
       {
-        m_pDS->close();
-        return -1;
+        result = m_pDS->fv(0).get_asInt();
+        break;
       }
+      m_pDS->next();
+    }
 
-    int lResult = m_pDS->fv(0).get_asInt();
     m_pDS->close();
-    return lResult;
+    return result;
   }
   catch (...)
   {

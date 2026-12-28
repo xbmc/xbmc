@@ -933,14 +933,15 @@ public:
 
   /*!
    * \brief Return music video-based information for music to music video linkups.
-   *        - Artist name provided, blank album and title: return the video database actor id of the
-   *          first music video matching by artist name.
-   *        - Artist name, album and title provided: return the video database music video id of the
-   *          first music video matching the name, album and title.
+   *        Music videos that are not allowed by the current profile are not considered.
+   *        - Artist name provided, blank album and title: return the video database actor id of
+   *          the first music video matching by artist name.
+   *        - Artist name, album and title provided: return the video database music video id of
+   *          the first music video matching the name, album and title.
    * \param strArtist[in] Artist name to lookup
    * \param strAlbum[in] Album name to lookup
    * \param strTitle[in] Title to lookup
-   * \return actor id or music video id as explained in function description, -1 for no match or errors
+   * \return actor id or music video id, -1 when there is no match or errors
    */
   int GetMatchingMusicVideo(const std::string& strArtist, const std::string& strAlbum = "", const std::string& strTitle = "");
 
