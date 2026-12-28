@@ -1361,10 +1361,6 @@ void CPeripheralCecAdapter::CecSourceActivated(void* cbParam,
     bool bPausedAndActivated =
         activated == 1 && adapter->m_bPlaybackPaused &&
         ((pSlideShow && pSlideShow->IsPaused()) || (appPlayer && appPlayer->IsPausedPlayback()));
-    if (bPlayingAndDeactivated)
-      adapter->m_bPlaybackPaused = true;
-    else if (bPausedAndActivated)
-      adapter->m_bPlaybackPaused = false;
 
     if ((bPlayingAndDeactivated || bPausedAndActivated) &&
         adapter->GetSettingInt("pause_or_stop_playback_on_deactivate") == LOCALISED_ID_PAUSE)
@@ -1384,7 +1380,16 @@ void CPeripheralCecAdapter::CecSourceActivated(void* cbParam,
       else
         CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_STOP);
     }
+
+    // The above also runs without a player, and not everything can be paused. Remember only a pause
+    // that worked, or a later pause of the user would be undone.
+    if (bPlayingAndDeactivated)
+      adapter->m_bPlaybackPaused =
+          pSlideShow ? pSlideShow->IsPaused() : appPlayer->IsPausedPlayback();
   }
+
+  if (activated == 1)
+    adapter->m_bPlaybackPaused = false;
 }
 
 void CPeripheralCecAdapter::CecLogMessage(void* cbParam, const cec_log_message* message)
