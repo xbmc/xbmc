@@ -1806,6 +1806,7 @@ void CVideoPlayer::Process()
     CDemuxStream *pStream = NULL;
     const auto readStart = std::chrono::steady_clock::now();
     ReadPacket(pPacket, pStream);
+    ExtendSyncWait(std::chrono::steady_clock::now() - readStart);
     if (pPacket && !pStream)
     {
       const auto now = std::chrono::steady_clock::now();
@@ -1872,6 +1873,8 @@ void CVideoPlayer::Process()
           m_State.menuType == MenuType::NATIVE &&
           ShouldWaitForSync(std::chrono::steady_clock::now()))
       {
+        // the wait for a video start ends if no picture is left
+        m_demuxerEof = true;
         CThread::Sleep(10ms);
         continue;
       }
@@ -1915,6 +1918,7 @@ void CVideoPlayer::Process()
       m_CurrentTeletext.inited = false;
       m_CurrentRadioRDS.inited = false;
       m_CurrentAudioID3.inited = false;
+      m_demuxerEof = true;
 
       // if we are caching, start playing it again
       SetCaching(CACHESTATE_DONE);
@@ -1932,6 +1936,8 @@ void CVideoPlayer::Process()
 
       break;
     }
+
+    m_demuxerEof = false;
 
     // Drop the packets the demuxer replays after a subtitle stream change
     if (IsReplayedPacket(pStream, pPacket))
@@ -2265,12 +2271,28 @@ CacheInfo CVideoPlayer::GetCachingTimes()
   return info;
 }
 
-bool CVideoPlayer::ShouldDeferSync(bool ready, std::chrono::steady_clock::time_point now)
+bool CVideoPlayer::CanVideoFollow() const
 {
-  // EOF can report a NOPTS start while the video worker keeps decoding. Ordinary
-  // PLAYER_STARTED messages put the worker in WAITSYNC, where waiting cannot help.
-  if (!ready || !m_CurrentVideo.starttimePending || m_CurrentAudio.starttime != DVD_NOPTS_VALUE ||
-      m_CurrentVideo.starttime != DVD_NOPTS_VALUE)
+  return m_VideoPlayerVideo->HasData() || !m_VideoPlayerVideo->IsStalled() ||
+         (!m_demuxerEof && m_VideoPlayerAudio->AcceptsData());
+}
+
+void CVideoPlayer::ExtendSyncWait(std::chrono::steady_clock::duration readTime)
+{
+  constexpr auto SYNC_WAIT_READ_MAX = 100ms;
+  if (m_syncStartPtsWait && readTime > SYNC_WAIT_READ_MAX)
+    *m_syncStartPtsWait += readTime - SYNC_WAIT_READ_MAX;
+}
+
+bool CVideoPlayer::ShouldDeferSync(bool ready,
+                                   bool canVideoFollow,
+                                   std::chrono::steady_clock::time_point now)
+{
+  // EOF or a video queue that ran dry can report a NOPTS start while the video worker keeps
+  // decoding, a valid audio start would then play over a frozen picture. Ordinary PLAYER_STARTED
+  // messages put the worker in WAITSYNC, where waiting cannot help.
+  if (!ready || !m_CurrentVideo.starttimePending || m_CurrentVideo.starttime != DVD_NOPTS_VALUE ||
+      (m_CurrentAudio.starttime != DVD_NOPTS_VALUE && !canVideoFollow))
   {
     m_syncStartPtsWait.reset();
     return false;
@@ -2500,7 +2522,7 @@ void CVideoPlayer::HandlePlaySpeed()
                            (m_CurrentVideo.avsync == CCurrentStream::AV_SYNC_CONT ||
                             m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_INSYNC);
     const bool deferNoPts = ShouldDeferSync(video && audio && !syncAudio && !syncVideo,
-                                            std::chrono::steady_clock::now());
+                                            CanVideoFollow(), std::chrono::steady_clock::now());
 
     if (syncAudio)
     {
@@ -5124,6 +5146,7 @@ void CVideoPlayer::FlushBuffers(const double pts,
 {
   m_syncStartPtsWait.reset();
   m_syncWait.reset();
+  m_demuxerEof = false;
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
   double startpts;

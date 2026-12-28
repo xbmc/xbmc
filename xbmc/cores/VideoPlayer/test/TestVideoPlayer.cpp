@@ -73,12 +73,17 @@ public:
                              bool timestampPending,
                              double audioPts,
                              double videoPts,
-                             std::chrono::steady_clock::time_point now)
+                             std::chrono::steady_clock::time_point now,
+                             bool canVideoFollow = true)
   {
     m_CurrentAudio.starttime = audioPts;
     m_CurrentVideo.starttime = videoPts;
     m_CurrentVideo.starttimePending = timestampPending;
-    return ShouldDeferSync(ready, now);
+    return ShouldDeferSync(ready, canVideoFollow, now);
+  }
+  void InvokeExtendSyncWait(std::chrono::steady_clock::duration readTime)
+  {
+    ExtendSyncWait(readTime);
   }
 
   int InvokeGetPreviousBookmark(std::chrono::milliseconds ts) { return GetPreviousBookmark(ts); }
@@ -610,9 +615,36 @@ TEST_F(TestVideoPlayer, SyncWaitOnlyForPendingTimestamp)
   CTestVideoPlayer player(callback);
   const std::chrono::steady_clock::time_point now{};
   EXPECT_FALSE(player.InvokeShouldDeferSync(true, false, DVD_NOPTS_VALUE, DVD_NOPTS_VALUE, now));
-  EXPECT_FALSE(player.InvokeShouldDeferSync(true, true, 1000000.0, DVD_NOPTS_VALUE, now));
+  EXPECT_TRUE(player.InvokeShouldDeferSync(true, true, 1000000.0, DVD_NOPTS_VALUE, now));
   EXPECT_FALSE(player.InvokeShouldDeferSync(true, true, DVD_NOPTS_VALUE, 1000000.0, now));
   EXPECT_TRUE(player.InvokeShouldDeferSync(true, true, DVD_NOPTS_VALUE, DVD_NOPTS_VALUE, now));
+}
+
+TEST_F(TestVideoPlayer, SyncWaitWithValidAudioEndsWhenNoVideoCanFollow)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  const std::chrono::steady_clock::time_point now{};
+  EXPECT_TRUE(player.InvokeShouldDeferSync(true, true, 1000000.0, DVD_NOPTS_VALUE, now));
+  EXPECT_FALSE(player.InvokeShouldDeferSync(true, true, 1000000.0, DVD_NOPTS_VALUE, now, false));
+  EXPECT_TRUE(
+      player.InvokeShouldDeferSync(true, true, DVD_NOPTS_VALUE, DVD_NOPTS_VALUE, now, false));
+}
+
+TEST_F(TestVideoPlayer, SyncWaitDoesNotCountABlockedRead)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  std::chrono::steady_clock::time_point now{};
+  player.InvokeExtendSyncWait(5s); // nothing to extend yet
+  EXPECT_TRUE(player.InvokeShouldDeferSync(true, true, 1000000.0, DVD_NOPTS_VALUE, now));
+  player.InvokeExtendSyncWait(5s);
+  now += 5s;
+  EXPECT_TRUE(player.InvokeShouldDeferSync(true, true, 1000000.0, DVD_NOPTS_VALUE, now));
+  // 100 ms of each read count
+  EXPECT_TRUE(player.InvokeShouldDeferSync(true, true, 1000000.0, DVD_NOPTS_VALUE, now + 1899ms));
+  player.InvokeExtendSyncWait(40ms);
+  EXPECT_FALSE(player.InvokeShouldDeferSync(true, true, 1000000.0, DVD_NOPTS_VALUE, now + 1900ms));
 }
 
 TEST_F(TestVideoPlayer, SyncWaitStartsWhenAnchorReady)

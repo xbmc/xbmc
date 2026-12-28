@@ -483,7 +483,9 @@ protected:
   //! \brief Pause a stream player just opened if presentation is suspended, or start it.
   void SendPresentationState(IDVDStreamPlayer& player);
   void ForgetSubtitleSelection();
-  bool ShouldDeferSync(bool ready, std::chrono::steady_clock::time_point now);
+  bool ShouldDeferSync(bool ready, bool canVideoFollow, std::chrono::steady_clock::time_point now);
+  bool CanVideoFollow() const; //!< Whether the video player can still get a picture to start with
+  void ExtendSyncWait(std::chrono::steady_clock::duration readTime);
   bool ShouldWaitForSync(std::chrono::steady_clock::time_point now);
   bool OpenStream(CCurrentStream& current, int64_t demuxerId, int iStream, int source, bool reset = true);
   bool OpenAudioStream(CDVDStreamInfo& hint, bool reset = true);
@@ -790,6 +792,7 @@ protected:
   XbmcThreads::EndTime<> m_syncTimer;
 
   std::optional<std::chrono::steady_clock::time_point> m_syncStartPtsWait;
+  bool m_demuxerEof{false};
 
   std::optional<std::chrono::steady_clock::time_point> m_syncWait;
 
