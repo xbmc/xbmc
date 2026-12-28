@@ -287,7 +287,8 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   // restore player and rendering state
   if (appPlayer && appPlayer->IsPlayingVideo())
   {
-    if (bPreviousPlayingState)
+    // The game menu can resume playback during window activation.
+    if (bPreviousPlayingState && (!appPlayer->IsPlayingGame() || appPlayer->IsPaused()))
       appPlayer->Pause();
 
     switch (previousRenderingState)
