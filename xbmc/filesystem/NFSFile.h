@@ -267,6 +267,8 @@ namespace XFILE
 
     // reads in flight ahead of the position, in file order
     std::deque<std::unique_ptr<ReadAheadSlot>> m_readAhead;
+    // their size, once the server has given less than a chunk for one
+    std::optional<uint64_t> m_readAheadSize;
     // where the last read of a whole chunk ended
     std::optional<uint64_t> m_wholeChunkEnd;
     bool m_openedForWrite{false};
