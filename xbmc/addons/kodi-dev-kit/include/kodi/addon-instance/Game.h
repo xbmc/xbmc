@@ -523,6 +523,27 @@ public:
   //----------------------------------------------------------------------------
 
   //============================================================================
+  /// @brief **Callback to Kodi Function**\n
+  /// Tell Kodi the savestate quirks of the game client
+  ///
+  /// @param[in] quirks A bitmask of @ref GAME_SERIALIZATION_QUIRK values
+  ///
+  /// With GAME_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE Kodi calls
+  /// SerializeSize() before each savestate, not only once. The quirks last
+  /// until the instance is destroyed, so this can be called before or while
+  /// a game is loaded.
+  ///
+  /// @remarks Only called from the add-on itself. It does nothing with a Kodi
+  ///          older than game API 8.8.0.
+  ///
+  void SetSerializationQuirks(uint64_t quirks)
+  {
+    if (IsInstanceAPIVersionAtLeast(8, 8, 0))
+      m_instanceData->toKodi->SetSerializationQuirks(m_instanceData->toKodi->kodiInstance, quirks);
+  }
+  //----------------------------------------------------------------------------
+
+  //============================================================================
   /// @defgroup cpp_kodi_addon_game_Operation_CStream Class: CStream
   /// @ingroup cpp_kodi_addon_game_Operation
   /// @brief @cpp_class{ kodi::addon::CInstanceGame::CStream }

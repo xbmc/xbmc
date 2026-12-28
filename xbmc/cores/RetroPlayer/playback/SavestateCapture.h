@@ -16,15 +16,18 @@
 
 namespace KODI::RETRO
 {
-template<typename Snapshot, typename GameClient, typename CaptureMetadata>
+template<typename Snapshot, typename GameClient, typename MemorySize, typename CaptureMetadata>
 std::unique_ptr<Snapshot> CaptureSavestate(CSavestateWorker<Snapshot>& worker,
                                            GameClient& gameClient,
-                                           size_t memorySize,
+                                           MemorySize&& memorySize,
                                            CaptureMetadata&& captureMetadata)
 {
   auto snapshot = worker.Acquire();
   auto clientLock = gameClient.LockForSnapshot();
-  if (!gameClient.Serialize(reinterpret_cast<uint8_t*>(snapshot->memory.get()), memorySize))
+  // Asked under the lock, as the size can change with each frame
+  const size_t size = memorySize();
+  snapshot->Reserve(size);
+  if (!gameClient.Serialize(reinterpret_cast<uint8_t*>(snapshot->memory.get()), size))
   {
     worker.Release(snapshot);
     return nullptr;

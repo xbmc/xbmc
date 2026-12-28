@@ -22,6 +22,8 @@ namespace
 {
 struct Snapshot
 {
+  void Reserve(size_t) {}
+
   std::unique_ptr<uint32_t[]> memory = std::make_unique<uint32_t[]>(1);
   uint32_t achievements{0};
 };
@@ -64,14 +66,14 @@ TEST(TestSavestateCapture, ExplicitSavesSerializeCoreMutationWithoutRunningFrame
                                       achievements.push_back(snapshot.achievements);
                                     });
   auto metadata = [&](Snapshot& snapshot) { snapshot.achievements = core.state; };
-  auto snapshot = CaptureSavestate(worker, core, sizeof(core.state), metadata);
+  auto snapshot = CaptureSavestate(worker, core, [] { return sizeof(Core::state); }, metadata);
   ASSERT_NE(snapshot, nullptr);
   EXPECT_EQ(snapshot->memory.get(), address);
   worker.Submit(snapshot);
   worker.Drain();
 
   core.state = 23;
-  snapshot = CaptureSavestate(worker, core, sizeof(core.state), metadata);
+  snapshot = CaptureSavestate(worker, core, [] { return sizeof(Core::state); }, metadata);
   ASSERT_NE(snapshot, nullptr);
   EXPECT_EQ(snapshot->memory.get(), address);
   worker.Submit(snapshot);
@@ -90,13 +92,13 @@ TEST(TestSavestateCapture, FailedExplicitSerializationReleasesStorageWithoutCapt
   CSavestateWorker<Snapshot> worker(std::move(storage), [](const Snapshot&) {});
   unsigned int metadataCaptures = 0;
   auto metadata = [&](Snapshot&) { ++metadataCaptures; };
-  auto snapshot = CaptureSavestate(worker, core, sizeof(core.state), metadata);
+  auto snapshot = CaptureSavestate(worker, core, [] { return sizeof(Core::state); }, metadata);
   ASSERT_NE(snapshot, nullptr);
   worker.Submit(snapshot);
   worker.Drain();
 
   core.success = false;
-  snapshot = CaptureSavestate(worker, core, sizeof(core.state), metadata);
+  snapshot = CaptureSavestate(worker, core, [] { return sizeof(Core::state); }, metadata);
   EXPECT_EQ(snapshot, nullptr);
   EXPECT_EQ(core.serializations, 2u);
   EXPECT_EQ(metadataCaptures, 1u);
