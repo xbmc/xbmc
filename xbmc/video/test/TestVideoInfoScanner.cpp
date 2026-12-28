@@ -560,6 +560,36 @@ protected:
     return index;
   }
 
+  //! A bluray folder rip whose only playlist, of an hour, the disc cache holds as if it was read
+  //! \return the rip's index.bdmv
+  static std::string BlurayRipOfPlaylist(const std::string& folder, unsigned int playlist)
+  {
+    const std::string index{BlurayRip(folder)};
+    XFILE::PlaylistInformation information;
+    information.playlist = playlist;
+    information.duration = std::chrono::hours{1};
+    information.clips = {1};
+    const auto title{std::make_shared<CFileItem>(
+        URIUtils::GetBlurayPlaylistPath(index, static_cast<int>(playlist)), false)};
+    CFileItemList titles;
+    titles.Add(title);
+
+    const auto cache{CServiceBroker::GetBlurayDiscCache()};
+    const std::string disc{CURL{title->GetPath()}.GetHostName()};
+    cache->CheckDisc(disc, XFILE::CBlurayDiscCache::GetFingerprint(index));
+    cache->SetMaps(disc, {{playlist, information}},
+                   {{1, {.duration = information.duration, .playlists = {playlist}}}}, titles);
+    return index;
+  }
+
+  //! The playlists that an nfo names of the discs in the folders Part 1 and Part 2 beside it
+  static std::string StackOfPlaylists(int first, int second)
+  {
+    return "<stack><part><file>Part 1/BDMV/index.bdmv</file><playlist>" + std::to_string(first) +
+           "</playlist></part><part><file>Part 2/BDMV/index.bdmv</file><playlist>" +
+           std::to_string(second) + "</playlist></part></stack>";
+  }
+
   //! An AVCHD folder rip, with the backup copies that its BDMV folder holds. Its index, movie
   //! object, playlists and streams all have video extensions.
   //! \return the rip's INDEX.BDM
@@ -732,6 +762,15 @@ protected:
     tag.SetUniqueID("100", "tmdb", true);
     if (!imdb.empty())
       tag.SetUniqueID(imdb, "imdb");
+    return m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{});
+  }
+
+  //! A movie of another film, which isn't grouped with that of AddFilm()
+  int AddOtherFilm(const std::string& file)
+  {
+    CVideoInfoTag tag;
+    tag.m_strTitle = "Other";
+    tag.m_strFileNameAndPath = file;
     return m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{});
   }
 
@@ -1726,6 +1765,559 @@ TEST_F(TestVideoInfoScanner, ARefreshOfADiscGivesTheMovieBackItsOtherDisc)
   EXPECT_EQ(idRefreshed, m_db.GetMovieId(second));
   EXPECT_EQ("Film", m_db.GetMovieTitle(idRefreshed));
 }
+
+#ifdef HAVE_LIBBLURAY
+// A movie that an older version stored as a stack of whole discs is added again as the stack of
+// their playlists, and keeps what was watched of it
+TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfAStackOfDiscs)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const std::string discs{"stack://" + first + " , " + second};
+  CVideoInfoTag listed;
+  listed.m_strTitle = "Film";
+  listed.m_strFileNameAndPath = discs;
+  listed.m_strPath = folder;
+  const int idMovie{m_db.SetDetailsForMovie(listed, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{discs, false}, 2);
+  CBookmark resume;
+  resume.timeInSeconds = 4000.0;
+  resume.totalTimeInSeconds = 7200.0;
+  ASSERT_TRUE(m_db.AddBookMarkToFile(discs, resume, CBookmark::RESUME));
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+  // Watched once more while the refresh waited for its turn
+  m_db.SetPlayCount(CFileItem{discs, false}, 3);
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetMovieId(discs)));
+  EXPECT_EQ("stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                URIUtils::GetBlurayPlaylistPath(second, 801),
+            tag.m_strFileNameAndPath);
+  EXPECT_EQ(3, tag.GetPlayCount());
+  EXPECT_DOUBLE_EQ(4000.0, tag.GetResumePoint().timeInSeconds);
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+}
+
+// The stack becomes a version of a movie beside it as it is added again. What was watched of the
+// stack isn't that movie's.
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsLeavesTheMovieItJoinsUnwatched)
+{
+  UseTestScraper();
+  GroupSimilarVideosAutomatically();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const std::string discs{"stack://" + first + " , " + second};
+  const std::string beside{File(Folder(folder, "Extended"), "Film.mkv")};
+  const int idBeside{AddFilm(beside)};
+  ASSERT_GT(idBeside, 0);
+  const int idStack{AddFilm(discs)};
+  ASSERT_GT(idStack, 0);
+  m_db.SetPlayCount(CFileItem{discs, false}, 3);
+  // A version elsewhere, which goes to that movie with the stack
+  CFileItem cut{File(Folder(folder, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idStack, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, cut));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idStack));
+
+  // The version added doesn't take the movie's own file's place
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const bool newIsDefault{settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT)};
+  settings->SetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT, false);
+  const auto item{std::make_shared<CFileItem>(listed)};
+  const bool refreshed{TestRefreshingJob{item, true, false}.Work(m_db)};
+  settings->SetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT, newIsDefault);
+  ASSERT_TRUE(refreshed);
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(m_db.GetMovieId(discs), m_db.GetMovieId(beside));
+  EXPECT_EQ(m_db.GetMovieId(cut.GetPath()), m_db.GetMovieId(beside));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetFileInfo(beside, tag));
+  EXPECT_EQ(0, tag.GetPlayCount());
+
+  // The item refreshed is still the stack, which is what it plays
+  const std::string playlists{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                              URIUtils::GetBlurayPlaylistPath(second, 801)};
+  EXPECT_EQ(playlists, item->GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_EQ(playlists, item->GetDynPath());
+  EXPECT_EQ(3, item->GetVideoInfoTag()->GetPlayCount());
+}
+
+// A version on playlists of the same discs is still the movie's as it was before the refresh, so
+// isn't taken for the movie being in the library already
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsWithAVersionOfTheSameDiscsIsAddedAgain)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const std::string discs{"stack://" + first + " , " + second};
+  const int idMovie{AddFilm(discs)};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{discs, false}, 3);
+  CFileItem version{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                        URIUtils::GetBlurayPlaylistPath(second, 802),
+                    false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  const int idRefreshed{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  EXPECT_EQ(idRefreshed, m_db.GetMovieId(version.GetPath()));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idRefreshed));
+  EXPECT_EQ(3, tag.GetPlayCount());
+  EXPECT_EQ(2, m_db.GetSingleValueInt(m_db.PrepareSQL(
+                   "SELECT COUNT(*) FROM videoversion WHERE idMedia=%i", idRefreshed)));
+}
+
+// An nfo gives the discs two versions, so it isn't known which was watched. The movie refreshed is
+// the one added again.
+TEST_F(TestVideoInfoScanner, ARefreshFindsAStackOfDiscsOfTwoVersions)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const int idMovie{AddFilm("stack://" + first + " , " + second)};
+  ASSERT_GT(idMovie, 0);
+  std::string nfo{"<movies>"};
+  for (const int playlist : {801, 802})
+    nfo += "<movie><title>Film</title>" + StackOfPlaylists(800, playlist) +
+           "<videoassettitle>Cut " + std::to_string(playlist) + "</videoassettitle></movie>";
+  File(folder, "movie.nfo", nfo + "</movies>");
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  const auto item{std::make_shared<CFileItem>(listed)};
+  ASSERT_TRUE((TestRefreshingJob{item, true, false}.Work(m_db)));
+
+  ASSERT_EQ(1, CountMovies());
+  const int idRefreshed{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  EXPECT_EQ(2, m_db.GetSingleValueInt(m_db.PrepareSQL(
+                   "SELECT COUNT(*) FROM videoversion WHERE idMedia=%i", idRefreshed)));
+  EXPECT_EQ(idRefreshed, item->GetVideoInfoTag()->m_iDbId);
+}
+
+// The play count and last played date that an nfo gives stay when the stack of discs hadn't been
+// watched. A movie watched in part has the date alone.
+TEST_F(TestVideoInfoScanner, ARefreshKeepsThePlayCountOfTheNfoOfAStackOfDiscs)
+{
+  for (const int playCount : {1, 0})
+  {
+    SCOPED_TRACE(playCount);
+    const std::string folder{Folder(m_root, "Film " + std::to_string(playCount))};
+    const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+    const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+    const int idMovie{AddFilm("stack://" + first + " , " + second)};
+    ASSERT_GT(idMovie, 0);
+    File(folder, "movie.nfo",
+         "<movie><title>Film</title><playcount>" + std::to_string(playCount) +
+             "</playcount><lastplayed>2020-05-06</lastplayed>" + StackOfPlaylists(800, 801) +
+             "</movie>");
+    CVideoInfoTag listed;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+    ASSERT_TRUE(Refresh(listed));
+
+    ASSERT_EQ(1, CountMovies());
+    const int idRefreshed{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idRefreshed));
+    EXPECT_EQ("stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                  URIUtils::GetBlurayPlaylistPath(second, 801),
+              tag.m_strFileNameAndPath);
+    EXPECT_EQ(playCount, tag.GetPlayCount());
+    EXPECT_EQ("2020-05-06", tag.m_lastPlayed.GetAsDBDate());
+    ASSERT_TRUE(m_db.DeleteMovie(idRefreshed));
+  }
+}
+
+// One watched in part has a date of its own, which that of the nfo doesn't replace
+TEST_F(TestVideoInfoScanner, ARefreshKeepsWhenAStackOfDiscsWasLastPlayed)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const int idMovie{AddFilm("stack://" + first + " , " + second)};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_TRUE(m_db.ExecuteQuery("UPDATE files SET lastPlayed='2026-12-24 20:15:00'"));
+  File(folder, "movie.nfo",
+       "<movie><title>Film</title><playcount>1</playcount>"
+       "<lastplayed>2020-05-06</lastplayed>" +
+           StackOfPlaylists(800, 801) + "</movie>");
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ(1, tag.GetPlayCount());
+  EXPECT_EQ("2026-12-24 20:15:00", tag.m_lastPlayed.GetAsDBDateTime());
+}
+
+// Another movie is on other playlists of the same discs. The movie refreshed is still known, and
+// gets back its version elsewhere.
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsHoldingAnotherMovieKeepsItsVersions)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const int idMovie{AddFilm("stack://" + first + " , " + second)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem version{File(Folder(folder, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  // With a file of its own already, as that of a version made a movie has
+  const std::string other{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                          URIUtils::GetBlurayPlaylistPath(second, 802)};
+  ASSERT_GT(m_db.AddFile(other), 0);
+  const int idOther{AddOtherFilm(other)};
+  ASSERT_GT(idOther, 0);
+  ASSERT_NE(idMovie, idOther);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(2, CountMovies());
+  const int idRefreshed{m_db.GetSingleValueInt(
+      m_db.PrepareSQL("SELECT idMovie FROM movie WHERE idMovie<>%i", idOther))};
+  EXPECT_EQ(idRefreshed, m_db.GetVideoVersionInfo(version.GetPath()).m_idMedia);
+}
+
+// The playlists chosen for the stack are those of a movie that was watched more often, which it
+// joins. That movie keeps what was watched of it.
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsKeepsWhatWasWatchedOfTheMovieOnItsPlaylists)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const std::string discs{"stack://" + first + " , " + second};
+  const int idMovie{AddFilm(discs)};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{discs, false}, 2);
+  // With a file of its own already, as that of a version made a movie has
+  const std::string playlists{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                              URIUtils::GetBlurayPlaylistPath(second, 801)};
+  ASSERT_GT(m_db.AddFile(playlists), 0);
+  const int idOther{AddFilm(playlists)};
+  ASSERT_GT(idOther, 0);
+  ASSERT_NE(idMovie, idOther);
+  m_db.SetPlayCount(CFileItem{playlists, false}, 5);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idOther));
+  EXPECT_EQ(5, tag.GetPlayCount());
+}
+
+// A play count that an nfo gives a movie there isn't its own, so the stack's plays still go to it
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsIsWatchedOnTheUnwatchedMovieOfItsNfo)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const std::string discs{"stack://" + first + " , " + second};
+  const int idMovie{AddFilm(discs)};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{discs, false}, 2);
+  const std::string playlists{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                              URIUtils::GetBlurayPlaylistPath(second, 801)};
+  ASSERT_GT(m_db.AddFile(playlists), 0);
+  ASSERT_NE(idMovie, AddFilm(playlists));
+  File(folder, "movie.nfo",
+       "<movie><title>Film</title><playcount>1</playcount>" + StackOfPlaylists(800, 801) +
+           "</movie>");
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetFileInfo(playlists, tag));
+  EXPECT_EQ(2, tag.GetPlayCount());
+}
+
+// The stack is played while its refresh waits, on other playlists than the refresh chooses, with
+// another movie on the same discs
+TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfAStackPlayedBesideAnotherMovie)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const auto playlists{[&first, &second](int playlist)
+                       {
+                         return "stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                                URIUtils::GetBlurayPlaylistPath(second, playlist);
+                       }};
+  const int idMovie{AddFilm("stack://" + first + " , " + second)};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(m_db.AddFile(playlists(802)), 0);
+  const int idOther{AddOtherFilm(playlists(802))};
+  ASSERT_NE(idMovie, idOther);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+  m_db.BeginTransaction();
+  ASSERT_GT(m_db.SetFileForMedia(playlists(803), VideoDbContentType::MOVIES, idMovie,
+                                 {.m_idFile = listed.m_iFileId, .m_playCount = 3}),
+            0);
+  m_db.CommitTransaction();
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(2, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag,
+                                m_db.GetSingleValueInt(m_db.PrepareSQL(
+                                    "SELECT idMovie FROM movie WHERE idMovie<>%i", idOther))));
+  EXPECT_EQ(playlists(801), tag.m_strFileNameAndPath);
+  EXPECT_EQ(3, tag.GetPlayCount());
+}
+
+// Nor is a movie there that has bookmarks, but was never watched, given those of the stack
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsKeepsTheBookmarksOfTheMovieOnItsPlaylists)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const std::string discs{"stack://" + first + " , " + second};
+  const std::string playlists{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                              URIUtils::GetBlurayPlaylistPath(second, 801)};
+  const int idMovie{AddFilm(discs)};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(m_db.AddFile(playlists), 0);
+  ASSERT_NE(idMovie, AddFilm(playlists));
+  for (const auto& [file, time] : {std::pair{discs, 100.0}, std::pair{playlists, 500.0}})
+  {
+    CBookmark bookmark;
+    bookmark.timeInSeconds = time;
+    bookmark.totalTimeInSeconds = 7200.0;
+    ASSERT_TRUE(m_db.AddBookMarkToFile(file, bookmark, CBookmark::STANDARD));
+  }
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  VECBOOKMARKS bookmarks;
+  m_db.GetBookMarksForFile(playlists, bookmarks);
+  ASSERT_EQ(1, bookmarks.size());
+  EXPECT_DOUBLE_EQ(500.0, bookmarks[0].timeInSeconds);
+}
+
+// That movie also joins a similar one in the refresh, which changes its id but not what was watched
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsKeepsWhatWasWatchedOfAMovieThatJoinsAnother)
+{
+  UseTestScraper();
+  GroupSimilarVideosAutomatically();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const std::string discs{"stack://" + first + " , " + second};
+  ASSERT_GT(AddFilm(File(Folder(folder, "Extended"), "Film.mkv")), 0);
+  const int idMovie{AddFilm(discs)};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{discs, false}, 2);
+  const std::string playlists{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                              URIUtils::GetBlurayPlaylistPath(second, 801)};
+  ASSERT_GT(m_db.AddFile(playlists), 0);
+  ASSERT_NE(idMovie, AddFilm(playlists));
+  m_db.SetPlayCount(CFileItem{playlists, false}, 5);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetFileInfo(playlists, tag));
+  EXPECT_EQ(5, tag.GetPlayCount());
+}
+
+// The playlists chosen for the discs are those of a movie already, and another is on others. The
+// refreshed one joins the first, with its version elsewhere.
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsHoldingTwoOtherMoviesKeepsItsVersions)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const int idMovie{AddFilm("stack://" + first + " , " + second)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem version{File(Folder(folder, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  const std::string chosen{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                           URIUtils::GetBlurayPlaylistPath(second, 801)};
+  const std::string others{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 802) + " , " +
+                           URIUtils::GetBlurayPlaylistPath(second, 802)};
+  ASSERT_GT(m_db.AddFile(chosen), 0);
+  ASSERT_GT(m_db.AddFile(others), 0);
+  const int idChosen{AddFilm(chosen)};
+  ASSERT_NE(idMovie, idChosen);
+  ASSERT_NE(idChosen, AddOtherFilm(others));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(2, CountMovies());
+  EXPECT_EQ(idChosen, m_db.GetVideoVersionInfo(chosen).m_idMedia);
+  EXPECT_EQ(idChosen, m_db.GetVideoVersionInfo(version.GetPath()).m_idMedia);
+}
+
+// An nfo gives the discs two versions, and the first is a movie already. It still isn't known which
+// was watched.
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsLeavesTwoVersionsUnwatchedBesideAnotherMovie)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const std::string discs{"stack://" + first + " , " + second};
+  const int idMovie{AddFilm(discs)};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{discs, false}, 2);
+  std::vector<std::string> versions;
+  std::string nfo{"<movies>"};
+  for (const int playlist : {801, 802})
+  {
+    versions.emplace_back("stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                          URIUtils::GetBlurayPlaylistPath(second, playlist));
+    nfo += "<movie><title>Film</title>" + StackOfPlaylists(800, playlist) +
+           "<videoassettitle>Cut " + std::to_string(playlist) + "</videoassettitle></movie>";
+  }
+  File(folder, "movie.nfo", nfo + "</movies>");
+  ASSERT_GT(m_db.AddFile(versions[0]), 0);
+  ASSERT_NE(idMovie, AddOtherFilm(versions[0]));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  for (const std::string& version : versions)
+  {
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetFileInfo(version, tag));
+    EXPECT_EQ(0, tag.GetPlayCount()) << version;
+  }
+}
+
+// The versions an nfo gives the discs go to a movie beside them. The item refreshed is one of them.
+TEST_F(TestVideoInfoScanner, ARefreshFindsAStackOfDiscsOfTwoVersionsOfAMovieBesideIt)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+  const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+  const int idBeside{AddFilm(File(Folder(folder, "Extended"), "Film.mkv"))};
+  ASSERT_GT(idBeside, 0);
+  const int idMovie{AddFilm("stack://" + first + " , " + second)};
+  ASSERT_GT(idMovie, 0);
+  std::string nfo{"<movies>"};
+  for (const int playlist : {801, 802})
+    nfo += "<movie><title>Film</title><uniqueid type=\"tmdb\" default=\"true\">100</uniqueid>"
+           "<hasvideoversions>true</hasvideoversions>" +
+           StackOfPlaylists(800, playlist) + "<videoassettitle>Cut " + std::to_string(playlist) +
+           "</videoassettitle></movie>";
+  File(folder, "movie.nfo", nfo + "</movies>");
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  const auto item{std::make_shared<CFileItem>(listed)};
+  ASSERT_TRUE((TestRefreshingJob{item, true, false}.Work(m_db)));
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(idBeside, item->GetVideoInfoTag()->m_iDbId);
+  EXPECT_TRUE(URIUtils::IsStack(item->GetVideoInfoTag()->m_strFileNameAndPath));
+}
+
+// The disc is played while its refresh waits, on another playlist than the refresh chooses
+TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfADiscPlayedOnAnotherPlaylist)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{BlurayRipOfPlaylist(Folder(m_root, "Film (2010)"), 800)};
+  const int idMovie{AddFilm(disc)};
+  ASSERT_GT(idMovie, 0);
+  m_db.SetPlayCount(CFileItem{disc, false}, 2);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+  m_db.BeginTransaction();
+  ASSERT_GT(m_db.SetFileForMedia(URIUtils::GetBlurayPlaylistPath(disc, 801),
+                                 VideoDbContentType::MOVIES, idMovie,
+                                 {.m_idFile = listed.m_iFileId, .m_playCount = 3}),
+            0);
+  m_db.CommitTransaction();
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ(URIUtils::GetBlurayPlaylistPath(disc, 800), tag.m_strFileNameAndPath);
+  EXPECT_EQ(3, tag.GetPlayCount());
+}
+
+// Another version was made the default after that, so the movie isn't found on the disc by its own
+// file
+TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfADiscThatIsNoLongerTheDefault)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{BlurayRipOfPlaylist(Folder(m_root, "Film (2010)"), 800)};
+  const int idMovie{AddFilm(disc)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem cut{File(Folder(m_root, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, cut));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+  m_db.BeginTransaction();
+  ASSERT_GT(m_db.SetFileForMedia(URIUtils::GetBlurayPlaylistPath(disc, 801),
+                                 VideoDbContentType::MOVIES, idMovie,
+                                 {.m_idFile = listed.m_iFileId, .m_playCount = 3}),
+            0);
+  m_db.CommitTransaction();
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          m_db.GetVideoVersionInfo(cut.GetPath()).m_idFile));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetFileInfo(URIUtils::GetBlurayPlaylistPath(disc, 800), tag));
+  EXPECT_EQ(3, tag.GetPlayCount());
+}
+#endif
 
 // The movie refreshed is as it was listed, as by the information dialog, which a scan may have
 // added extras to since. The database is asked which assets it has.
