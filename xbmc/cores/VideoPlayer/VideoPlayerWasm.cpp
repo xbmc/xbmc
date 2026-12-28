@@ -148,6 +148,15 @@ void CVideoPlayerWasm::FlushStreamPlayers(const bool sync, std::optional<double>
     m_mediaPipeline->SetPosition(*seekPts);
 }
 
+void CVideoPlayerWasm::OnStreamOpening(const CDVDStreamInfo& hint)
+{
+  // An input stream add-on only tells that a stream is encrypted when it opens it, after
+  // the players were chosen.
+  if (!hint.cryptoSession || m_CurrentVideo.id >= 0 || m_CurrentAudio.id >= 0)
+    return;
+  CreatePlayers();
+}
+
 bool CVideoPlayerWasm::CanTempo()
 {
   return m_mediaPipeline || CVideoPlayer::CanTempo();

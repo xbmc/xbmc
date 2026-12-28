@@ -33,6 +33,7 @@ protected:
   void CreatePlayers() override;
   void CloseStreamPlayers(bool waitForBuffers) override;
   void FlushStreamPlayers(bool sync, std::optional<double> seekPts) override;
+  void OnStreamOpening(const CDVDStreamInfo& hint) override;
 
 private:
   bool CanUseMediaPipeline(IMediaBackendWasm& backend);
