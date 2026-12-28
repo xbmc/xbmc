@@ -1495,6 +1495,16 @@ bool CDiscDirectoryHelper::CheckGroup(const std::vector<CandidatePlaylistInforma
     if (!m_nthLongestPlaylists.empty() &&
         CheckGroupDurations(m_nthLongestPlaylists, episodesOnDisc))
       return false;
+
+    // Scraped durations can be well off. But if the longest playlists come near them, and are at
+    // least three times as long as the group's, then the group is of extras (example The Penguin
+    // S1D3 UK BD)
+    if (!m_nthLongestPlaylists.empty() &&
+        CheckGroupDurations(m_nthLongestPlaylists, episodesOnDisc,
+                            DURATION_TOLERANCE_SCRAPED_PERCENT) &&
+        std::ranges::all_of(std::views::iota(0u, m_numEpisodes), [&](const unsigned i)
+                            { return group[i].duration * 3 <= m_nthLongestPlaylists[i].duration; }))
+      return false;
   }
   else
   {
