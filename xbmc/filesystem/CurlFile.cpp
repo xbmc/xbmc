@@ -65,6 +65,28 @@ constexpr auto proxyType2CUrlProxyType{make_map<XFILE::CCurlFile::ProxyType, lon
 
 std::vector<uint8_t> cachedCaCertsBlob; // cached CA certs file
 
+void EncodeHttpUrl(std::string& url)
+{
+  const size_t schemeEnd = url.find("://");
+  if (schemeEnd == std::string::npos)
+    return;
+
+  const size_t start = url.find_first_of("/?#", schemeEnd + 3);
+  if (start == std::string::npos)
+    return;
+
+  // Escapes and delimiters stay as they are, a '%' that starts no escape is encoded below
+  std::string encoded =
+      URIUtils::URLEncode(std::string_view(url).substr(start), "-._~!$&'()*+,;=:@/?#%");
+  for (size_t pos = encoded.find('%'); pos != std::string::npos; pos = encoded.find('%', pos + 1))
+  {
+    if (pos + 2 >= encoded.size() || !StringUtils::isasciixdigit(encoded[pos + 1]) ||
+        !StringUtils::isasciixdigit(encoded[pos + 2]))
+      encoded.insert(pos + 1, "25");
+  }
+  url.replace(start, std::string::npos, encoded);
+}
+
 } // unnamed namespace
 
 #define FILLBUFFER_OK         0
@@ -1024,6 +1046,9 @@ void CCurlFile::ParseAndCorrectUrl(CURL &url2)
     m_url = url2.GetWithoutUserDetails();
   else
     m_url = url2.Get();
+
+  if (url2.IsProtocol("http") || url2.IsProtocol("https"))
+    EncodeHttpUrl(m_url);
 }
 
 bool CCurlFile::Post(const std::string& strURL, const std::string& strPostData, std::string& strHTML)

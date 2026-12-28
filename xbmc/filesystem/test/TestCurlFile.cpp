@@ -205,7 +205,7 @@ private:
     std::string status = "404 Not Found";
     std::string headers;
     std::string body = "missing";
-    if (target == "/file")
+    if (target == "/file" || target.starts_with("/movies/"))
     {
       status = "200 OK";
       body = "data";
@@ -390,4 +390,68 @@ TEST_F(TestCurlFile, StatAuthenticatesWhenHeadIsRejected)
       "http://user:pass@127.0.0.1:" + std::to_string(m_server.Port()) + "/authonly";
   EXPECT_EQ(0, Stat(url, buffer));
   EXPECT_EQ(4, buffer.st_size);
+}
+
+TEST_F(TestCurlFile, HttpUrlNormalizationEncodesNonStandardChars)
+{
+  XFILE::CCurlFile file;
+  ASSERT_TRUE(file.Open(CURL(m_server.Url(
+      "/movies/\xE7\x94\xB5\xE5\xBD\xB1/\xE6\x88\x91\xE7\x9A\x84\xE7\x94\xB5\xE5\xBD\xB1 (2024) "
+      "[4K].mkv",
+      "dav"))));
+  file.Close();
+
+  ASSERT_TRUE(file.Open(CURL(m_server.Url("/movies/100% \"quoted\" <a>^`{c}.mkv"))));
+  file.Close();
+
+  CURL pipeAndBackslash(m_server.Url("/movies/placeholder"));
+  pipeAndBackslash.SetFileName("movies/a|b\\c.mkv");
+  ASSERT_TRUE(file.Open(pipeAndBackslash));
+  file.Close();
+
+  ASSERT_TRUE(file.Open(
+      CURL(m_server.Url("/movies/a%20b/%E7%94%B5%2F100%25%20test.mkv?sig=a%2Bb%3Dc&exp=1"))));
+  file.Close();
+
+  ASSERT_TRUE(file.Open(CURL(m_server.Url("/movies/tab\there.mkv?mimetype=video%2fmp4"))));
+  file.Close();
+
+  ASSERT_TRUE(
+      file.Open(CURL(m_server.Url("/movies/a.mkv?q=\xE7\x94\xB5\xE5\xBD\xB1 2024&bad=50%#frag"))));
+  file.Close();
+
+  ASSERT_TRUE(file.Open(CURL("http://user:pass@127.0.0.1:" + std::to_string(m_server.Port()) +
+                             "/movies/my file.mkv")));
+  file.Close();
+
+  // Newer libcurl uppercases %XX hex digits in paths while older releases keep lowercase from
+  // URIUtils::URLEncode(); normalize hex case for the newly-encoded path requests only.
+  std::vector<std::string> requests = m_server.Requests();
+  ASSERT_EQ(7u, requests.size());
+  for (size_t idx = 0; idx < 3; ++idx)
+  {
+    std::string& req = requests[idx];
+    for (size_t pos = req.find('%'); pos != std::string::npos && pos + 2 < req.size();
+         pos = req.find('%', pos + 3))
+    {
+      for (size_t off = 1; off <= 2; ++off)
+      {
+        if (req[pos + off] >= 'a' && req[pos + off] <= 'f')
+          req[pos + off] = static_cast<char>(req[pos + off] - ('a' - 'A'));
+      }
+    }
+  }
+
+  EXPECT_EQ(
+      (std::vector<std::string>{
+          "GET "
+          "/movies/%E7%94%B5%E5%BD%B1/%E6%88%91%E7%9A%84%E7%94%B5%E5%BD%B1%20(2024)%20%5B4K%5D.mkv",
+          "GET /movies/100%25%20%22quoted%22%20%3Ca%3E%5E%60%7Bc%7D.mkv",
+          "GET /movies/a%7Cb%5Cc.mkv",
+          "GET /movies/a%20b/%E7%94%B5%2F100%25%20test.mkv?sig=a%2Bb%3Dc&exp=1",
+          "GET /movies/tab%09here.mkv?mimetype=video%2fmp4",
+          "GET /movies/a.mkv?q=%e7%94%b5%e5%bd%b1%202024&bad=50%25",
+          "GET /movies/my%20file.mkv",
+      }),
+      requests);
 }
