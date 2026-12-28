@@ -498,8 +498,9 @@ void CWinSystemWin10::UpdateResolutions()
   else
     refreshRate = static_cast<float>(details->RefreshRate);
 
-  RESOLUTION_INFO& primary_info = CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
+  RESOLUTION_INFO primary_info = CDisplaySettings::GetInstance().CopyResolutionInfo(RES_DESKTOP);
   UpdateDesktopResolution(primary_info, "Default", w, h, refreshRate, dwFlags);
+  CDisplaySettings::GetInstance().SetResolutionInfo(RES_DESKTOP, primary_info);
   CLog::Log(LOGINFO, "Primary mode: {}", primary_info.strMode);
 
   // erase previous stored modes

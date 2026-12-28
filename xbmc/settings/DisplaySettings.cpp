@@ -553,6 +553,25 @@ RESOLUTION_INFO& CDisplaySettings::GetResolutionInfo(RESOLUTION resolution)
   return GetResolutionInfo((size_t)resolution);
 }
 
+size_t CDisplaySettings::ResolutionInfoSize() const
+{
+  std::unique_lock lock(m_critical);
+  return m_resolutions.size();
+}
+
+RESOLUTION_INFO CDisplaySettings::CopyResolutionInfo(RESOLUTION resolution) const
+{
+  std::unique_lock lock(m_critical);
+  return GetResolutionInfo(resolution);
+}
+
+void CDisplaySettings::SetResolutionInfo(RESOLUTION resolution, const RESOLUTION_INFO& info)
+{
+  std::unique_lock lock(m_critical);
+  if (resolution > RES_INVALID && static_cast<size_t>(resolution) < m_resolutions.size())
+    m_resolutions[resolution] = info;
+}
+
 void CDisplaySettings::AddResolutionInfo(const RESOLUTION_INFO &resolution)
 {
   std::unique_lock lock(m_critical);
@@ -789,8 +808,9 @@ RESOLUTION CDisplaySettings::GetResolutionFromString(const std::string &strResol
 
     std::map<RESOLUTION, RESOLUTION_INFO> resolutionInfos;
     for (size_t resolution = RES_DESKTOP; resolution < CDisplaySettings::GetInstance().ResolutionInfoSize(); resolution++)
-      resolutionInfos.try_emplace(static_cast<RESOLUTION>(resolution),
-                                  CDisplaySettings::GetInstance().GetResolutionInfo(resolution));
+      resolutionInfos.try_emplace(
+          static_cast<RESOLUTION>(resolution),
+          CDisplaySettings::GetInstance().CopyResolutionInfo(static_cast<RESOLUTION>(resolution)));
 
     return FindBestMatchingResolution(resolutionInfos, width, height, refresh, flags);
   }
@@ -806,7 +826,7 @@ std::string CDisplaySettings::GetStringFromResolution(RESOLUTION resolution, flo
   if (resolution >= RES_DESKTOP &&
       resolution < static_cast<RESOLUTION>(CDisplaySettings::GetInstance().ResolutionInfoSize()))
   {
-    const RESOLUTION_INFO &info = CDisplaySettings::GetInstance().GetResolutionInfo(resolution);
+    const RESOLUTION_INFO info = CDisplaySettings::GetInstance().CopyResolutionInfo(resolution);
     // also handle RES_DESKTOP resolutions with non-default refresh rates
     if (resolution != RES_DESKTOP || (refreshrate > 0.0f && refreshrate != info.fRefreshRate))
     {
@@ -1044,6 +1064,7 @@ void CDisplaySettings::SettingOptionsMonitorsFiller(const SettingConstPtr& setti
 
 void CDisplaySettings::ClearCustomResolutions()
 {
+  std::unique_lock lock(m_critical);
   if (m_resolutions.size() > RES_CUSTOM)
   {
     std::vector<RESOLUTION_INFO>::iterator firstCustom = m_resolutions.begin()+RES_CUSTOM;

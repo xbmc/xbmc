@@ -113,7 +113,7 @@ void CWinSystemBase::UpdateDesktopResolution(RESOLUTION_INFO& newRes,
 void CWinSystemBase::UpdateResolutions()
 {
   // add the window res - defaults are fine.
-  RESOLUTION_INFO& window = CDisplaySettings::GetInstance().GetResolutionInfo(RES_WINDOW);
+  RESOLUTION_INFO window = CDisplaySettings::GetInstance().CopyResolutionInfo(RES_WINDOW);
   window.bFullScreen = false;
   if (window.iWidth == 0)
     window.iWidth = 720;
@@ -125,17 +125,19 @@ void CWinSystemBase::UpdateResolutions()
     window.iSubtitles = window.iHeight;
   window.fPixelRatio = 1.0f;
   window.strMode = "Windowed";
+  CDisplaySettings::GetInstance().SetResolutionInfo(RES_WINDOW, window);
 }
 
 void CWinSystemBase::SetWindowResolution(int width, int height)
 {
-  RESOLUTION_INFO& window = CDisplaySettings::GetInstance().GetResolutionInfo(RES_WINDOW);
+  RESOLUTION_INFO window = CDisplaySettings::GetInstance().CopyResolutionInfo(RES_WINDOW);
   window.iWidth = width;
   window.iHeight = height;
   window.iScreenWidth = width;
   window.iScreenHeight = height;
   window.iSubtitles = window.iHeight;
   CServiceBroker::GetWinSystem()->GetGfxContext().ResetOverscan(window);
+  CDisplaySettings::GetInstance().SetResolutionInfo(RES_WINDOW, window);
 }
 
 static void AddResolution(std::vector<RESOLUTION_WHR> &resolutions, unsigned int addindex, float bestRefreshrate)

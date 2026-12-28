@@ -270,7 +270,7 @@ void CWinSystemWaylandWebOS::UpdateResolutions()
 {
   CWinSystemWayland::UpdateResolutions();
 
-  RESOLUTION_INFO& res = CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
+  RESOLUTION_INFO res = CDisplaySettings::GetInstance().CopyResolutionInfo(RES_DESKTOP);
   if (res.iWidth == WIDTH_1080P && res.iHeight == HEIGHT_1080P)
   {
     // set supported video resolution to 4K for 1080p GUI resolution device
@@ -286,6 +286,8 @@ void CWinSystemWaylandWebOS::UpdateResolutions()
   else
     CLog::Log(LOGWARNING, "Cannot adjust resolution, due to unmapped w x h values: {} x {}",
               res.iWidth, res.iHeight);
+
+  CDisplaySettings::GetInstance().SetResolutionInfo(RES_DESKTOP, res);
 }
 
 float CWinSystemWaylandWebOS::GetGuiSdrPeakLuminance() const

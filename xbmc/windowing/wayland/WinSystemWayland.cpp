@@ -520,7 +520,7 @@ void CWinSystemWayland::UpdateResolutions()
 
     if (isCurrent)
     {
-      CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = res;
+      CDisplaySettings::GetInstance().SetResolutionInfo(RES_DESKTOP, res);
     }
     else
     {

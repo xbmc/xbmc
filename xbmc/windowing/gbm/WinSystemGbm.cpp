@@ -341,7 +341,7 @@ void CWinSystemGbm::UpdateResolutions()
 
     CServiceBroker::GetWinSystem()->GetGfxContext().ResetOverscan(current);
     CDisplaySettings::GetInstance().AddResolutionInfo(current);
-    CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = current;
+    CDisplaySettings::GetInstance().SetResolutionInfo(RES_DESKTOP, current);
 
     CLog::Log(LOGINFO, "Found resolution {}x{} with {}x{}{} @ {:f} Hz", current.iWidth,
               current.iHeight, current.iScreenWidth, current.iScreenHeight,
@@ -360,7 +360,7 @@ void CWinSystemGbm::UpdateResolutions()
           current.iWidth == res.iWidth && current.iHeight == res.iHeight &&
           current.fRefreshRate == res.fRefreshRate && current.dwFlags == res.dwFlags)
       {
-        CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = res;
+        CDisplaySettings::GetInstance().SetResolutionInfo(RES_DESKTOP, res);
       }
 
       CLog::Log(LOGINFO, "Found resolution {}x{} with {}x{}{} @ {:f} Hz", res.iWidth, res.iHeight,
@@ -535,7 +535,7 @@ void CWinSystemGbm::ApplyLimitGuiSize(void* userptr)
     if (res.iScreenWidth == desktop.iScreenWidth && res.iScreenHeight == desktop.iScreenHeight &&
         res.fRefreshRate == desktop.fRefreshRate && res.dwFlags == desktop.dwFlags)
     {
-      displaySettings.GetResolutionInfo(RES_DESKTOP) = res;
+      displaySettings.SetResolutionInfo(RES_DESKTOP, res);
       break;
     }
   }
