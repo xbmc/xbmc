@@ -512,3 +512,100 @@ TEST_F(TestDirectoryCache, GetDirectoryReturnValue)
   EXPECT_FALSE(notFound);
   EXPECT_EQ(0, emptyRetrieved.Size());
 }
+
+TEST_F(TestDirectoryCache, HttpDavPercentEncodingEquivalence)
+{
+  CURL unencodedDir("davs://user%40example.com:pass@host/dav/movie/电影 (2025)/");
+
+  CFileItemList items;
+  AddFile(items,
+          CURL("davs://user%40example.com:pass@host/dav/movie/"
+               "%E7%94%B5%E5%BD%B1%20%282025%29/%E7%94%B5%E5%BD%B1%20%282025%29%20-%201080p.mkv"));
+  AddDir(items, CURL("davs://user%40example.com:pass@host/dav/movie/"
+                     "%E7%94%B5%E5%BD%B1%20%282025%29/sub%20dir/"));
+
+  cache->SetDirectory(unencodedDir, items, CacheType::ALWAYS);
+
+  // Unencoded file lookup matches percent-encoded item in cache
+  bool foundInCache = false;
+  EXPECT_TRUE(cache->FileExists(
+      CURL("davs://user%40example.com:pass@host/dav/movie/电影 (2025)/电影 (2025) - 1080p.mkv"),
+      foundInCache));
+  EXPECT_TRUE(foundInCache);
+
+  // Lowercase hex percent-encoding also matches
+  foundInCache = false;
+  EXPECT_TRUE(cache->FileExists(CURL("davs://user%40example.com:pass@host/dav/movie/"
+                                     "电影 (2025)/%e7%94%b5%e5%bd%b1%20(2025)%20-%201080p.mkv"),
+                                foundInCache));
+  EXPECT_TRUE(foundInCache);
+
+  // Subfolder lookup matches only with trailing slash (folder vs file distinction)
+  foundInCache = false;
+  EXPECT_TRUE(cache->FileExists(
+      CURL("davs://user%40example.com:pass@host/dav/movie/电影 (2025)/sub dir/"), foundInCache));
+  EXPECT_TRUE(foundInCache);
+
+  foundInCache = false;
+  EXPECT_FALSE(cache->FileExists(
+      CURL("davs://user%40example.com:pass@host/dav/movie/电影 (2025)/sub dir"), foundInCache));
+  EXPECT_TRUE(foundInCache);
+
+  // A file added after the listing
+  cache->AddFile(CURL("davs://user%40example.com:pass@host/dav/movie/电影 (2025)/a%20b.nfo"));
+  foundInCache = false;
+  EXPECT_TRUE(cache->FileExists(
+      CURL("davs://user%40example.com:pass@host/dav/movie/电影 (2025)/a b.nfo"), foundInCache));
+  EXPECT_TRUE(foundInCache);
+
+  // Missing file still returns false with foundInCache = true
+  foundInCache = false;
+  EXPECT_FALSE(cache->FileExists(
+      CURL("davs://user%40example.com:pass@host/dav/movie/电影 (2025)/missing.mkv"), foundInCache));
+  EXPECT_TRUE(foundInCache);
+}
+
+TEST_F(TestDirectoryCache, HttpDavEscapedSlashRemainsDistinct)
+{
+  CURL dirUrl("https://host/dav/dir/");
+  CFileItemList items;
+  AddFile(items, CURL("https://host/dav/dir/a%2Fb.mkv"));
+  cache->SetDirectory(dirUrl, items, CacheType::ALWAYS);
+
+  bool foundInCache = false;
+  EXPECT_TRUE(cache->FileExists(CURL("https://host/dav/dir/a%2fb.mkv"), foundInCache));
+  EXPECT_TRUE(foundInCache);
+
+  foundInCache = false;
+  EXPECT_FALSE(cache->FileExists(CURL("https://host/dav/dir/a/b.mkv"), foundInCache));
+  EXPECT_FALSE(foundInCache);
+}
+
+TEST_F(TestDirectoryCache, HttpDavSpecialCharsAndNonEncodedProtocols)
+{
+  // HTTP/DAV: spaces, brackets, quotes, plus, and stray '%' match encoded directory listings
+  CURL httpDir("http://nas/Movies/My Films/");
+  CFileItemList httpItems;
+  AddFile(httpItems,
+          CURL("http://nas/Movies/My%20Films/100%25%20%22Quoted%22%20%5B4K%5D%20C%2b%2b.mkv"));
+  cache->SetDirectory(httpDir, httpItems, CacheType::ALWAYS);
+
+  bool foundInCache = false;
+  EXPECT_TRUE(cache->FileExists(CURL("http://nas/Movies/My Films/100% \"Quoted\" [4K] C++.mkv"),
+                                foundInCache));
+  EXPECT_TRUE(foundInCache);
+
+  // SMB/local paths without HasEncodedFilename() keep exact comparison
+  CURL smbDir("smb://nas/Movies/");
+  CFileItemList smbItems;
+  AddFile(smbItems, CURL("smb://nas/Movies/My%20Film.mkv"));
+  cache->SetDirectory(smbDir, smbItems, CacheType::ALWAYS);
+
+  foundInCache = false;
+  EXPECT_FALSE(cache->FileExists(CURL("smb://nas/Movies/My Film.mkv"), foundInCache));
+  EXPECT_TRUE(foundInCache);
+
+  foundInCache = false;
+  EXPECT_TRUE(cache->FileExists(CURL("smb://nas/Movies/My%20Film.mkv"), foundInCache));
+  EXPECT_TRUE(foundInCache);
+}

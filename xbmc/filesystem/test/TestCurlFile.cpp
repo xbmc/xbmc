@@ -6,6 +6,8 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "FileItem.h"
+#include "FileItemList.h"
 #include "URL.h"
 #include "filesystem/CurlFile.h"
 #include "filesystem/DAVDirectory.h"
@@ -205,7 +207,18 @@ private:
     std::string status = "404 Not Found";
     std::string headers;
     std::string body = "missing";
-    if (target == "/file" || target.starts_with("/movies/"))
+    if (method == "PROPFIND" && target == "/movies/My%20Films/")
+    {
+      const std::string folder = "<D:propstat><D:prop><D:resourcetype><D:collection/>"
+                                 "</D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status>"
+                                 "</D:propstat></D:response>";
+      status = "207 Multi-Status";
+      body = "<D:multistatus xmlns:D=\"DAV:\">"
+             "<D:response><D:href>/movies/My%20Films/</D:href>" +
+             folder + "<D:response><D:href>/movies/My%20Films/Extras/</D:href>" + folder +
+             "</D:multistatus>";
+    }
+    else if (target == "/file" || target.starts_with("/movies/"))
     {
       status = "200 OK";
       body = "data";
@@ -454,4 +467,13 @@ TEST_F(TestCurlFile, HttpUrlNormalizationEncodesNonStandardChars)
           "GET /movies/my%20file.mkv",
       }),
       requests);
+}
+
+TEST_F(TestCurlFile, DavFolderOpenedByDecodedNameDoesNotListItself)
+{
+  CFileItemList items;
+  ASSERT_TRUE(
+      XFILE::CDAVDirectory().GetDirectory(CURL(m_server.Url("/movies/My Films/", "dav")), items));
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(m_server.Url("/movies/My%20Films/Extras/", "dav"), items[0]->GetPath());
 }

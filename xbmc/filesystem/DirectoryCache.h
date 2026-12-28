@@ -13,7 +13,9 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 class CURL;
 
@@ -33,6 +35,8 @@ namespace XFILE
       unsigned int GetLastAccess() const { return m_lastAccess; }
 
       std::unique_ptr<CFileItemList> m_Items;
+      //! Names of HTTP and WebDAV items, which servers list percent-encoded. Folders end in a slash.
+      std::unordered_set<std::string> m_decodedNames;
       CacheType m_cacheType;
 
     private:

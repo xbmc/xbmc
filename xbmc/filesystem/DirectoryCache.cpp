@@ -43,6 +43,11 @@ std::string getDirKey(const CURL& url)
   return dirPath;
 }
 
+std::string getDecodedName(const CURL& url, bool isFolder)
+{
+  return URIUtils::DecodePathEscapes(url.GetFileNameWithoutPath()) + (isFolder ? "/" : "");
+}
+
 } // Unnamed namespace
 
 CDirectoryCache::CDir::CDir(CacheType cacheType) : m_Items(std::make_unique<CFileItemList>())
@@ -119,6 +124,12 @@ void CDirectoryCache::SetDirectory(const CURL& url, const CFileItemList& items, 
 
   CDir dir(cacheType);
   dir.m_Items->Copy(items);
+  if (URIUtils::HasEncodedFilename(url))
+  {
+    dir.m_decodedNames.reserve(static_cast<size_t>(dir.m_Items->Size()));
+    for (const auto& item : *dir.m_Items)
+      dir.m_decodedNames.insert(getDecodedName(item->GetURL(), item->IsFolder()));
+  }
   dir.SetLastAccess(m_accessCounter);
   m_cache.emplace(storedPath, std::move(dir));
 }
@@ -159,6 +170,8 @@ void CDirectoryCache::AddFile(const CURL& url)
   {
     CDir& dir{i->second};
     dir.m_Items->Add(std::make_shared<CFileItem>(url.Get(), false));
+    if (URIUtils::HasEncodedFilename(url))
+      dir.m_decodedNames.insert(getDecodedName(url, false));
     dir.SetLastAccess(m_accessCounter);
   }
 }
@@ -180,7 +193,10 @@ bool CDirectoryCache::FileExists(const CURL& url, bool& foundInCache)
 #ifdef _DEBUG
     m_cacheHits++;
 #endif
-    return (URIUtils::PathEquals(filePath, dirPath) || dir.m_Items->Contains(url.Get()));
+    return URIUtils::PathEquals(filePath, dirPath) || dir.m_Items->Contains(url.Get()) ||
+           (URIUtils::HasEncodedFilename(url) && !dir.m_decodedNames.empty() &&
+            dir.m_decodedNames.contains(
+                getDecodedName(url, URIUtils::HasSlashAtEnd(url.GetWithoutOptions()))));
   }
 #ifdef _DEBUG
   m_cacheMisses++;

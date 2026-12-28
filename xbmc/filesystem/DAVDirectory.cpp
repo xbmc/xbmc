@@ -21,6 +21,15 @@
 
 using namespace XFILE;
 
+namespace
+{
+std::string GetDecodedPath(const CURL& url)
+{
+  std::string path{url.GetFileName()};
+  return URIUtils::DecodePathEscapes(StringUtils::Trim(path, "/"));
+}
+} // unnamed namespace
+
 CDAVDirectory::CDAVDirectory(void) = default;
 CDAVDirectory::~CDAVDirectory(void) = default;
 
@@ -90,7 +99,9 @@ bool CDAVDirectory::GetDirectory(const CURL& url, CFileItemList &items)
         itemPath += "|" + url2.GetProtocolOptions();
 
       auto pItem = std::make_shared<CFileItem>(item, itemPath);
-      if (!pItem->IsURL(url))
+      const bool isSelfDir =
+          pItem->IsURL(url) || (item.IsFolder() && GetDecodedPath(url3) == GetDecodedPath(url));
+      if (!isSelfDir)
         items.Add(pItem);
     }
   }
