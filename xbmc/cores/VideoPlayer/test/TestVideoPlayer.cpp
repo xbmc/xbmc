@@ -10,6 +10,7 @@
 #include "ServiceBroker.h"
 #include "cores/IPlayerCallback.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemux.h"
+#include "cores/VideoPlayer/DVDDemuxers/DVDDemuxUtils.h"
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStream.h"
 #if defined(HAVE_LIBBLURAY)
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h"
@@ -18,6 +19,8 @@
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
 #include "filesystem/File.h"
+#include "input/actions/Action.h"
+#include "input/actions/ActionIDs.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
@@ -34,6 +37,7 @@
 #include "utils/Variant.h"
 
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -61,6 +65,44 @@ enum class TestSeekStep
 {
   NORMAL,
   LARGE,
+};
+
+class CTestDemux : public CDVDDemux
+{
+public:
+  explicit CTestDemux(bool streaming = false) : m_isStreaming(streaming) {}
+  bool Reset() override { return true; }
+  void Flush() override {}
+  void Abort() override {}
+  DemuxPacket* Read() override { return nullptr; }
+  bool SeekTime(double time, bool backwards = false, double* startpts = nullptr) override
+  {
+    return true;
+  }
+  CDemuxStream* GetStream(int iStreamId) const override { return nullptr; }
+  std::vector<CDemuxStream*> GetStreams() const override { return {}; }
+  int GetNrOfStreams() const override { return 0; }
+  bool IsStreaming() const override { return m_isStreaming; }
+
+private:
+  bool m_isStreaming{false};
+};
+
+/*!
+ * \brief Blocks in Read until it is released.
+ */
+class CTestBlockingDemux : public CTestDemux
+{
+public:
+  DemuxPacket* Read() override
+  {
+    m_entered.Set();
+    m_release.Wait();
+    return nullptr;
+  }
+
+  CEvent m_entered;
+  CEvent m_release;
 };
 
 class CTestVideoPlayer : public CVideoPlayer
@@ -125,6 +167,128 @@ public:
     const double time{std::static_pointer_cast<CDVDMsgPlayerSeek>(msg)->GetTime()};
     EXPECT_EQ(MSGQ_TIMEOUT, m_messenger.Get(msg, 0ms)) << "more than one message";
     return std::chrono::milliseconds{std::lround(time)};
+  }
+
+  /*!
+   * \brief Handles a pause that already stopped the clock, as during a blocked read
+   * \return how far the reported time moved, in ms
+   */
+  double InvokeHandlePauseWithStoppedClock(std::chrono::milliseconds sincePause)
+  {
+    m_messenger.Init();
+    m_clock.Discontinuity(DVD_MSEC_TO_TIME(10000));
+    m_clock.SetSpeed(DVD_PLAYSPEED_PAUSE);
+    UpdatePlayState(0);
+    const double time{m_State.time};
+    std::this_thread::sleep_for(sincePause);
+    m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(
+        CDVDMsgPlayerSetSpeed::SpeedParams{DVD_PLAYSPEED_PAUSE, false}));
+    HandleMessages();
+    return m_State.time - time;
+  }
+
+  /*!
+   * \brief Changes the speed while the demuxer read blocks
+   * \return how far the clock moved in the 50 ms after it, in ms
+   */
+  double InvokeSpeedDuringRead(int playSpeed, int speed, bool isTempo, bool caching = false)
+  {
+    return InvokeDuringRead(
+        playSpeed,
+        [this, speed, isTempo]
+        {
+          if (isTempo)
+            SetTempo(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
+          else
+            SetPlaySpeed(speed);
+        },
+        caching);
+  }
+
+  /*!
+   * \brief Runs \p action while the demuxer read blocks
+   * \return how far the clock moved in the 50 ms after it, in ms
+   */
+  double InvokeDuringRead(int playSpeed, const std::function<void()>& action, bool caching = false)
+  {
+    m_messenger.Init();
+    for (const auto type :
+         {CDVDMsg::PLAYER_SETSPEED, CDVDMsg::PLAYER_SEEK, CDVDMsg::PLAYER_SEEK_CHAPTER,
+          CDVDMsg::PLAYER_OPENFILE, CDVDMsg::PLAYER_SET_STATE, CDVDMsg::GENERAL_GUI_ACTION})
+      m_messenger.Flush(type);
+    m_pausedDuringRead = false;
+    m_bStop = false;
+    m_playSpeed = playSpeed;
+    m_clock.SetSpeed(playSpeed);
+    m_caching = caching ? CACHESTATE_FULL : CACHESTATE_DONE;
+
+    auto demuxer = std::make_unique<CTestBlockingDemux>();
+    CTestBlockingDemux& read{*demuxer};
+    m_pDemuxer = std::move(demuxer);
+    std::thread reader(
+        [this]
+        {
+          DemuxPacket* packet{nullptr};
+          CDemuxStream* stream{nullptr};
+          ReadPacket(packet, stream);
+        });
+    EXPECT_TRUE(read.m_entered.Wait(10s));
+    action();
+    const double elapsed{ClockAdvance()};
+    read.m_release.Set();
+    reader.join();
+    return elapsed;
+  }
+
+  //! How far the clock moves in 50 ms, in ms
+  double ClockAdvance()
+  {
+    const double clock{m_clock.GetClock()};
+    std::this_thread::sleep_for(50ms);
+    return DVD_TIME_TO_MSEC(m_clock.GetClock() - clock);
+  }
+
+  double InvokeEndCaching()
+  {
+    SetCaching(CACHESTATE_DONE);
+    return ClockAdvance();
+  }
+
+  using CVideoPlayer::SetPlaySpeed;
+  void InvokeHandleMessages() { HandleMessages(); }
+  //! A disc menu action from another thread
+  void InvokePutMenuAction()
+  {
+    PutJump(std::make_shared<CDVDMsgType<CAction>>(CDVDMsg::GENERAL_GUI_ACTION,
+                                                   CAction{ACTION_NEXT_ITEM}));
+  }
+  //! OpenFile() without a running player thread
+  void InvokePutOpenFile()
+  {
+    PutJump(std::make_shared<CDVDMsgOpenFile>(CDVDMsgOpenFile::FileParams{}), 1);
+  }
+
+  using CVideoPlayer::SuspendReason;
+  //! Leaves the clock running, so that it shows whether a speed is applied
+  void SetSuspendReasons(unsigned reasons) { m_suspendReasons = reasons; }
+  //! The speed a stream gets that is opened now
+  int GetStreamPlayerSpeed() const { return m_streamPlayerSpeed; }
+
+  //! Whether a read is left out because a speed message waits
+  bool InvokeReadPacketWithSpeedWaiting()
+  {
+    m_messenger.Init();
+    m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(
+        CDVDMsgPlayerSetSpeed::SpeedParams{DVD_PLAYSPEED_PAUSE, false}));
+    DemuxPacket* packet{nullptr};
+    CDemuxStream* stream{nullptr};
+    // the test demuxer returns no packet, so any packet is the one that stands for no read
+    const bool leftOut{ReadPacket(packet, stream) && packet && !stream};
+    CDVDDemuxUtils::FreeDemuxPacket(packet);
+    m_messenger.Flush(CDVDMsg::PLAYER_SETSPEED);
+    packet = nullptr;
+    EXPECT_FALSE(ReadPacket(packet, stream));
+    return leftOut;
   }
 
   static CVideoPlayer::SpeedChangeNotifications InvokeGetSpeedChangeNotifications(int previousSpeed,
@@ -706,26 +870,6 @@ public:
   bool IsEOF() override { return false; }
 };
 
-class CTestDemux : public CDVDDemux
-{
-public:
-  explicit CTestDemux(bool streaming = false) : m_isStreaming(streaming) {}
-  bool Reset() override { return true; }
-  void Flush() override {}
-  void Abort() override {}
-  DemuxPacket* Read() override { return nullptr; }
-  bool SeekTime(double time, bool backwards = false, double* startpts = nullptr) override
-  {
-    return true;
-  }
-  CDemuxStream* GetStream(int iStreamId) const override { return nullptr; }
-  std::vector<CDemuxStream*> GetStreams() const override { return {}; }
-  int GetNrOfStreams() const override { return 0; }
-  bool IsStreaming() const override { return m_isStreaming; }
-
-private:
-  bool m_isStreaming{false};
-};
 } // namespace
 
 TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
@@ -855,6 +999,112 @@ TEST_F(TestVideoPlayer, IsStreamingInputStreamTypes)
   // FFmpeg inputstream
   player.SetInputStream(std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FFMPEG, item));
   EXPECT_TRUE(player.InvokeEvaluateIsStreaming());
+}
+
+TEST_F(TestVideoPlayer, SpeedDuringReadIsAppliedAtOnce)
+{
+  CTestPlayerCallback playercallback;
+  CTestVideoPlayer player(playercallback);
+  constexpr int tempo{1200};
+
+  EXPECT_EQ(0.0, player.InvokeSpeedDuringRead(DVD_PLAYSPEED_NORMAL, DVD_PLAYSPEED_PAUSE, false));
+  EXPECT_GT(player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, DVD_PLAYSPEED_NORMAL, false), 0.0);
+  EXPECT_GT(player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, tempo, true), 0.0);
+  // the clock has to wait for the buffers
+  EXPECT_EQ(0.0,
+            player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, DVD_PLAYSPEED_NORMAL, false, true));
+  EXPECT_EQ(0.0, player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, tempo, true, true));
+}
+
+TEST_F(TestVideoPlayer, OnlyPauseDuringReadIsAppliedWhileSuspended)
+{
+  using enum CTestVideoPlayer::SuspendReason;
+  CTestPlayerCallback playercallback;
+  CTestVideoPlayer player(playercallback);
+  constexpr int tempo{1200};
+
+  for (const auto reason : {DISPLAY_LOST, AUDIO_FORMAT_CHANGE})
+  {
+    player.SetSuspendReasons(static_cast<unsigned>(reason));
+    EXPECT_EQ(0.0, player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, DVD_PLAYSPEED_NORMAL, false));
+    EXPECT_EQ(0.0, player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, tempo, true));
+    EXPECT_EQ(0.0, player.InvokeSpeedDuringRead(DVD_PLAYSPEED_NORMAL, DVD_PLAYSPEED_PAUSE, false));
+  }
+  player.SetSuspendReasons(0);
+  EXPECT_GT(player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, DVD_PLAYSPEED_NORMAL, false), 0.0);
+}
+
+TEST_F(TestVideoPlayer, ResumeDuringReadWaitsForAJump)
+{
+  CTestPlayerCallback playercallback;
+  CTestVideoPlayer player(playercallback);
+  player.SetInputStream(std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FILE, CFileItem{}));
+  const auto pause = [&player] { player.SetPlaySpeed(DVD_PLAYSPEED_PAUSE); };
+  const auto resume = [&player] { player.SetPlaySpeed(DVD_PLAYSPEED_NORMAL); };
+  const std::function<void()> seek = [&player] { player.SeekTimeRelative(-10000); };
+  const std::function<void()> open = [&player] { player.InvokePutOpenFile(); };
+  const std::function<void()> menuAction = [&player] { player.InvokePutMenuAction(); };
+  const std::function<void()> setState = [&player] { player.SetPlayerState(""); };
+
+  for (const auto& jump : {open, menuAction, setState, seek})
+  {
+    EXPECT_EQ(0.0, player.InvokeDuringRead(DVD_PLAYSPEED_PAUSE, [&] { jump(), resume(); }));
+    EXPECT_EQ(0.0,
+              player.InvokeDuringRead(DVD_PLAYSPEED_NORMAL, [&] { pause(), jump(), resume(); }));
+    // a resume that is already applied is taken back
+    EXPECT_EQ(0.0, player.InvokeDuringRead(DVD_PLAYSPEED_PAUSE, [&] { resume(), jump(); }));
+    EXPECT_EQ(DVD_PLAYSPEED_PAUSE, player.GetStreamPlayerSpeed());
+    // without a pause it plays on
+    EXPECT_GT(player.InvokeDuringRead(DVD_PLAYSPEED_NORMAL, jump), 0.0);
+  }
+
+  // only until the messages are handled
+  EXPECT_EQ(0.0, player.InvokeDuringRead(DVD_PLAYSPEED_PAUSE, [&] { resume(), seek(); }));
+  player.InvokeHandleMessages();
+  EXPECT_GT(player.ClockAdvance(), 0.0);
+}
+
+TEST_F(TestVideoPlayer, SpeedDuringReadIsKeptForAReopenedStream)
+{
+  CTestPlayerCallback playercallback;
+  CTestVideoPlayer player(playercallback);
+
+  player.InvokeSpeedDuringRead(DVD_PLAYSPEED_NORMAL, DVD_PLAYSPEED_PAUSE, false);
+  EXPECT_EQ(DVD_PLAYSPEED_PAUSE, player.GetStreamPlayerSpeed());
+  player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, DVD_PLAYSPEED_NORMAL, false);
+  EXPECT_EQ(DVD_PLAYSPEED_NORMAL, player.GetStreamPlayerSpeed());
+}
+
+TEST_F(TestVideoPlayer, PauseDuringReadOutlastsCaching)
+{
+  CTestPlayerCallback playercallback;
+  CTestVideoPlayer player(playercallback);
+  player.SetInputStream(std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FILE, CFileItem{}));
+
+  EXPECT_EQ(0.0,
+            player.InvokeSpeedDuringRead(DVD_PLAYSPEED_NORMAL, DVD_PLAYSPEED_PAUSE, false, true));
+  EXPECT_EQ(0.0, player.InvokeEndCaching());
+  // only until the message is handled
+  player.InvokeHandleMessages();
+  EXPECT_GT(player.InvokeSpeedDuringRead(DVD_PLAYSPEED_PAUSE, DVD_PLAYSPEED_NORMAL, false), 0.0);
+}
+
+TEST_F(TestVideoPlayer, WaitingSpeedIsHandledBeforeARead)
+{
+  CTestPlayerCallback playercallback;
+  CTestVideoPlayer player(playercallback);
+  player.SetDemuxer(std::make_unique<CTestDemux>());
+  EXPECT_TRUE(player.InvokeReadPacketWithSpeedWaiting());
+}
+
+TEST_F(TestVideoPlayer, PauseDuringReadKeepsTheReportedTime)
+{
+  CTestPlayerCallback playercallback;
+  CTestVideoPlayer player(playercallback);
+  player.SetDemuxer(std::make_unique<CTestDemux>());
+  player.SetInputStream(std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FILE, CFileItem{}));
+
+  EXPECT_DOUBLE_EQ(0.0, player.InvokeHandlePauseWithStoppedClock(100ms));
 }
 
 TEST_F(TestVideoPlayer, IsStreamingDemuxerReturnsTrue)

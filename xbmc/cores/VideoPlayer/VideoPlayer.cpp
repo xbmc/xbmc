@@ -868,7 +868,7 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
     params.m_item = file;
     params.m_options = options;
     params.m_item.SetMimeTypeForInternetFile();
-    m_messenger.Put(std::make_shared<CDVDMsgOpenFile>(params), 1);
+    PutJump(std::make_shared<CDVDMsgOpenFile>(params), 1);
 
     return true;
   }
@@ -1312,7 +1312,23 @@ bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
 
   // read a data frame from stream.
   if (m_pDemuxer)
+  {
+    {
+      std::unique_lock lock(m_readSection);
+      if (m_messenger.GetPacketCount(CDVDMsg::PLAYER_SETSPEED) > 0)
+      {
+        // handle the speed before a read that can block
+        packet = CDVDDemuxUtils::AllocateDemuxPacket(0);
+        return true;
+      }
+      m_reading = true;
+    }
     packet = m_pDemuxer->Read();
+    {
+      std::unique_lock lock(m_readSection);
+      m_reading = false;
+    }
+  }
 
   if (packet)
   {
@@ -1838,8 +1854,8 @@ void CVideoPlayer::Process()
 
     if (!pPacket)
     {
-      // when paused, demuxer could be be returning empty
-      if (m_playSpeed == DVD_PLAYSPEED_PAUSE)
+      // when paused, the demuxer could be returning empty; closing a paused player drops its queue
+      if (m_playSpeed == DVD_PLAYSPEED_PAUSE || m_pausedDuringRead)
       {
         CThread::Sleep(10ms);
         continue;
@@ -3795,10 +3811,8 @@ void CVideoPlayer::HandleMessages()
       // correct our current clock, as it would start going wrong otherwise
       if (m_State.timestamp > 0)
       {
-        double offset;
-        offset = m_clock.GetAbsoluteClock() - m_State.timestamp;
-        offset *= m_playSpeed / DVD_PLAYSPEED_NORMAL;
-        offset = DVD_TIME_TO_MSEC(offset);
+        // SetPlaySpeed can have changed the speed of the clock before this message
+        double offset = DVD_TIME_TO_MSEC(GetCaughtUpClock() - m_stateClock);
         if (offset > 1000)
           offset = 1000;
         if (offset < -1000)
@@ -3865,6 +3879,7 @@ void CVideoPlayer::HandleMessages()
       m_processInfo->SetFrameAdvance(false);
 
       m_playSpeed = speed;
+      m_pausedDuringRead = false;
 
       m_caching = CACHESTATE_DONE;
       m_clock.SetSpeed(speed);
@@ -3977,6 +3992,9 @@ void CVideoPlayer::SetCaching(ECacheState state)
   if(m_caching == state)
     return;
 
+  // a disc callback can get here during a read, when SetPlaySpeed uses the caching state
+  std::unique_lock lock(m_readSection);
+
   CLog::Log(LOGDEBUG, "CVideoPlayer::SetCaching - caching state {}", state);
   if (state == CACHESTATE_FULL ||
       state == CACHESTATE_INIT)
@@ -3993,10 +4011,12 @@ void CVideoPlayer::SetCaching(ECacheState state)
   if (state == CACHESTATE_PLAY ||
      (state == CACHESTATE_DONE && m_caching != CACHESTATE_PLAY))
   {
-    m_clock.SetSpeed(m_playSpeed);
-    m_VideoPlayerAudio->SetSpeed(m_playSpeed);
-    m_VideoPlayerVideo->SetSpeed(m_playSpeed);
-    m_streamPlayerSpeed = m_playSpeed;
+    // a pause applied during the read has its message still waiting
+    const int speed = m_pausedDuringRead ? DVD_PLAYSPEED_PAUSE : m_playSpeed;
+    m_clock.SetSpeed(speed);
+    m_VideoPlayerAudio->SetSpeed(speed);
+    m_VideoPlayerVideo->SetSpeed(speed);
+    m_streamPlayerSpeed = speed;
   }
   m_caching = state;
 
@@ -4021,12 +4041,69 @@ CVideoPlayer::SpeedChangeNotifications CVideoPlayer::GetSpeedChangeNotifications
   return notifications;
 }
 
+void CVideoPlayer::ApplySpeedDuringRead(int speed)
+{
+  // the player thread handles the message only after its read, which can block for seconds
+  if (!m_reading)
+    return;
+
+  if (speed != DVD_PLAYSPEED_PAUSE)
+  {
+    const auto isTempo = [this](int value)
+    { return m_processInfo->IsTempoAllowed(static_cast<float>(value) / DVD_PLAYSPEED_NORMAL); };
+    if (!isTempo(speed) || (m_playSpeed != DVD_PLAYSPEED_PAUSE && !isTempo(m_playSpeed)))
+      return;
+
+    // the audio output must not start while presentation is suspended
+    if (m_suspendReasons != 0)
+      return;
+
+    // a jump that waits must not start from the old position, disc menu actions can be one
+    static constexpr std::array jumps{CDVDMsg::PLAYER_SEEK, CDVDMsg::PLAYER_SEEK_CHAPTER,
+                                      CDVDMsg::PLAYER_OPENFILE, CDVDMsg::PLAYER_SET_STATE,
+                                      CDVDMsg::GENERAL_GUI_ACTION};
+    if ((m_playSpeed == DVD_PLAYSPEED_PAUSE || m_pausedDuringRead) &&
+        std::ranges::any_of(jumps, [this](CDVDMsg::Message type)
+                            { return m_messenger.GetPacketCount(type) > 0; }))
+      return;
+
+    // Without data the clock has to wait for the buffers. A pause ends the caching state, but the
+    // streams still report that they are stalled.
+    if (m_caching != CACHESTATE_DONE ||
+        (m_CurrentAudio.id >= 0 && m_VideoPlayerAudio->IsStalled()) ||
+        (m_CurrentVideo.id >= 0 && m_VideoPlayerVideo->IsStalled()))
+      return;
+  }
+
+  m_pausedDuringRead = speed == DVD_PLAYSPEED_PAUSE;
+  m_clock.SetSpeed(speed);
+  m_VideoPlayerAudio->SetSpeed(speed);
+  m_VideoPlayerVideo->SetSpeed(speed);
+  m_streamPlayerSpeed = speed; // for a stream that is opened before the message is handled
+}
+
+void CVideoPlayer::PutJump(const std::shared_ptr<CDVDMsg>& msg, int priority)
+{
+  std::unique_lock lock(m_readSection);
+  m_messenger.Put(msg, priority);
+
+  // take back a resume that was applied during this read, its message is still waiting
+  if (m_playSpeed == DVD_PLAYSPEED_PAUSE &&
+      m_messenger.GetPacketCount(CDVDMsg::PLAYER_SETSPEED) > 0)
+    ApplySpeedDuringRead(DVD_PLAYSPEED_PAUSE);
+}
+
 void CVideoPlayer::SetPlaySpeed(int speed)
 {
   if (IsPlaying())
   {
     CDVDMsgPlayerSetSpeed::SpeedParams params = { speed, false };
+
+    // the lock keeps the player thread from handling the message before the speed is applied here
+    std::unique_lock lock(m_readSection);
     m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
+
+    ApplySpeedDuringRead(speed);
   }
   else
   {
@@ -4147,7 +4224,7 @@ void CVideoPlayer::ExecuteTimeSeek(int64_t target, Direction direction, bool acc
   mode.restore = true;
   mode.trickplay = false;
   mode.sync = true;
-  m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+  PutJump(std::make_shared<CDVDMsgPlayerSeek>(mode));
   SynchronizeDemuxer();
   if (target < 0)
     target = 0;
@@ -4310,7 +4387,7 @@ std::optional<CVideoPlayer::SeekCandidate> CVideoPlayer::GetSceneSeekCandidate(i
                          mode.trickplay = false;
                          mode.sync = true;
 
-                         m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+                         PutJump(std::make_shared<CDVDMsgPlayerSeek>(mode));
                          SynchronizeDemuxer();
                        }};
 }
@@ -4544,7 +4621,7 @@ void CVideoPlayer::SeekTime(int64_t iTime)
   mode.trickplay = false;
   mode.sync = true;
 
-  m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+  PutJump(std::make_shared<CDVDMsgPlayerSeek>(mode));
   SynchronizeDemuxer();
   m_callback.OnPlayBackSeek(iTime, seekOffset);
   m_processInfo->SeekFinished(seekOffset);
@@ -4572,7 +4649,7 @@ bool CVideoPlayer::SeekTimeRelative(int64_t iTime)
   mode.trickplay = false;
   mode.sync = true;
 
-  m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+  PutJump(std::make_shared<CDVDMsgPlayerSeek>(mode));
   m_processInfo->SetStateSeeking(true);
 
   m_callback.OnPlayBackSeek(abstime, iTime);
@@ -4634,7 +4711,11 @@ void CVideoPlayer::SetTempo(float tempo)
   {
     int speed = tempo * DVD_PLAYSPEED_NORMAL;
     CDVDMsgPlayerSetSpeed::SpeedParams params = { speed, true };
-    m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
+    {
+      std::unique_lock lock(m_readSection);
+      m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
+      ApplySpeedDuringRead(speed);
+    }
 
     m_processInfo->SetNewTempo(tempo);
   }
@@ -5554,8 +5635,7 @@ bool CVideoPlayer::OnAction(const CAction &action)
   { \
     if (!IsCurrentThread()) \
     { \
-      m_messenger.Put( \
-          std::make_shared<CDVDMsgType<CAction>>(CDVDMsg::GENERAL_GUI_ACTION, action)); \
+      PutJump(std::make_shared<CDVDMsgType<CAction>>(CDVDMsg::GENERAL_GUI_ACTION, action)); \
       return true; \
     } \
   } while (false)
@@ -5741,7 +5821,7 @@ bool CVideoPlayer::OnAction(const CAction &action)
     case ACTION_NEXT_ITEM:
       if (GetChapter() > 0 && GetChapter() < GetChapterCount())
       {
-        m_messenger.Put(std::make_shared<CDVDMsgPlayerSeekChapter>(GetChapter() + 1));
+        PutJump(std::make_shared<CDVDMsgPlayerSeekChapter>(GetChapter() + 1));
         m_processInfo->SeekFinished(0);
         return true;
       }
@@ -5752,7 +5832,7 @@ bool CVideoPlayer::OnAction(const CAction &action)
     case ACTION_PREV_ITEM:
       if (GetChapter() > 0)
       {
-        m_messenger.Put(std::make_shared<CDVDMsgPlayerSeekChapter>(GetPreviousChapter()));
+        PutJump(std::make_shared<CDVDMsgPlayerSeekChapter>(GetPreviousChapter()));
         m_processInfo->SeekFinished(0);
         return true;
       }
@@ -5817,7 +5897,7 @@ std::string CVideoPlayer::GetPlayerState()
 
 bool CVideoPlayer::SetPlayerState(const std::string& state)
 {
-  m_messenger.Put(std::make_shared<CDVDMsgPlayerSetState>(state));
+  PutJump(std::make_shared<CDVDMsgPlayerSetState>(state));
   return true;
 }
 
@@ -5852,7 +5932,7 @@ int CVideoPlayer::SeekChapter(int iChapter)
       return 0;
 
     // Seek to the chapter.
-    m_messenger.Put(std::make_shared<CDVDMsgPlayerSeekChapter>(iChapter));
+    PutJump(std::make_shared<CDVDMsgPlayerSeekChapter>(iChapter));
     SynchronizeDemuxer();
   }
 

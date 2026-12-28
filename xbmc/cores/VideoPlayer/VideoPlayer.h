@@ -24,6 +24,7 @@
 #include "guilib/DispResource.h"
 #include "language/LanguageTag.h"
 #include "media/MediaStreams.h"
+#include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 #include "threads/Thread.h"
 
@@ -721,6 +722,11 @@ protected:
   int m_playSpeed;
   int m_streamPlayerSpeed;
   int m_demuxerSpeed = DVD_PLAYSPEED_NORMAL;
+  void ApplySpeedDuringRead(int speed); // needs m_readSection
+  void PutJump(const std::shared_ptr<CDVDMsg>& msg, int priority = 0);
+  CCriticalSection m_readSection;
+  bool m_reading{false}; // the player thread reads from the demuxer, guarded by m_readSection
+  bool m_pausedDuringRead{false}; // until the player thread handles the message
   struct SSpeedState
   {
     double lastpts{0.0}; // holds last display pts during ff/rw operations
