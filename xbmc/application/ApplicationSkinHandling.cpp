@@ -93,16 +93,15 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     if (bPreviousPlayingState)
       appPlayer->Pause();
     appPlayer->FlushRenderer();
-    if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_FULLSCREEN_VIDEO)
+    auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+    const int activeWindow = windowManager.GetActiveWindow();
+    // Opening Home would discard Login and the windows above it from history.
+    if ((activeWindow == WINDOW_FULLSCREEN_VIDEO || activeWindow == WINDOW_FULLSCREEN_GAME) &&
+        !windowManager.HasWindowInHistory(WINDOW_LOGIN_SCREEN))
     {
-      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_HOME);
-      previousRenderingState = RENDERING_STATE::VIDEO;
-    }
-    else if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() ==
-             WINDOW_FULLSCREEN_GAME)
-    {
-      CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_HOME);
-      previousRenderingState = RENDERING_STATE::GAME;
+      windowManager.ActivateWindow(WINDOW_HOME);
+      previousRenderingState =
+          activeWindow == WINDOW_FULLSCREEN_VIDEO ? RENDERING_STATE::VIDEO : RENDERING_STATE::GAME;
     }
   }
 
@@ -528,7 +527,7 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
         m_confirmSkinChange = false;
         settings->SetString(CSettings::SETTING_LOOKANDFEEL_SKIN, oldSkin);
       }
-      else
+      else if (!gui->GetWindowManager().HasWindowInHistory(WINDOW_LOGIN_SCREEN))
         gui->GetWindowManager().ActivateWindow(WINDOW_STARTUP_ANIM);
     }
   }
