@@ -12,6 +12,8 @@
 
 namespace KODI::WEB
 {
+//! JSON.stringify writes at most \u00XX, six bytes per UTF-16 code unit.
+inline constexpr std::size_t JSON_BYTES_PER_UTF16_CODE_UNIT = 6;
 //! RFC 9110 section 4.1 recommends support for URIs of at least 8000 octets.
 inline constexpr std::size_t MAX_URL_BYTES = 8000;
 //! RFC 6265 section 6.1 recommends support for at least 50 cookies per domain.

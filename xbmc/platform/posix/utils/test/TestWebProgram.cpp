@@ -7,11 +7,14 @@
  */
 
 #include "threads/Event.h"
+#include "web/WebChannelStream.h"
 
 #include "platform/posix/utils/FileHandle.h"
+#include "platform/posix/utils/WebEngineChannelPosix.h"
 #include "platform/posix/utils/WebEngineProgramPosix.h"
 
 #include <filesystem>
+#include <mutex>
 #include <signal.h>
 #include <string>
 #include <vector>
@@ -39,7 +42,175 @@ public:
   int m_status{-1};
 };
 
+class CChannelObserver : public IWebEngineChannelObserver
+{
+public:
+  void OnEngineChannelMessage(unsigned int run, const WebChannelMessage& message) override
+  {
+    std::lock_guard lock(m_mutex);
+    m_runs.push_back(run);
+    m_messages.push_back({message.envelope, {message.bodies.begin(), message.bodies.end()}});
+    m_message.Set();
+  }
+  void OnEngineChannelEnded(unsigned int run, bool violation) override
+  {
+    m_endedRuns.push_back(run);
+    m_violation = violation;
+    m_ended.Set();
+  }
+
+  struct Message
+  {
+    std::string envelope;
+    std::vector<std::string> bodies;
+  };
+  std::mutex m_mutex;
+  std::vector<Message> m_messages;
+  std::vector<unsigned int> m_runs;
+  std::vector<unsigned int> m_endedRuns;
+  CEvent m_message;
+  CEvent m_ended;
+  bool m_violation{false};
+};
+
+bool WriteAll(int fd, const std::byte* data, size_t size)
+{
+  while (size > 0)
+  {
+    const ssize_t count = write(fd, data, size);
+    if (count < 0 && errno == EINTR)
+      continue;
+    if (count <= 0)
+      return false;
+    data += count;
+    size -= static_cast<size_t>(count);
+  }
+  return true;
+}
+
+std::optional<WebChannelMessage> ReadMessage(int fd, CWebChannelStream& stream)
+{
+  std::byte bytes[8192];
+  while (true)
+  {
+    if (auto message = stream.Next())
+      return message;
+    const ssize_t count = read(fd, bytes, sizeof(bytes));
+    if (count <= 0)
+      return {};
+    stream.Feed({bytes, static_cast<size_t>(count)});
+  }
+}
+
 } // namespace
+
+TEST(TestWebEngineChannelPosix, ExchangesMessagesInOrder)
+{
+  int fds[2];
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+  CChannelObserver observer;
+  CWebEngineChannelPosix channel(fds[0], 1, observer);
+  ASSERT_TRUE(channel.Start());
+
+  WebChannelMessage outgoing{"one", {"first"}};
+  channel.Send(outgoing);
+  outgoing = {"two", {"second"}};
+  channel.Send(outgoing);
+  CWebChannelStream stream;
+  auto first = ReadMessage(fds[1], stream);
+  ASSERT_TRUE(first);
+  auto second = ReadMessage(fds[1], stream);
+  ASSERT_TRUE(second);
+  EXPECT_EQ(first->envelope, "one");
+  EXPECT_EQ(second->envelope, "two");
+
+  std::vector<std::byte> frame;
+  ASSERT_TRUE(CWebChannelStream::Encode({"three", {"third"}}, frame));
+  ASSERT_TRUE(WriteAll(fds[1], frame.data(), frame.size()));
+  ASSERT_TRUE(observer.m_message.Wait());
+  ASSERT_EQ(observer.m_messages.size(), 1u);
+  EXPECT_EQ(observer.m_messages[0].envelope, "three");
+  EXPECT_EQ(observer.m_messages[0].bodies[0], "third");
+  close(fds[1]);
+  ASSERT_TRUE(observer.m_ended.Wait());
+  EXPECT_FALSE(observer.m_violation);
+}
+
+TEST(TestWebEngineChannelPosix, StreamsBodiesLargerThanTheSocketBuffer)
+{
+  int fds[2];
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+  int size = 4096;
+  ASSERT_EQ(setsockopt(fds[0], SOL_SOCKET, SO_SNDBUF, &size, sizeof(size)), 0);
+  CChannelObserver observer;
+  CWebEngineChannelPosix channel(fds[0], 1, observer);
+  ASSERT_TRUE(channel.Start());
+  const std::string body(1024 * 1024, 'x');
+  channel.Send({"large", {body}});
+  CWebChannelStream stream;
+  auto received = ReadMessage(fds[1], stream);
+  ASSERT_TRUE(received);
+  ASSERT_EQ(received->bodies.size(), 1u);
+  EXPECT_EQ(received->bodies[0], body);
+  channel.Close();
+  close(fds[1]);
+}
+
+TEST(TestWebEngineChannelPosix, DistinguishesBoundaryAndPartialFrameEnds)
+{
+  for (const bool partial : {false, true})
+  {
+    int fds[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    CChannelObserver observer;
+    CWebEngineChannelPosix channel(fds[0], 1, observer);
+    ASSERT_TRUE(channel.Start());
+    std::vector<std::byte> frame;
+    ASSERT_TRUE(CWebChannelStream::Encode({"end", {}}, frame));
+    ASSERT_TRUE(WriteAll(fds[1], frame.data(), partial ? frame.size() - 1 : frame.size()));
+    close(fds[1]);
+    ASSERT_TRUE(observer.m_ended.Wait());
+    EXPECT_EQ(observer.m_violation, partial);
+  }
+}
+
+TEST(TestWebEngineChannelPosix, CloseWaitsForTheObserverThread)
+{
+  int fds[2];
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+  CChannelObserver observer;
+  CWebEngineChannelPosix channel(fds[0], 1, observer);
+  ASSERT_TRUE(channel.Start());
+  channel.Close();
+  EXPECT_FALSE(observer.m_ended.Signaled());
+  EXPECT_TRUE(observer.m_messages.empty());
+  close(fds[1]);
+}
+
+TEST(TestWebEngineChannelPosix, KeepsLateMessagesOnTheirConnectionRun)
+{
+  int oldFds[2];
+  int newFds[2];
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, oldFds), 0);
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, newFds), 0);
+  CChannelObserver observer;
+  CWebEngineChannelPosix oldChannel(oldFds[0], 1, observer);
+  ASSERT_TRUE(oldChannel.Start());
+  CWebEngineChannelPosix newChannel(newFds[0], 2, observer);
+  ASSERT_TRUE(newChannel.Start());
+
+  std::vector<std::byte> frame;
+  ASSERT_TRUE(CWebChannelStream::Encode({"late", {}}, frame));
+  ASSERT_TRUE(WriteAll(oldFds[1], frame.data(), frame.size()));
+  ASSERT_TRUE(observer.m_message.Wait());
+  ASSERT_EQ(observer.m_runs.size(), 1u);
+  EXPECT_EQ(observer.m_runs[0], 1u);
+
+  oldChannel.Close();
+  newChannel.Close();
+  close(oldFds[1]);
+  close(newFds[1]);
+}
 
 TEST(TestWebProgram, StartsAProgramWithItsEnvironmentAndAnInheritedDescriptor)
 {
