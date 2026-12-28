@@ -44,6 +44,9 @@ public:
   CNfsContext(const CNfsContext&) = delete;
   CNfsContext& operator=(const CNfsContext&) = delete;
 
+  // Also has libnfs connect again if a call timed out, as the connection can be dead without notice.
+  void unlock();
+
   struct nfs_context* GetNfsContext() const { return m_pNfsContext; }
   const std::string& GetConnectedIp() const { return m_resolvedHostName; }
   const std::string& GetConnectedExport() const { return m_exportPath; }
@@ -98,6 +101,7 @@ private:
   uint64_t m_readChunkSize = 0;
   uint64_t m_writeChunkSize = 0;
   int m_nfsVersion = 3;
+  uint64_t m_timedOutCalls = 0; // when the connection last worked, under the context lock
 
   // guarded by the pool's lock
   unsigned int m_users = 0;
@@ -267,13 +271,30 @@ namespace XFILE
   private:
     struct ReadAheadSlot;
 
+    // Set with libnfs 6.0 and later, which don't time out a call whose answer stops half way.
+    struct ReadLimit
+    {
+      // when libnfs connects again and sends the reads in flight again, once for a read
+      std::optional<std::chrono::steady_clock::time_point> reconnect;
+      std::optional<std::chrono::steady_clock::time_point> deadline;
+    };
+
+    // for reads in flight that are no longer wanted
+    static constexpr std::chrono::seconds DISCARD_TIMEOUT{1};
+
     // The read-ahead members are used with the context lock held.
     void FillReadAhead(uint64_t position);
     ssize_t ReadFromReadAhead(uint64_t position,
                               void* lpBuf,
                               size_t uiBufSize,
+                              ReadLimit& limit,
                               std::optional<std::chrono::steady_clock::time_point>& answeredAt);
-    void DiscardReadAhead();
+    // nfs_read() with a limit
+    ssize_t ReadUntil(uint64_t position, void* lpBuf, size_t uiBufSize, ReadLimit& limit);
+    bool WaitForAnswer(const ReadAheadSlot& slot, ReadLimit& limit);
+    void LeaveToLibnfs(std::unique_ptr<ReadAheadSlot> slot);
+    void DiscardReadAhead(
+        std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt);
     static void OnReadAhead(int err, struct nfs_context* nfs, void* data, void* privateData);
 
     // reads in flight ahead of the position, in file order
