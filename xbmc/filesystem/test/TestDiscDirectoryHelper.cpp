@@ -4005,6 +4005,98 @@ TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_ThreeEpisodes_SinglePlaylist
   EXPECT_EQ((std::vector{1510.0, 3010.0}), findStarts({10s, 1500s, 1500s, 1500s, 10s}));
 }
 
+// The Melancholy of Haruhi Suzumiya D1 UK DVD - one title and one clip for four episodes, each of
+// which ends in closing titles and a preview. All but the first have a scene before their opening
+// titles, and so a chapter more. There is an extra as long as a short episode.
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_FourEpisodes_SinglePlaylist_ChapterEndings)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  const std::vector<std::chrono::milliseconds> chapters{
+      90560ms,  674720ms, 626040ms, 65120ms,  15360ms,  150240ms, 90960ms,  407000ms,
+      770040ms, 64520ms,  15400ms,  112400ms, 90480ms,  529680ms, 607800ms, 64920ms,
+      16200ms,  27120ms,  90120ms,  567480ms, 730760ms, 64280ms,  17680ms,  600ms};
+  const auto length{std::accumulate(chapters.begin(), chapters.end(), 0ms)};
+  PlaylistMap playlists{
+      {21u, MakePlaylist(21u, 901s, {17u}, {900s, 1s})},
+      {27u, MakePlaylist(27u, length, {23u}, chapters)},
+  };
+  ClipMap clips{{17u, MakeClip(901s, {21u})}, {23u, MakeClip(length, {27u})}};
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  const auto find{[&](int episodeIndex, int numEpisodes, unsigned int duration)
+                  {
+                    Episodes episodes;
+                    for (int episode = 1; episode <= numEpisodes; ++episode)
+                      episodes.emplace_back(MakeEpisode(1, episode, duration));
+                    CDiscDirectoryHelper helper;
+                    return helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex, episodes,
+                                                      clips, playlists);
+                  }};
+
+  static constexpr std::array<double, 4> EXPECTED_STARTS{0.0, 1471.8, 2969.96, 4391.44};
+  static constexpr std::array<int, 4> EXPECTED_DURATIONS{1471, 1498, 1421, 1498};
+  for (const unsigned int duration : {0u, 1380u})
+  {
+    SCOPED_TRACE(duration);
+    for (int episodeIndex = 0; episodeIndex < 4; ++episodeIndex)
+    {
+      SCOPED_TRACE(episodeIndex);
+      EXPECT_TRUE(find(episodeIndex, 4, duration));
+      ASSERT_EQ(1, items.Size());
+      EXPECT_EQ(27u, GetPlaylistFromPath(items[0]->GetPath()));
+      const CVideoInfoTag* tag{items[0]->GetVideoInfoTag()};
+      EXPECT_NEAR(EXPECTED_DURATIONS[episodeIndex], tag->GetDuration(), 1);
+      EXPECT_EQ(episodeIndex > 0, tag->HasEpisodeBookmark());
+      if (episodeIndex > 0)
+      {
+        EXPECT_DOUBLE_EQ(EXPECTED_STARTS[episodeIndex], tag->m_EpBookmark.timeInSeconds);
+      }
+    }
+  }
+
+  // It isn't divided if the folder names another number of episodes, or they are of another length
+  EXPECT_FALSE(find(1, 3, 1380));
+  EXPECT_FALSE(find(1, 5, 1380));
+  EXPECT_FALSE(find(1, 4, 2700));
+
+  // Nor if another title could hold them all
+  playlists.try_emplace(28u, MakePlaylist(28u, length, {24u}, {length}));
+  clips.try_emplace(24u, MakeClip(length, {28u}));
+  EXPECT_FALSE(find(1, 4, 1380));
+}
+
+// Chapters of the length of the last one that don't each end an episode
+TEST_F(TestDiscDirectoryHelper,
+       GetEpisodePlaylists_ThreeEpisodes_SinglePlaylist_ChapterEndings_Fail)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  const auto isFound{
+      [&](const std::vector<std::chrono::milliseconds>& chapters)
+      {
+        const Episodes episodes{MakeEpisode(1, 1), MakeEpisode(1, 2), MakeEpisode(1, 3)};
+        const auto length{std::accumulate(chapters.begin(), chapters.end(), 0ms)};
+        PlaylistMap playlists{{1u, MakePlaylist(1u, length, {1u}, chapters)}};
+        ClipMap clips{{1u, MakeClip(length, {1u})}};
+        CDiscDirectoryHelper helper;
+        return helper.GetEpisodePlaylists(url, items, allTitles, 1, episodes, clips, playlists);
+      }};
+  EXPECT_TRUE(isFound({1400s, 60s, 100s, 600s, 700s, 61s, 1390s, 59s}));
+  // Not after every episode
+  EXPECT_FALSE(isFound({1400s, 60s, 100s, 600s, 700s, 70s, 1390s, 59s}));
+  // More of them than episodes
+  EXPECT_FALSE(isFound({1400s, 60s, 100s, 600s, 60s, 700s, 61s, 1390s, 59s}));
+  // Episodes of different lengths
+  EXPECT_FALSE(isFound({900s, 60s, 100s, 1100s, 700s, 61s, 1390s, 59s}));
+  // Only the opening titles are alike
+  EXPECT_FALSE(isFound({90s, 1350s, 60s, 90s, 600s, 690s, 90s, 1300s, 100s}));
+}
+
 // The Penguin S1D3 UK BD - the episodes are 46 and 68 minutes long, but 60 and 72 by TVmaze. The
 // extras, of consecutive numbers but eight minutes, are not the episodes.
 TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_TwoEpisodes_GroupMethod_ExtrasRejected)
