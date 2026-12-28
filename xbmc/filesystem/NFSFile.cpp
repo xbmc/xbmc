@@ -220,6 +220,14 @@ bool ServiceUntil(struct nfs_context* nfs,
   return true;
 }
 
+// The cause of an async call's failure for the log. libnfs sets no text for these, so that
+// nfs_get_error() would give an earlier call's.
+const char* GetAsyncError(struct nfs_context* nfs, int result)
+{
+  return result == -ETIMEDOUT || result == -EINTR || result == -EFAULT ? "no valid answer"
+                                                                       : nfs_get_error(nfs);
+}
+
 #ifdef LIBNFS_API_V2
 // libnfs 6.0 and later send an unanswered call again without end, whatever the timeout. So a call
 // that may only hold the context for a while is left to libnfs after that, and its callback deletes
@@ -933,8 +941,7 @@ bool CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
   uint64_t offset = 0;
   struct nfs_context* pContext = context.GetNfsContext();
 
-  CLog::LogF(LOGDEBUG, "sending keep alive after {}s.",
-             std::chrono::duration_cast<std::chrono::seconds>(KEEP_ALIVE_TIMEOUT).count());
+  CLog::LogF(LOGDEBUG, "sending keep alive.");
 
   nfs_lseek(pContext, _pFileHandle, 0, SEEK_CUR, &offset);
 
@@ -962,7 +969,7 @@ bool CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
 #endif
   if (bytes < 0)
   {
-    CLog::LogF(LOGERROR, "nfs_read - Error ({}, {})", bytes, nfs_get_error(pContext));
+    CLog::LogF(LOGERROR, "nfs_read - Error ({}, {})", bytes, GetAsyncError(pContext, bytes));
     return false;
   }
 
@@ -1497,8 +1504,8 @@ void CNFSFile::Close()
 
     if (ret < 0)
     {
-      CLog::Log(LOGERROR, "Failed to close({}) - {}", m_url.GetFileName(),
-                nfs_get_error(m_context->GetNfsContext()));
+      CLog::Log(LOGERROR, "Failed to close({}) - Error ({}, {})", m_url.GetFileName(), ret,
+                GetAsyncError(m_context->GetNfsContext(), ret));
     }
     m_pFileHandle = NULL;
     m_fileSize = 0;
