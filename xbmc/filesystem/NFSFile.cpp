@@ -13,6 +13,7 @@
 #include "NFSFile.h"
 
 #include "ServiceBroker.h"
+#include "filesystem/WaitForServer.h"
 #include "jobs/JobManager.h"
 #include "network/DNSNameCache.h"
 #include "settings/AdvancedSettings.h"
@@ -30,6 +31,7 @@
 #include <inttypes.h>
 #include <mutex>
 #include <random>
+#include <thread>
 #include <utility>
 
 // clang-format off
@@ -187,6 +189,18 @@ auto RepeatIfRefused(struct nfs_context* nfs, const Function& call)
   };
   const auto ret = callOnAnySlot();
   return RepeatRefused(nfs, ret) ? callOnAnySlot() : ret;
+}
+
+// Runs call as RepeatIfRefused() does, in a thread with a CWaitForServer until the server answers.
+template<typename Function>
+auto CallUntilAnswered(CNfsContext& context,
+                       std::unique_lock<CNfsContext>& lock,
+                       const Function& call)
+{
+  auto ret = RepeatIfRefused(context.GetNfsContext(), call);
+  while (context.CallAgain(lock, ret))
+    ret = RepeatIfRefused(context.GetNfsContext(), call);
+  return ret;
 }
 
 // Serialises NFSv4 creates. libnfs makes their verifiers from an unguarded static, and two creates
@@ -511,6 +525,38 @@ bool CNfsContext::Reconnect()
   m_timedOutCalls = CountTimedOutCalls(m_pNfsContext);
 #endif
   return connecting;
+}
+
+bool CNfsContext::IsUnanswered([[maybe_unused]] ssize_t result) const
+{
+#ifdef LIBNFS_API_V2
+  if (result >= 0)
+    return false;
+
+  // libnfs returns -EINTR for a call that timed out, but -ENOMEM for an NFSv3 listing if one of the
+  // lookups timed out that it makes for the attributes a server leaves out
+  if (result == -EINTR || result == -ETIMEDOUT ||
+      (result == -ENOMEM && CountTimedOutCalls(m_pNfsContext) > m_timedOutCalls))
+    return true;
+
+  // The error of a call that failed as libnfs couldn't connect can also have other causes. It tries
+  // that again with the next call, unless nfsretries is 0.
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  return !(nfs_which_events(m_pNfsContext) & POLLIN) && settings->m_nfsRetries != 0;
+#else
+  return false;
+#endif
+}
+
+bool CNfsContext::CallAgain(std::unique_lock<CNfsContext>& lock, ssize_t result)
+{
+  if (!CWaitForServer::IsActive() || !IsUnanswered(result))
+    return false;
+
+  lock.unlock();
+  std::this_thread::sleep_for(1s);
+  lock.lock();
+  return true;
 }
 
 void CNfsContext::unlock()
@@ -923,8 +969,12 @@ int CNfsConnection::Call(const CURL& url,
                          const std::function<int(struct nfs_context*)>& call,
                          bool canRunTwice)
 {
+  const auto callOnContext = [&] { return call(context->GetNfsContext()); };
+  const auto run = [&]
+  { return canRunTwice ? CallUntilAnswered(*context, lock, callOnContext) : callOnContext(); };
+
   struct nfs_context* const nfs{context->GetNfsContext()};
-  const int ret = canRunTwice ? RepeatIfRefused(nfs, [&] { return call(nfs); }) : call(nfs);
+  const int ret = run();
   // any other -EIO can be a lost connection, where the server may have run the call
   if (!ClientDropped(*context, ret) || (ret == -EIO && !AllCallsRefused(nfs)))
     return ret;
@@ -942,7 +992,7 @@ int CNfsConnection::Call(const CURL& url,
   }
   context = std::move(renewed);
   lock = std::unique_lock(*context);
-  return call(context->GetNfsContext());
+  return run();
 }
 
 void CNfsConnection::Deinit()
@@ -1040,8 +1090,9 @@ int CNfsConnection::stat(const CURL& url, nfs_stat_64* statbuff)
     return -1;
 
   std::unique_lock lock(*context);
-  return Call(url, context, lock, [&](struct nfs_context* nfs)
-              { return nfs_stat64(nfs, relativePath.c_str(), statbuff); });
+  const int ret = Call(url, context, lock, [&](struct nfs_context* nfs)
+                       { return nfs_stat64(nfs, relativePath.c_str(), statbuff); });
+  return context->IsUnanswered(ret) ? -EINTR : ret;
 }
 
 /* The following two function is used to keep track on how many Opened files/directories there are.
@@ -1080,6 +1131,12 @@ int CNfsConnection::setOptions(struct nfs_context* context)
 #endif
 
   int retries = advancedSettings->m_nfsRetries;
+#ifdef LIBNFS_API_V2
+  // Once libnfs has used up its tries, it never connects again, and a library job couldn't wait for
+  // the server. A call ends at the timeout without a limit too.
+  if (retries > 0)
+    retries = -1;
+#endif
   nfs_set_autoreconnect(context, retries);
 
   const auto settings = settingsComponent->GetSettings();
@@ -1166,7 +1223,7 @@ bool CNFSFile::Open(const CURL& url)
   std::unique_lock lock(*m_context);
   const auto open = [&]
   { return nfs_open(m_context->GetNfsContext(), filename.c_str(), O_RDONLY, &m_pFileHandle); };
-  int ret = RepeatIfRefused(m_context->GetNfsContext(), open);
+  int ret = CallUntilAnswered(*m_context, lock, open);
 
   if (ClientDropped(*m_context, ret))
   {
@@ -1181,7 +1238,7 @@ bool CNFSFile::Open(const CURL& url)
       return false;
 
     lock = std::unique_lock(*m_context);
-    ret = open();
+    ret = CallUntilAnswered(*m_context, lock, open);
   }
 
   if (ret != 0)
@@ -1231,7 +1288,8 @@ int CNFSFile::Stat(struct __stat64* buffer)
   nfs_stat_64 tmpBuffer = {};
   std::unique_lock lock(*m_context);
   struct nfs_context* const nfs{m_context->GetNfsContext()};
-  if (RepeatIfRefused(nfs, [&] { return nfs_fstat64(nfs, m_pFileHandle, &tmpBuffer); }) != 0)
+  if (CallUntilAnswered(*m_context, lock,
+                        [&] { return nfs_fstat64(nfs, m_pFileHandle, &tmpBuffer); }) != 0)
   {
     CLog::Log(LOGERROR, "NFS: Failed to stat({}) {}", m_url.GetFileName(),
               nfs_get_error(m_context->GetNfsContext()));
@@ -1276,12 +1334,20 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
   if (uiBufSize > SSIZE_MAX)
     uiBufSize = SSIZE_MAX;
 
-  ssize_t numberOfBytesRead = -ETIMEDOUT;
-
   if (m_pFileHandle == NULL || !m_context)
     return -1;
 
   std::unique_lock lock(*m_context);
+  ssize_t ret;
+  do
+    ret = ReadOnce(lpBuf, uiBufSize);
+  while (m_context->CallAgain(lock, ret));
+  return ret;
+}
+
+ssize_t CNFSFile::ReadOnce(void* lpBuf, size_t uiBufSize)
+{
+  ssize_t numberOfBytesRead = -ETIMEDOUT;
   uint64_t position = 0;
   nfs_lseek(m_context->GetNfsContext(), m_pFileHandle, 0, SEEK_CUR, &position);
 

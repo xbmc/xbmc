@@ -44,6 +44,14 @@ public:
   CNfsContext(const CNfsContext&) = delete;
   CNfsContext& operator=(const CNfsContext&) = delete;
 
+  // Whether a call that gave this result has failed as the server didn't answer it, with libnfs 6.0
+  // and later. Called under the same lock as the call.
+  bool IsUnanswered(ssize_t result) const;
+
+  // Whether to make a call again that gave this result, as the server didn't answer it and the
+  // thread has a CWaitForServer. Gives up the lock for a second first.
+  bool CallAgain(std::unique_lock<CNfsContext>& lock, ssize_t result);
+
   // Also has libnfs connect again if a call timed out, as the connection can be dead without notice.
   void unlock();
 
@@ -188,7 +196,8 @@ public:
   // session, runs it once more on a new context for url, which context and lock then hold. Over
   // NFSv4.2, a call whose answer was lost with the connection has run on the server, but fails. It is
   // run again too, unless canRunTwice is false, as for a delete: that would fail, or hit a new file of
-  // the same name.
+  // the same name. In a thread with a CWaitForServer, a call that can run twice also waits for the
+  // server.
   int Call(const CURL& url,
            CNfsContextLease& context,
            std::unique_lock<CNfsContext>& lock,
@@ -282,7 +291,8 @@ namespace XFILE
     // for reads in flight that are no longer wanted
     static constexpr std::chrono::seconds DISCARD_TIMEOUT{1};
 
-    // The read-ahead members are used with the context lock held.
+    // Read() for one try, with the context lock held, as for the read-ahead members below.
+    ssize_t ReadOnce(void* lpBuf, size_t uiBufSize);
     void FillReadAhead(uint64_t position);
     ssize_t ReadFromReadAhead(uint64_t position,
                               void* lpBuf,

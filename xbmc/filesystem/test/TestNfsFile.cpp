@@ -10,17 +10,23 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "dbwrappers/test/DatabaseTestUtils.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/IDirectory.h"
 #include "filesystem/NFSDirectory.h"
 #include "filesystem/NFSFile.h"
+#include "filesystem/WaitForServer.h"
+#include "music/MusicDatabase.h"
+#include "music/jobs/MusicLibraryJob.h"
 #include "network/DNSNameCache.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
 #include "utils/URIUtils.h"
+#include "video/VideoDatabase.h"
+#include "video/jobs/VideoLibraryJob.h"
 
 #include <algorithm>
 #include <atomic>
@@ -29,6 +35,7 @@
 #include <cstdlib>
 #include <errno.h>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -521,6 +528,51 @@ TEST_F(TestNfsServer, ACallFailsAtTheTimeout)
   EXPECT_EQ(2, m_connections);
 #endif
 }
+
+#ifdef LIBNFS_API_V2
+TEST_F(TestNfsServer, ACallWaitsForTheServerWithACWaitForServer)
+{
+  const XFILE::CWaitForServer wait;
+  XFILE::CNFSFile file;
+  CFileItemList items;
+  const std::function<void()> calls[]{
+      [&] { file.Open(m_url); }, [&] { file.Exists(m_url); },
+      [&] { XFILE::CDirectory::GetDirectory("nfs://127.0.0.2/folder/", items, "", 0); }};
+  for (const auto& call : calls)
+  {
+    ASSERT_NO_FATAL_FAILURE(MountAndGoSilent(3s));
+    call();
+    EXPECT_GE(std::chrono::steady_clock::now(), m_silentUntil.load());
+  }
+}
+
+TEST_F(TestNfsServer, LibraryJobsWaitForTheServer)
+{
+  struct CVideoJob : CVideoLibraryJob
+  {
+    explicit CVideoJob(const CURL& url) : m_url(url) {}
+    bool Work(CVideoDatabase&) override { return XFILE::CFile::Exists(m_url); }
+    CURL m_url;
+  };
+  struct CMusicJob : CMusicLibraryJob
+  {
+    explicit CMusicJob(const CURL& url) : m_url(url) {}
+    bool Work(CMusicDatabase&) override { return XFILE::CFile::Exists(m_url); }
+    CURL m_url;
+  };
+  CScopedTestDatabase<CVideoDatabase> video{&CAdvancedSettings::m_databaseVideo, "TestNfsVideo"};
+  CScopedTestDatabase<CMusicDatabase> music{&CAdvancedSettings::m_databaseMusic, "TestNfsMusic"};
+  CVideoJob videoJob{m_url};
+  CMusicJob musicJob{m_url};
+  for (CJob* job : std::initializer_list<CJob*>{&videoJob, &musicJob})
+  {
+    ASSERT_NO_FATAL_FAILURE(MountAndGoSilent(3s));
+    job->DoWork();
+    EXPECT_GE(std::chrono::steady_clock::now(), m_silentUntil.load());
+  }
+  EXPECT_FALSE(XFILE::CWaitForServer::IsActive());
+}
+#endif
 
 #if defined(LIBNFS_FEATURE_NFS4_2) && !defined(TARGET_WINDOWS)
 class TestNfsMount : public Test

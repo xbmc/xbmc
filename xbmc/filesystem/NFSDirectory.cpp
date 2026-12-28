@@ -109,20 +109,25 @@ void SetDirentFromStat(struct nfsdirent& dirent, const nfs_stat_64& targetStat)
 // path only if it is a file that libnfs resolves by that path to the same file: libnfs resolves an
 // absolute link from the link's folder on NFSv4, and on NFSv3 drops the rest of a path that goes
 // through one, so a file inside a linked folder couldn't be opened.
+// unanswered is set if that couldn't be found out, as the server didn't answer.
 // Locks the context for each call made on it, and replaces it, by one for dirUrl, if the server has
 // dropped its client.
 bool ResolveSymlink(const CURL& dirUrl,
                     CNfsContextLease& context,
                     const std::string& fullpath,
                     struct nfsdirent& dirent,
-                    std::string& targetUrl)
+                    std::string& targetUrl,
+                    bool& unanswered)
 {
   nfs_stat_64 targetStat{};
 
   char link[NFS_MAX_PATH];
   std::unique_lock lock(*context);
-  if (gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
-                          { return nfs_readlink(nfs, fullpath.c_str(), link, NFS_MAX_PATH); }) != 0)
+  int ret =
+      gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
+                          { return nfs_readlink(nfs, fullpath.c_str(), link, NFS_MAX_PATH); });
+  unanswered = context->IsUnanswered(ret);
+  if (ret != 0)
   {
     CLog::LogF(LOGERROR, "Failed to readlink '{}' ({})", fullpath,
                nfs_get_error(context->GetNfsContext()));
@@ -131,8 +136,10 @@ bool ResolveSymlink(const CURL& dirUrl,
 
   if (link[0] != '/')
   {
-    if (gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
-                            { return nfs_stat64(nfs, fullpath.c_str(), &targetStat); }) != 0)
+    ret = gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
+                              { return nfs_stat64(nfs, fullpath.c_str(), &targetStat); });
+    unanswered = context->IsUnanswered(ret);
+    if (ret != 0)
     {
       CLog::LogF(LOGERROR, "Failed to stat '{}' on link resolve ({})", fullpath,
                  nfs_get_error(context->GetNfsContext()));
@@ -149,8 +156,10 @@ bool ResolveSymlink(const CURL& dirUrl,
   url.SetProtocol("nfs");
   url.SetHostName(context->GetConnectedIp());
   url.SetFileName(link);
-  if (gNfsConnection.stat(url, &targetStat) != 0)
+  ret = gNfsConnection.stat(url, &targetStat);
+  if (ret != 0)
   {
+    unanswered = ret == -EINTR;
     CLog::LogF(LOGERROR, "Failed to stat '{}' on link resolve", link);
     return false;
   }
@@ -162,9 +171,10 @@ bool ResolveSymlink(const CURL& dirUrl,
     lock.lock();
     // A fileid identifies a file only together with its filesystem's id, which libnfs 5.0.2
     // leaves at 0 on NFSv4.
-    if (gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
-                            { return nfs_stat64(nfs, fullpath.c_str(), &linkStat); }) == 0 &&
-        linkStat.nfs_dev != 0 && linkStat.nfs_dev == targetStat.nfs_dev &&
+    ret = gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
+                              { return nfs_stat64(nfs, fullpath.c_str(), &linkStat); });
+    unanswered = context->IsUnanswered(ret);
+    if (ret == 0 && linkStat.nfs_dev != 0 && linkStat.nfs_dev == targetStat.nfs_dev &&
         linkStat.nfs_ino == targetStat.nfs_ino)
       return true;
   }
@@ -282,7 +292,13 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
     if (dirent.type == NF3LNK)
     {
       std::string targetUrl;
-      if (!ResolveSymlink(url, context, strDirName + name, dirent, targetUrl))
+      bool unanswered = false;
+      const bool resolved =
+          ResolveSymlink(url, context, strDirName + name, dirent, targetUrl, unanswered);
+      // without the link, the listing would be taken for a complete one, also from the cache
+      if (unanswered)
+        return false;
+      if (!resolved)
         continue;
       if (!targetUrl.empty())
         path = std::move(targetUrl);
