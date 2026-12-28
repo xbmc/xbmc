@@ -76,6 +76,7 @@ constexpr auto SETTING_NFS_CHUNKSIZE = "nfs.chunksize";
 // Read-ahead for a reader of whole chunks, so that a link's round trip isn't paid for every chunk:
 // at least two reads, and more while they add up to less than this.
 constexpr uint64_t READ_AHEAD_BYTES = 512 * 1024;
+constexpr size_t MIN_READ_AHEAD_SIZE = 4096;
 constexpr int POLL_TIMEOUT_MS = 100;
 constexpr auto DISCARD_TIMEOUT = 1s; // for reads in flight that are no longer wanted
 
@@ -1186,7 +1187,7 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
 
 void CNFSFile::FillReadAhead(uint64_t position)
 {
-  const uint64_t chunkSize = m_context->GetMaxReadChunkSize();
+  const uint64_t chunkSize = m_readAheadSize.value_or(m_context->GetMaxReadChunkSize());
   const size_t maxReads = static_cast<size_t>(std::max<uint64_t>(2, READ_AHEAD_BYTES / chunkSize));
   uint64_t offset = m_readAhead.empty()
                         ? position
@@ -1254,6 +1255,10 @@ ssize_t CNFSFile::ReadFromReadAhead(
     {
       // the reads after a short one don't follow on from it
       const bool shortRead = slot.consumed < slot.buffer.size();
+      // libnfs before 6.0 doesn't ask an NFSv4 server how much it gives for one read
+      if (shortRead && slot.consumed >= MIN_READ_AHEAD_SIZE &&
+          position + copied < static_cast<uint64_t>(m_fileSize))
+        m_readAheadSize = slot.consumed;
       m_readAhead.pop_front();
       if (shortRead)
       {
@@ -1398,6 +1403,7 @@ void CNFSFile::Close()
     m_pFileHandle = NULL;
     m_fileSize = 0;
     m_wholeChunkEnd.reset();
+    m_readAheadSize.reset();
     m_openedForWrite = false;
     m_readsLeftToLibnfs = std::make_shared<unsigned int>(0);
   }
