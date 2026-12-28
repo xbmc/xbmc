@@ -10,6 +10,7 @@
 
 #include "storage/IStorageProvider.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -38,7 +39,12 @@ public:
   static bool GetExternalStorage(std::string& path, const std::string& type = "");
 
 private:
+  struct DriveCheck;
+
+  static void ListRemovableDrives(std::vector<CMediaSource>& removableDrives);
+
   std::vector<CMediaSource> m_removableDrives;
+  std::shared_ptr<DriveCheck> m_driveCheck; //!< shared with a job that can outlive this
 
   bool GetStorageUsage(const std::string& path, std::string& usage);
 };
