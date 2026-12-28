@@ -15245,20 +15245,29 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
   if (itemType != VideoDbContentType::MOVIES)
     return false;
 
-  if (const int idExisting{GetFileId(item.GetDynPath())};
-      idExisting >= 0 && IsDefaultVideoVersion(idExisting))
+  // The file of another movie turns that movie into the version
+  int idOtherMovie{-1};
+  int idFile{GetFileId(item.GetDynPath())};
+  if (idFile >= 0 && IsDefaultVideoVersion(idFile))
   {
     const int idMovie{GetSingleValueInt(
-        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", idExisting))};
+        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", idFile))};
     if (idMovie > 0 && idMovie != dbId)
-      return CanAddVideoAsset(idExisting) &&
-             ConvertVideoToVersion(itemType, idMovie, dbId, idVideoAsset, videoAssetType);
+    {
+      if (!CanAddVideoAsset(idFile))
+        return false;
+      idOtherMovie = idMovie;
+    }
   }
 
   const bool inTransaction{m_pDB->in_transaction()};
 
-  int idFile;
-  if (item.HasVideoInfoTag())
+  if (idOtherMovie > 0)
+  {
+    if (item.HasVideoInfoTag())
+      item.GetVideoInfoTag()->m_iFileId = idFile;
+  }
+  else if (item.HasVideoInfoTag())
   {
     // DynPath may contain a disc (eg. bluray://) path
     CVideoInfoTag* tag{item.GetVideoInfoTag()};
@@ -15276,7 +15285,9 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
     if (!inTransaction)
       BeginTransaction();
 
-    if (!LinkVideoAsset(itemType, dbId, idFile, idVideoAsset, videoAssetType))
+    if (!(idOtherMovie > 0
+              ? ConvertVideoToVersion(itemType, idOtherMovie, dbId, idVideoAsset, videoAssetType)
+              : LinkVideoAsset(itemType, dbId, idFile, idVideoAsset, videoAssetType)))
     {
       if (!inTransaction)
         RollbackTransaction();
@@ -15294,7 +15305,12 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
     if (item.HasVideoInfoTag() && item.GetVideoInfoTag()->HasContentGeometry())
       SetContentGeometry(idFile, item.GetVideoInfoTag()->m_contentGeometry.Get());
 
-    if (!SetArtForItem(idFile, MEDIA::TYPE::VIDEO_VERSION, item.GetArt()))
+    // An empty url would take away what the file had as a movie
+    KODI::ART::Artwork art{item.GetArt()};
+    if (idOtherMovie > 0)
+      std::erase_if(art, [](const auto& artItem) { return artItem.second.empty(); });
+
+    if (!SetArtForItem(idFile, MEDIA::TYPE::VIDEO_VERSION, art))
     {
       if (!inTransaction)
         RollbackTransaction();

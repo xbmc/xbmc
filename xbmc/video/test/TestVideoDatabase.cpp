@@ -2859,6 +2859,7 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionKeepsTheCallersTransa
 
   m_db.BeginTransaction();
   CFileItem other{"/movies/Other.mkv", false};
+  CVideoInfoTag* tag{other.GetVideoInfoTag()};
   const bool added{m_db.AddVideoAsset(VideoDbContentType::MOVIES, idTarget,
                                       VIDEO_VERSION_ID_DEFAULT, VideoAssetType::VERSION, other)};
   const bool stillOpen{m_db.InTransaction()};
@@ -2867,6 +2868,51 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionKeepsTheCallersTransa
   ASSERT_TRUE(added);
   EXPECT_TRUE(stillOpen);
   EXPECT_EQ(idTarget, m_db.GetVideoVersionInfo("/movies/Other.mkv").m_idMedia);
+  // The file is given back as that of any version added is
+  EXPECT_EQ(m_db.GetVideoVersionInfo("/movies/Other.mkv").m_idFile, tag->m_iFileId);
+}
+
+// The version gets the art and stream details it is added with, as any other does, and keeps what
+// it had as a movie where it is given none. The movie is left as it was if they can't be stored.
+TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionStoresItsArtAndStreamDetails)
+{
+  const int idTarget{AddMovie("/movies/Target.mkv")};
+  ASSERT_GT(idTarget, 0);
+  CVideoInfoTag movie{Tag("/movies/Other.mkv")};
+  const int idOther{m_db.SetDetailsForMovie(
+      movie,
+      {{"poster", "old-poster.jpg"}, {"fanart", "old-fanart.jpg"}, {"thumb", "old-thumb.jpg"}})};
+  ASSERT_GT(idOther, 0);
+  const int idFile{m_db.GetFileIdByMovie(idOther)};
+  CFileItem other{"/movies/Other.mkv", false};
+  other.SetArt(KODI::ART::Artwork{{"poster", "new-poster.jpg"}, {"thumb", ""}});
+  auto* const video{new CStreamDetailVideo()};
+  video->m_iWidth = 1920;
+  video->m_iHeight = 1080;
+  other.GetVideoInfoTag()->m_streamDetails.AddStream(video); // takes ownership
+  const auto add{[&]
+                 {
+                   return m_db.AddVideoAsset(VideoDbContentType::MOVIES, idTarget,
+                                             VIDEO_VERSION_ID_DEFAULT, VideoAssetType::VERSION,
+                                             other);
+                 }};
+
+  ASSERT_TRUE(m_db.ExecuteQuery("CREATE TRIGGER no_streams BEFORE INSERT ON streamdetails "
+                                "BEGIN SELECT RAISE(ABORT, 'refused'); END"));
+  EXPECT_FALSE(add());
+  EXPECT_FALSE(m_db.InTransaction());
+  EXPECT_EQ(idOther, m_db.GetVideoVersionInfo("/movies/Other.mkv").m_idMedia);
+  EXPECT_EQ("old-poster.jpg", m_db.GetArtForItem(idOther, KODI::MEDIA::TYPE::MOVIE, "poster"));
+  ASSERT_TRUE(m_db.ExecuteQuery("DROP TRIGGER no_streams"));
+
+  ASSERT_TRUE(add());
+  EXPECT_EQ(idTarget, m_db.GetVideoVersionInfo("/movies/Other.mkv").m_idMedia);
+  EXPECT_EQ(1920, m_db.GetSingleValueInt("SELECT iVideoWidth FROM streamdetails WHERE idFile = " +
+                                         std::to_string(idFile)));
+  using enum KODI::MEDIA::TYPE;
+  EXPECT_EQ("new-poster.jpg", m_db.GetArtForItem(idFile, VIDEO_VERSION, "poster"));
+  EXPECT_EQ("old-fanart.jpg", m_db.GetArtForItem(idFile, VIDEO_VERSION, "fanart"));
+  EXPECT_EQ("old-thumb.jpg", m_db.GetArtForItem(idFile, VIDEO_VERSION, "thumb"));
 }
 
 TEST_F(TestVideoDatabase, RevertingAPlaylistMovesItsMovieToTheDisc)
