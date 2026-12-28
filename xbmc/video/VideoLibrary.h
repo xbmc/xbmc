@@ -166,6 +166,9 @@ bool HasVideoInfo(const CFileItem& item);
 
 void ImportFromXML(const std::string& path);
 
+//! true when the database cannot be opened
+bool IsPathInUse(const std::string& path);
+
 bool LoadVideoInfo(const std::string& strFilenameAndPath, CVideoInfoTag& details);
 
 bool LookupByFolders(const std::string& path, bool shows = false);
