@@ -18,6 +18,7 @@
 #include "utils/ActorProtocol.h"
 
 #include <memory>
+#include <set>
 #include <utility>
 
 class CAEBitstreamPacker;
@@ -119,7 +120,7 @@ protected:
   void StateMachine(int signal, Protocol* port, Message* msg);
   void PrintSinks(std::string& driver);
   void GetDeviceFriendlyName(const std::string& device);
-  void OpenSink();
+  void OpenSink(bool configuring = false);
   void CloseSink(bool drain = true);
   void ReturnBuffers();
   void SetSilenceTimer();
@@ -144,6 +145,9 @@ protected:
   bool m_extReserved{false};
   //! No device could be opened, so output goes to the null sink until the engine reconfigures
   bool m_extFallback{false};
+  //! The sink can't output this configuration, so output goes to the null sink until
+  //! the next configuration
+  bool m_outputUnavailable{false};
   std::chrono::duration<double> m_reservedCacheTotal{};
   std::chrono::duration<double> m_reservedLatency{};
   XbmcThreads::EndTime<> m_extSilenceTimer;
@@ -159,6 +163,12 @@ protected:
 
   std::string m_deviceFriendlyName;
   std::string m_device;
+  //! Device names captured while configuring, so matching opened passthrough streams
+  //! does not read m_sinkInfoList on the sink thread
+  std::string m_requestedDeviceName;
+  std::string m_resolvedDeviceName;
+  //! Parsed device names and stream types of real passthrough sinks that opened
+  std::set<std::pair<std::string, CAEStreamInfo::DataType>> m_openedPassthroughStreams;
   std::vector<AE::AESinkInfo> m_sinkInfoList;
   std::unique_ptr<IAESink> m_sink;
   AEAudioFormat m_sinkFormat, m_requestedFormat;
