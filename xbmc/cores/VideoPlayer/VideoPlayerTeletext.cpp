@@ -207,6 +207,7 @@ void CDVDTeletextData::ResetTeletextCache()
 
   m_TXTCache->NationalSubset           = NAT_DEFAULT;/* default */
   m_TXTCache->NationalSubsetSecondary  = NAT_DEFAULT;
+  m_TXTCache->ColorTable = nullptr;
   m_TXTCache->ZapSubpageManual         = false;
   m_TXTCache->PageUpdate               = false;
   m_TXTCache->PageUpdateHasPts = false;
