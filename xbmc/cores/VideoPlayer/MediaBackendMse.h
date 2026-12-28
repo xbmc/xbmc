@@ -8,12 +8,14 @@
 
 #pragma once
 
+#include "CencBoxes.h"
 #include "MediaBackendWasm.h"
 
 #include "platform/wasm/MseBridge.h"
 
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +41,7 @@ public:
   std::string Name() const override { return "mse"; }
   bool SupportsVideo(const CDVDStreamInfo& hint) override;
   AudioPath GetAudioPath(const CDVDStreamInfo& hint) override;
+  bool SupportsEncryption(const DemuxCryptoSession& session) override;
 
   std::string Open(const CDVDStreamInfo& video,
                    const CDVDStreamInfo* audio,
@@ -84,12 +87,15 @@ public:
   {
   public:
     ~CFragmentWriter();
-    bool Open(const AVCodecParameters& parameters);
+    //! \param protection set if the samples stay encrypted: what is known of it at the start.
+    bool Open(const AVCodecParameters& parameters,
+              const std::optional<CENC::SampleInfo>& protection);
     void Close();
     //! Starts a new initialisation segment, for data that does not follow on.
     bool Restart();
     //! Continues with another stream from the next packet on.
-    bool Change(const AVCodecParameters& parameters);
+    bool Change(const AVCodecParameters& parameters,
+                const std::optional<CENC::SampleInfo>& protection);
     //! Replaces the codec configuration; for before the first packet.
     bool SetExtradata(const uint8_t* data, size_t size);
     //! Adds the bytes of the packet before \p packet, after the initialisation segment if
@@ -107,10 +113,16 @@ public:
     AVFormatContext* m_context{nullptr};
     AVCodecParameters* m_parameters{nullptr};
     AVCodecParameters* m_changed{nullptr};
+    CENC::SampleInfo m_changedProtection;
     std::vector<uint8_t> m_bytes;
     AVPacket* m_held{nullptr};
     int64_t m_lastDts{0};
     bool m_started{false};
+    bool m_encrypted{false};
+    //! What the moov says, or will say, of the protection of the samples.
+    CENC::SampleInfo m_trackProtection;
+    //! The samples the muxer has not written in a fragment yet.
+    std::vector<CENC::SampleInfo> m_protection;
   };
 
   //! Encodes decoded audio as FLAC or Opus.

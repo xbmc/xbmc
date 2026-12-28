@@ -232,7 +232,7 @@ mergeInto(LibraryManager.library, {
     return handle;
   },
 
-  mse_destroy__deps : [ '$Mse', '$WasmMediaLayer' ],
+  mse_destroy__deps : [ '$Mse', '$WasmMediaLayer', '$Eme' ],
   mse_destroy__proxy : 'sync',
   mse_destroy : function(handle) {
     var source = Mse.sources.get(handle);
@@ -246,8 +246,27 @@ mergeInto(LibraryManager.library, {
     source.video.pause();
     source.video.removeAttribute('src');
     source.video.load();
+    // The keys go to one element at a time.
+    if (source.withKeys)
+      Eme.attach(source.video, null).catch(function() {});
     WasmMediaLayer.detach(source.video);
     URL.revokeObjectURL(source.url);
+  },
+
+  mse_set_media_keys__deps : [ '$Mse', '$Eme' ],
+  mse_set_media_keys__proxy : 'sync',
+  mse_set_media_keys : function(handle, emeSession) {
+    var source = Mse.sources.get(handle);
+    var entry = Eme.sessions.get(emeSession);
+    if (!source || !entry || !entry.keys)
+      return -1;
+    source.withKeys = true;
+    Mse.listen(source, source.video, 'waitingforkey',
+               function() { console.warn('[kodi][mse] waiting for a key'); });
+    Eme.attach(source.video, entry.keys).catch(function(e) {
+      Mse.fail(source, 2, 'media keys: ' + e.message);
+    });
+    return 0;
   },
 
   mse_add_track__deps : [ '$Mse' ],

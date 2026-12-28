@@ -82,14 +82,16 @@ if("webos" IN_LIST CORE_PLATFORM_NAME_LC)
 endif()
 
 if(CORE_SYSTEM_NAME STREQUAL wasm)
-    list(APPEND SOURCES MediaBackendEmss.cpp
+    list(APPEND SOURCES CencBoxes.cpp
+                        MediaBackendEmss.cpp
                         MediaBackendMse.cpp
                         MediaBackendWasm.cpp
                         MediaPipelineWasm.cpp
                         VideoPlayerAudioWasm.cpp
                         VideoPlayerVideoWasm.cpp
                         VideoPlayerWasm.cpp)
-    list(APPEND HEADERS MediaBackendEmss.h
+    list(APPEND HEADERS CencBoxes.h
+                        MediaBackendEmss.h
                         MediaBackendMse.h
                         MediaBackendWasm.h
                         MediaPipelineWasm.h

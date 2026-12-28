@@ -26,13 +26,13 @@ extern "C"
 #include <libavcodec/defs.h>
 }
 
-std::vector<std::unique_ptr<IMediaBackendWasm>> IMediaBackendWasm::Create()
+std::vector<std::unique_ptr<IMediaBackendWasm>> IMediaBackendWasm::Create(bool encrypted)
 {
   std::vector<std::unique_ptr<IMediaBackendWasm>> backends;
   // On Samsung TVs prefer the Tizen WASM Player: it decodes 4K 10-bit and H.264 High10,
   // which the browser's MSE pipeline cannot. It drops audio while the TV shows its own
-  // volume overlay; MSE stays as a fallback.
-  if (tizen_emss_available())
+  // volume overlay; MSE stays as a fallback. It gets no keys, so encrypted streams need MSE.
+  if (tizen_emss_available() && !encrypted)
   {
     backends.push_back(std::make_unique<CMediaBackendEmss>());
     if (mse_available())
@@ -41,7 +41,8 @@ std::vector<std::unique_ptr<IMediaBackendWasm>> IMediaBackendWasm::Create()
   }
 
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  if (mse_available() && settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEBROWSERPLAYER))
+  if (mse_available() &&
+      (encrypted || settings->GetBool(CSettings::SETTING_VIDEOPLAYER_USEBROWSERPLAYER)))
     backends.push_back(std::make_unique<CMediaBackendMse>());
   return backends;
 }

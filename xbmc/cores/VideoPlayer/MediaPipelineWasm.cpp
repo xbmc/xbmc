@@ -111,7 +111,8 @@ void CMediaPipelineWasm::FlushAudioMessages()
 bool CMediaPipelineWasm::SupportsVideo(IMediaBackendWasm& backend, const CDVDStreamInfo& hint)
 {
   // The <video> of the backend is not rotated.
-  return !hint.cryptoSession && hint.orientation == 0 && backend.SupportsVideo(hint);
+  return (!hint.cryptoSession || backend.SupportsEncryption(*hint.cryptoSession)) &&
+         hint.orientation == 0 && backend.SupportsVideo(hint);
 }
 
 bool CMediaPipelineWasm::OpenVideoStream(const CDVDStreamInfo& hint)
@@ -167,8 +168,11 @@ bool CMediaPipelineWasm::OpenVideoStream(const CDVDStreamInfo& hint)
 
 bool CMediaPipelineWasm::OpenAudioStream(const CDVDStreamInfo& hint)
 {
-  const IMediaBackendWasm::AudioPath path =
-      hint.cryptoSession ? IMediaBackendWasm::AudioPath::NONE : m_backend->GetAudioPath(hint);
+  IMediaBackendWasm::AudioPath path = m_backend->GetAudioPath(hint);
+  // Encrypted audio cannot be decoded here to convert it.
+  if (hint.cryptoSession && (path != IMediaBackendWasm::AudioPath::NATIVE ||
+                             !m_backend->SupportsEncryption(*hint.cryptoSession)))
+    path = IMediaBackendWasm::AudioPath::NONE;
   if (path == IMediaBackendWasm::AudioPath::NONE)
   {
     CLog::LogF(LOGINFO, "Audio stream not playable by {}: codec {} profile {}", m_backend->Name(),
@@ -659,6 +663,7 @@ bool CMediaPipelineWasm::FeedVideoData(DemuxPacket& packet)
     return true;
   if (m_needKeyFrame && !video.keyFrame)
     return true;
+  video.crypto = packet.cryptoInfo;
 
   const double ptsSeconds = ToSeconds(pts);
   if (m_flushed)
@@ -738,6 +743,7 @@ bool CMediaPipelineWasm::FeedAudioData(const DemuxPacket& packet)
   audio.pts = ToSeconds(packet.pts);
   audio.duration = packet.duration > 0.0 ? ToSeconds(packet.duration) : 0.0;
   audio.keyFrame = true;
+  audio.crypto = packet.cryptoInfo;
   return AppendAudio(audio);
 }
 

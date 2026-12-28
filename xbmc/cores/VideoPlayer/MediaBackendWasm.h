@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+struct DEMUX_CRYPTO_INFO;
+struct DemuxCryptoSession;
 struct DemuxPacket;
 
 /*!
@@ -53,18 +55,26 @@ public:
     double dts{0.0};
     double duration{0.0};
     bool keyFrame{false};
+    //! Set for an encrypted sample of a stream with a crypto session.
+    const DEMUX_CRYPTO_INFO* crypto{nullptr};
   };
 
   virtual ~IMediaBackendWasm() = default;
 
-  //! The backends for this device and settings, the preferred one first.
-  static std::vector<std::unique_ptr<IMediaBackendWasm>> Create();
+  /*!
+   * \brief The backends for this device and settings, the preferred one first.
+   * \param encrypted the file has streams with a crypto session, which only a backend
+   *                  can play
+   */
+  static std::vector<std::unique_ptr<IMediaBackendWasm>> Create(bool encrypted);
 
   virtual std::string Name() const = 0;
   //! Looks at the codec, profile, bit depth, size and frame rate only.
   virtual bool SupportsVideo(const CDVDStreamInfo& hint) = 0;
   //! Looks at the codec, profile, channels and sample rate only.
   virtual AudioPath GetAudioPath(const CDVDStreamInfo& hint) = 0;
+  //! Whether the backend decrypts the samples of streams of this crypto session.
+  virtual bool SupportsEncryption(const DemuxCryptoSession& session) { return false; }
 
   /*!
    * \brief Creates the media source with its tracks and waits until it takes packets.

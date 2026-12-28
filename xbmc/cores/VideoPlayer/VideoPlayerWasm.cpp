@@ -50,7 +50,16 @@ void CVideoPlayerWasm::CreatePlayers()
 {
   // The backend depends on the file and on a setting, so it can change between files.
   std::unique_ptr<IMediaBackendWasm> backend;
-  for (auto& candidate : IMediaBackendWasm::Create())
+  const auto isEncrypted = [this](const SelectionStream& stream)
+  {
+    const CDemuxStream* demux =
+        m_pDemuxer ? m_pDemuxer->GetStream(stream.demuxerId, stream.id) : nullptr;
+    return demux && demux->cryptoSession;
+  };
+  const bool encrypted =
+      std::ranges::any_of(m_SelectionStreams.Get(StreamType::VIDEO), isEncrypted) ||
+      std::ranges::any_of(m_SelectionStreams.Get(StreamType::AUDIO), isEncrypted);
+  for (auto& candidate : IMediaBackendWasm::Create(encrypted))
   {
     if (CanUseMediaPipeline(*candidate))
     {
