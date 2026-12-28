@@ -13,6 +13,7 @@
 #include "GUIInfoManager.h"
 #include "GUIPassword.h"
 #include "GUITexture.h"
+#include "GUIUserMessages.h"
 #include "ServiceBroker.h"
 #include "WindowIDs.h"
 #include "addons/Skin.h"
@@ -1812,6 +1813,15 @@ void CGUIWindowManager::DispatchThreadMessages()
     // this will ensure rule No.2 & No.3
     CGUIMessage *pMsg = m_vecThreadMessages.front().first;
     int window = m_vecThreadMessages.front().second;
+    // A skin update temporarily removes the application and playlist message targets.
+    if (!m_initialized && !window &&
+        (pMsg->GetMessage() == GUI_MSG_PLAYBACK_ENDED ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_STOPPED ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_STARTED ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_AVSTARTED ||
+         pMsg->GetMessage() == GUI_MSG_QUEUE_NEXT_ITEM))
+      break;
+
     m_vecThreadMessages.pop_front();
 
     lock.unlock();
