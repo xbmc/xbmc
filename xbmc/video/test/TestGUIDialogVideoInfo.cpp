@@ -29,6 +29,7 @@
 #include "utils/URIUtils.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoInfoTag.h"
+#include "video/VideoManagerTypes.h"
 #include "video/dialogs/GUIDialogVideoInfo.h"
 
 #include <filesystem>
@@ -147,6 +148,15 @@ protected:
     m_movies.push_back(m_idMovie);
   }
 
+  void AddExtra(const std::string& file)
+  {
+    const int idType{
+        m_db.AddVideoVersionType("Trailer", VideoAssetTypeOwner::USER, VideoAssetType::EXTRA)};
+    CFileItem item{file, false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, m_idMovie, idType,
+                                   VideoAssetType::EXTRA, item));
+  }
+
   //! Sets the content of a folder to movies, as for a source that is scanned, or to none
   void SetContent(const std::string& folder, bool movies = true)
   {
@@ -212,6 +222,40 @@ TEST_F(TestDeleteVideoItem, DeletesTheFileOfAMovie)
   EXPECT_EQ(nullptr, ListedMovie());
   EXPECT_FALSE(XFILE::CFile::Exists(file, false));
   EXPECT_TRUE(XFILE::CFile::Exists(beside, false));
+}
+
+TEST_F(TestDeleteVideoItem, DeletesTheFileOfAMovieWithExtras)
+{
+  const std::string file{File(m_folder, "Film.mkv")};
+  const std::string extra{File(m_folder, "Trailer.mkv")};
+  AddMovie(file);
+  AddExtra(extra);
+
+  // It is listed as a folder, but its path is a file
+  const auto item{ListedMovie()};
+  ASSERT_NE(nullptr, item);
+  ASSERT_TRUE(item->IsFolder());
+  EXPECT_TRUE(CGUIDialogVideoInfo::DeleteVideoItem(item));
+
+  EXPECT_EQ(nullptr, ListedMovie());
+  EXPECT_FALSE(XFILE::CFile::Exists(file, false));
+  EXPECT_TRUE(XFILE::CFile::Exists(extra, false));
+}
+
+TEST_F(TestDeleteVideoItem, DeletesTheImageOfAMovieWithExtras)
+{
+  const std::string image{File(m_folder, "Film.iso")};
+  const std::string extra{File(m_folder, "Trailer.mkv")};
+  AddMovie(URIUtils::GetBlurayPlaylistPath(image, 1));
+  AddExtra(extra);
+
+  const auto item{ListedMovie()};
+  ASSERT_NE(nullptr, item);
+  ASSERT_TRUE(item->IsFolder());
+  EXPECT_TRUE(CGUIDialogVideoInfo::DeleteVideoItem(item));
+
+  EXPECT_FALSE(XFILE::CFile::Exists(image, false));
+  EXPECT_TRUE(XFILE::CFile::Exists(extra, false));
 }
 
 TEST_F(TestDeleteVideoItem, DeletesTheFolderOfADisc)

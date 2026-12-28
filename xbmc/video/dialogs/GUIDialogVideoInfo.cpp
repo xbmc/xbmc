@@ -1499,9 +1499,11 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
     if (canDelete && CUtil::SupportsDeleteAndRename(strDeletePath) &&
         !VIDEO::LIBRARY::IsPathInUse(strDeletePath))
     {
+      // The path tells a folder from a file, not the item: a movie with versions or extras is
+      // listed as a folder.
       // HACK: stacked files need to be treated as folders in order to be deleted
       const auto deleteItem{std::make_shared<CFileItem>(strDeletePath, false)};
-      deleteItem->SetFolder(item->IsFolder() || URIUtils::HasSlashAtEnd(strDeletePath) ||
+      deleteItem->SetFolder(URIUtils::HasSlashAtEnd(strDeletePath, true) ||
                             URIUtils::IsStack(strDeletePath));
       CFileUtils::DeleteItemWithConfirm(deleteItem);
     }
