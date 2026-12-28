@@ -3102,6 +3102,50 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieStoredAsABlurayRipHoldingAnother
 }
 #endif
 
+// Its longest title, which a refresh would otherwise choose, isn't the other movie's
+TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieStoredAsADvdHoldingAnother)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{DvdRip(Folder(m_root, "Film (2010)"), {{60}, {50}})};
+  RefreshAMovieStoredAsADiscHoldingAnother(disc, URIUtils::GetDiscTitlePath(disc, 2), "Film");
+}
+
+// The movie stays on its title, and each entry of its nfo goes to the title it is about
+TEST_F(TestVideoInfoScanner, ARefreshOfAMovieOnASharedDvdPutsEachNfoEntryOnItsTitle)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{DvdRip(folder, {{60}, {50}, {40}})};
+  const int idOther{AddOtherFilm(disc)};
+  ASSERT_GT(idOther, 0);
+  const std::string film{URIUtils::GetDiscTitlePath(disc, 2)};
+  const int idFilm{AddFilm(film)};
+  ASSERT_GT(idFilm, 0);
+  ASSERT_NE(idOther, idFilm);
+  m_db.SetPlayCount(CFileItem{film, false}, 3);
+  File(folder, "movie.nfo",
+       "<movies><movie><title>New</title><playlist>1</playlist><playcount>5</playcount></movie>"
+       "<movie><title>New</title><playlist>3</playlist><videoassettitle>Cut</videoassettitle>"
+       "</movie></movies>");
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(2, CountMovies());
+  EXPECT_EQ("Other", m_db.GetMovieTitle(idOther));
+  EXPECT_EQ(idOther, m_db.GetVideoVersionInfo(disc).m_idMedia);
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idFilm));
+  EXPECT_EQ("New", tag.m_strTitle);
+  EXPECT_EQ(film, tag.m_strFileNameAndPath);
+  EXPECT_EQ(3, tag.GetPlayCount());
+  EXPECT_FALSE(m_db.GetVideoVersionInfo(URIUtils::GetDiscTitlePath(disc, 1)).IsAsset());
+  const VideoAssetInfo cut{m_db.GetVideoVersionInfo(URIUtils::GetDiscTitlePath(disc, 3))};
+  EXPECT_EQ(idFilm, cut.m_idMedia);
+  EXPECT_EQ("Cut", cut.m_assetTypeName);
+}
+
 // The other movie is stored as the disc, so the disc is that movie to a scan
 TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieOnAPlaylistOfADiscStoredAsAnother)
 {

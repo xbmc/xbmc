@@ -1627,14 +1627,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
       tag->GetAssetInfo().SetTitle(editionFromFilename);
   }
 
-  // A movie refreshed in place stays on its file. What an nfo holds of another playlist of the disc
+  // A movie refreshed in place stays on its file. What an nfo holds of another title of the disc
   // isn't that file's. Nor is what it holds without a playlist, where that is the disc's own file
   // and the library has something else on that.
   void StayOnFile(CFileItem& item, bool isDiscStored)
   {
     if (const int playlist{item.GetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
         (playlist > -1 || isDiscStored) &&
-        playlist != URIUtils::GetBlurayPlaylistFromPath(item.GetDynPath()))
+        playlist != URIUtils::GetDiscTitleFromPath(item.GetDynPath()))
     {
       CVideoInfoTag& tag{*item.GetVideoInfoTag()};
       tag.m_streamDetails.Reset();
@@ -1648,17 +1648,24 @@ CVideoInfoScanner::~CVideoInfoScanner()
     item.ClearProperty(ITEM::PROPERTY::BLURAY_PLAYLIST);
   }
 
-  // Puts an entry of the nfo of a movie refreshed in place on the file it is about: a playlist of
-  // the disc that the movie's file is on, or without one that file, unless it is a playlist, as the
-  // entry is the disc's then.
+  // Puts an entry of the nfo of a movie refreshed in place on the file it is about: a title of the
+  // disc that the movie's file is on, or without one that file, unless it is a title, as the entry
+  // is the disc's then.
   // Returns false if it is about neither.
   bool PlaceDiscEntry(CFileItem& item, const std::string& file, int playlist)
   {
-    const bool isPlaylist{URIUtils::IsBlurayPath(file)};
-    if (playlist < 0 ? isPlaylist
-                     : !isPlaylist && !URIUtils::IsDiscImage(file) && !URIUtils::IsBDFile(file))
+    std::string path;
+    if (playlist < 0)
+      path = URIUtils::IsDiscUrl(file) ? "" : file;
+    // An image that can't be read is taken for a bluray, as by GetBlurayPlaylistPath()
+    else if (URIUtils::IsDiscImage(file) && ::UTILS::DISCS::GetDiscUrl(file).empty())
+      path = URIUtils::GetBlurayPlaylistPath(file, playlist);
+    else
+      path = ::UTILS::DISCS::GetDiscTitleUrl(file, playlist);
+
+    if (path.empty())
       return false;
-    item.SetDynPath(playlist < 0 ? file : URIUtils::GetBlurayPlaylistPath(file, playlist));
+    item.SetDynPath(path);
     return true;
   }
 
