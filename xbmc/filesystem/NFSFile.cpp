@@ -1468,6 +1468,10 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
     ret = nfs_open2(m_context->GetNfsContext(), filename.c_str(), flags, mode, &m_pFileHandle);
   }
 
+  if (bOverWrite && ret == -EEXIST)
+    ret = nfs_open2(m_context->GetNfsContext(), filename.c_str(), O_RDWR | O_TRUNC, 0,
+                    &m_pFileHandle);
+
   if (ret || m_pFileHandle == NULL)
   {
     // write error to logfile
