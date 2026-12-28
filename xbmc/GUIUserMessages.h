@@ -158,3 +158,6 @@ constexpr const int GUI_MSG_PVR_SELECT_CHANNEL_NUMBER = GUI_MSG_USER + 51;
 
 // Sent as GUI_MSG_NOTIFY_ALL when the setting level in force has changed
 constexpr const int GUI_MSG_SETTING_LEVEL_CHANGED = GUI_MSG_USER + 52;
+
+// Sent by CGUIMediaWindow::OnInitWindow to defer Refresh() for plugin:// paths
+constexpr const int GUI_MSG_PLUGIN_REFRESH = GUI_MSG_USER + 55;
