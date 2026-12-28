@@ -125,8 +125,8 @@ Each building block has a table of its properties in the [model reference](#mode
 |---|---|
 | **[Reference](#reference)** | Which item, collection or person something is. Every node has one. |
 | **[Record](#record)** | The data of a node, whatever kind of node it is. |
-| **Media item** | Something you watch or listen to: a movie, an episode, a music video, a song, a picture, … Its data is a record. If it has variants, its progress and its source are on the variants. |
-| **[Variant](#variant)** | One form of a media item: an edition, a quality, or the same item in another format. |
+| **Media item** | Something you watch or listen to: a movie, an episode, a music video, a song, a picture, … Its data is a record. If it has variants, it holds them: its progress and its source are on the variants. |
+| **[Variant](#variant)** | One form of a media item: an edition, a quality, or the same item in another format. Every variant is a complete item of its own, held by its item. |
 | **[Source](#source)** | Where a variant is played from. A source has nothing of its own to show. Several sources of one variant are interchangeable copies, not pieces of it. |
 | **Collection** | A node that holds other nodes: a set, a TV show, a season, an album, an extras folder. Its data is a record; its children are linked to it by [child links](#link), possibly of several types (a set holding movies and TV shows). |
 | **[Category](#category)** | A typed value that items carry and that the user can browse by: a genre, a studio, a country, a mood, a platform, … |
@@ -194,7 +194,15 @@ flowchart TB
 **Rules**
 
 - **Variant or separate item?** If two items have the same identity in the external system the backend follows, they are variants. A director's cut or a remaster of a movie has the same IMDb or TMDB id, and a remastered song keeps its MusicBrainz recording id. If they have different identities, they are separate items, linked through **related** if at all. A live recording, for example, has its own recording id and is on its own album. The backend decides; the model allows both.
-- **Variants are regular nodes of the item's type.** The variants of a movie are movies, each with its own reference. A variant inherits what it doesn't override (plot, cast) and overrides what differs (art, runtime, streams). The **labels** belong to the variant node. Quality isn't a label; it follows from the stream details.
+- **An item with variants holds complete items.** The variants of a movie are movies, each with its own reference and its own identity path, like any other movie. A variant carries all of its data, because versions can differ in more than art, runtime and streams: a special edition released five years after the theatrical cut has its own release date, and a cut with added scenes can have another content rating. The **labels** belong to the variant. Quality isn't a label; it follows from the stream details.
+- **A variant that names its item can leave out what it shares with it.** If a backend doesn't send a value for such a variant, such as its plot or its cast, Kodi shows its item's: from the same answer when the item is in it, otherwise by asking for the item. This holds for listings and for a variant asked for on its own. A variant that doesn't name its item must be complete. Whether a backend sends complete variants, which saves Kodi asking for the item, or only what differs, is up to the backend. This is a fallback, not a rule that variants inherit.
+- **An item with variants can have data of its own.** Whether that makes sense depends on the media type:
+  - An album as a work (a MusicBrainz release group) has its own title, artist and first release year, and its editions (standard, deluxe, remaster) are its variants, each with its own songs.
+  - A movie shows the data of its default variant.
+- **An item with a default variant behaves like that variant;** it plays it and shows its data. An item with variants but no default behaves like a set: it opens as the list of its variants.
+- **An item with variants has an id that stays when its default variant changes.** A backend whose item and default variant share one id uses that id. A backend without an id for such an item lists the variants as items of their own.
+- **A variant's id resolves on its own.** Its backend finds it by its id alone; a backend whose server has no such id builds one, such as from the item's id and its own id for the variant. The id should stay the same when the variant is split off into an item of its own or an item is merged in as a variant, so that favourites and progress keep working; where a backend can't keep it, they are lost for that variant.
+- **Kodi addresses an edit to the node it was made on.** An edit on a variant, such as its user rating, title or sort title, is sent for that variant; an edit on an item is sent for the item. The backend decides where it keeps the value: per variant, or once for the whole item if that is all it stores. It then reports every node whose value changed, so Kodi updates each of them. A backend that can't edit a single variant says so through the capability for that variant.
 - **Variant labels have types, declared per content type.** A variant uses labels to tell what Kodi can't see in its streams. The label types are declared by its content type:
   - movies, TV shows and music videos: an `edition` (theatrical, director's cut, extended) and a `release` (Blu-ray rip, remux, WEB-DL, TV recording);
   - music: an `edition` (deluxe, remaster) and a `release` (CD, vinyl, web);
@@ -203,7 +211,7 @@ flowchart TB
   Labels are free text. A label of a type that its content type doesn't declare is left out. What differs in the streams (resolution, HDR, 3D, languages, codecs) stays in the stream details, which are the same for every backend.
 
   Skins show the labels joined in their declared order with `ListItem.VariantName`, for any type, along with `ListItem.HasVariants` and `ListItem.IsDefaultVariant`. Later, custom types get a label by type (`ListItem.VariantLabel(region)`). The video labels that skins use today (`ListItem.VideoVersionName`, `HasVideoVersions`, `IsDefaultVideoVersionName`) stay, and for the versions of the local library the generic labels fall back to them.
-- **Variants are one level deep.** Variants have no variants of their own; two qualities of one edition are siblings. The parent is the logical item and has a default variant, as in the local database today. An item without variants needs no variant node.
+- **Variants are one level deep.** Variants have no variants of their own; two qualities of one edition are siblings. An item can have a default variant, as every movie with versions in the local database has.
 - **Relations are generic, not per media type.** A movie with a variant is what skins know as `videoversion`. A song with a variant, or a picture with a variant (RAW and JPEG), needs no new kind of relation. Existing types such as `VIDEO_VERSION` stay as mappings at the boundary, just as `ACTOR`, `DIRECTOR` and `WRITER` map to a person link with a role.
 - **Variant or source?** If the user sees and chooses it, and it has its own metadata, it is a variant. If it is a technical detail with nothing to show, it is a source: a disc playlist, the parts of a stack, the episodes of a file that holds several. Several episodes can share one source with different locators, such as one Blu-ray ISO. Copies that differ in something the user cares about (edition, quality) are variants; identical copies are sources of one variant.
 - **Related types are declared** centrally, like category types, and they tell Kodi how to treat a link.
@@ -310,7 +318,7 @@ Asking several backends and services about every listed item would make every li
 - **Results are cached** per item reference, and dropped when the item or its backend changes.
 - **For skins this means** that relation flags from other providers may arrive a moment later. Flags from the item's own backend come with the listing.
 - **Art and stream details** are detail sets ([browse model](browse-model.md#what-a-listed-item-carries)), so they load for the visible items, not for the whole listing up front, alike for every backend. A backend that has them for free includes them in its listings anyway.
-- **Progress belongs to the variant**, not to its sources, just as the local database keeps the play state per file and media servers keep it per media source. This way the finish count and the current position survive switching between copies. The progress of a parent is derived from its variants.
+- **Progress belongs to the variant**, not to its sources, just as the local database keeps the play state per file and media servers keep it per media source. This way the finish count and the current position survive switching between copies. The progress of an item with variants follows from them (see "Progress of an item with variants").
 
 The add-on APIs speak the model before the binary API (phase 7) freezes them: backends answer in records, and edits name an item by its reference rather than by a GUI item.
 
@@ -409,13 +417,32 @@ A count with a total of 0 means none. Skins keep their labels (`ListItem.HasVari
 
 ### Variant
 
-A variant is a [record](#record) of its item's type, with its own reference. What it doesn't set, it takes from its item (plot, cast); it sets what differs (art, runtime, stream details, source, progress). In addition it has:
+A variant is a complete [record](#record) of its item's type, with its own reference. Values a backend leaves out are shown from its item (see the rules above). In addition it has:
 
 | Property | Value | Description |
 |---|---|---|
 | labels | map of label type to text | for what its streams don't tell, such as `edition: Director's Cut`; the types its content type declares |
 | default | yes or no | whether it is the variant its item plays |
 | stream details | video, audio and subtitle streams, optional | they tell its quality |
+| item | [reference](#reference), optional | the item that holds it, when the backend knows it; Kodi also knows it from a listing of the item's variants |
+
+#### Progress of an item with variants
+
+Variants can be different editions, such as the theatrical cut and the director's cut, or copies of the same edition, such as a 4K and an HD copy. Watching one copy of an edition means having watched that edition, but not the other editions. So for its progress, an item groups its variants by their edition label: variants with the same edition are one edition, and variants without an edition label are one edition together. A content type that declares no edition label has a single edition.
+
+An item shows the progress of its variants as one:
+
+- **Finished** when every edition is finished. An edition is finished when any of its variants is.
+- **Partly finished** when some editions are finished but not all. Kodi shows this as it shows a set of which some movies are finished: with the number of editions and of those finished.
+- **In progress** when a variant is in progress; that variant is the one that resumes. If several are, the one played last is shown.
+- **Last played** is the latest of its variants; the **finish count** is the total of its variants.
+- **Marking the item** as finished or not finished marks every variant, as marking a set marks every movie in it. Each variant can be marked on its own in the list of the item's variants.
+
+The grouping only decides the item's progress. The list of an item's variants stays one list, and each variant in it shows its own progress.
+
+"Finished" applies to every media type. For video, music and audiobooks, Kodi tells it from playback. For games it comes from the user marking it, or from a backend or game client that reports it, such as through a save state or achievements.
+
+What Kodi plays when the item is played is in [Playback](playback-and-listings.md#playing-an-item-with-variants).
 
 ### Source
 

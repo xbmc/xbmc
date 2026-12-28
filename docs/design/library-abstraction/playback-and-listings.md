@@ -49,6 +49,17 @@ So backends need no resolvers of their own. A backend that resolves an item to a
 
 **Local items keep their file and `videodb://` paths**, which are already stable.
 
+### Playing an item with variants
+
+An item with variants is played like this (see [Library model](library-model.md#variant)):
+
+1. **One variant in progress:** Kodi asks, as for any item with a resume point, whether to resume or start from the beginning. The resume entry names the variant: "Resume "Director's Cut" from 1:02:30".
+2. **Several variants in progress:** the same dialog has one resume entry per variant in progress, each with its name and its position.
+3. **"Play from the beginning", or nothing in progress:** Kodi plays the default variant. Without a default, it asks which variant to play, with the list of variants and their labels.
+4. **A variant played directly** (from a flattened listing, the list of an item's variants, or a favourite) plays that variant, and asks only about its own resume point.
+
+The local database always has a default version for a movie with versions, so step 3 asks only for backends and media types without a default.
+
 ## Special listings are queries
 
 Recently added, in progress and recently played aren't backend methods of their own. They are ordinary listing requests, with an existing rule, a sort and a limit:

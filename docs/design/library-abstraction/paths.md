@@ -20,7 +20,7 @@ Below the section, a path continues with `<node>/[<id>/…]`, in combined views 
 
 - A content type's declaration lists the kinds it is browsed by, each with a label that the GUI shows for its node.
 - The path segment is the declared name as it is, in the singular, because no plural rule fits every type. The segment is never shown.
-- The same holds below an item: the variants of a movie are `…/items/movie/<id>/variant/`.
+- The same holds below an item: the variants of a movie are listed at `…/items/movie/<id>/variant/`. Each variant also has an identity path of its own, like any other item.
 
 **Only names from fixed or prefixed vocabularies are nodes.** These are Kodi's item types and facets, and custom item types (`x-…`), which share one namespace that is unique across type add-ons.
 
@@ -77,13 +77,15 @@ Users with customised library nodes (a `library/video/` folder in their profile)
 
 | Kind | For | Form |
 |---|---|---|
-| **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants `…/variant/<variant-id>` |
+| **Identity path** | every node of one backend that has an id: movie, episode, song, show, season, set, album, person | `media://backends/<provider>/<instance>/items/<type>/<id>/`, variants too |
 | **Combined path** | every node with an identity **and an external id** in combined views (shows, seasons, sets, and playable items once duplicates are folded) | `media://<section>/<node>/<merge key>/…`, e.g. `media://tvshows/tvshow/tmdb:1399/1/` |
 | **Browse path** | nodes without an identity: sections, node lists, facet values, structure Kodi builds itself, server views | `media://movies/category/genre/Action/`, `…/<instance>/content/movies/movie/`, `…/<instance>/views/<view-id>/` |
 
 **There is one path per node and backend**, whichever listing shows the node. Opening a show from the instance view or from a server view always goes to its identity path, which lists its seasons. A playable item's identity path is resolved when playback starts (see [Playback paths and special listings](playback-and-listings.md)). Ids are URL-encoded.
 
 A collection's identity path ends in `/`, because it opens as a listing; a playable item's path doesn't.
+
+**A variant's identity path doesn't name its item.** A favourite, a bookmark or the progress of a variant is kept by its own path, so it keeps working when the backend splits the variant off into an item of its own, or merges an item into another as a variant, as long as the backend keeps its ids. Where Kodi needs the item, such as for its extras or its other variants, it takes it from the listing the variant came from, or from the variant's reference to its item when the backend gives one. Without either, what needs the item isn't offered for that variant.
 
 ### Example: one instance
 
@@ -95,7 +97,8 @@ A media server with the backend id `library.backend.mediaserver/srv-4f2a.anna`. 
 | its movies | browse | `…/srv-4f2a.anna/content/movies/movie/` |
 | its action movies | browse | `…/srv-4f2a.anna/content/movies/category/genre/Action/` |
 | the movie "First Contact" (server id `4711`) | identity | `…/srv-4f2a.anna/items/movie/4711` |
-| its director's cut | identity | `…/srv-4f2a.anna/items/movie/4711/variant/4711-dc` |
+| its variants | browse | `…/srv-4f2a.anna/items/movie/4711/variant/` |
+| its director's cut | identity | `…/srv-4f2a.anna/items/movie/4711-dc` |
 | the show "Star Trek: TNG" | identity | `…/srv-4f2a.anna/items/tvshow/s88/` |
 | its season 1 | identity | `…/srv-4f2a.anna/items/season/s88-1/` |
 | an episode of it | identity | `…/srv-4f2a.anna/items/episode/e9001` |
