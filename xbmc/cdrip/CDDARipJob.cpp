@@ -130,6 +130,7 @@ bool CCDDARipJob::DoWork()
     {
       CLog::LogF(LOGERROR, "Error copying file from {} to {}", m_output, file.GetPath());
       CFile::Delete(m_output);
+      handle->MarkFinished();
       return false;
     }
     // delete cached file
