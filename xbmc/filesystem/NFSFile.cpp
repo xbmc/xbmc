@@ -108,14 +108,64 @@ struct nfs_context* InitNfsContext()
   return context;
 }
 
+// The error text from the server's status on. libnfs puts the path in front of it, which can hold the
+// name of any error.
+std::string GetStatus(struct nfs_context* nfs)
+{
+  const std::string error{nfs_get_error(nfs)};
+  const size_t pos{error.rfind("failed with ")};
+  return pos == std::string::npos ? error : error.substr(pos);
+}
+
+// Whether the server refused a call because libnfs had sent it before. After a reconnect libnfs sends
+// unanswered calls again under the numbers they had in their NFSv4.2 session, and doesn't ask the
+// server to keep its answers. The server then says that it has run the call and that its answer is
+// gone, or, with NFS4ERR_DELAY, that it is still working on it. A new call gets a new number. Over
+// NFSv4.0, NFS4ERR_DELAY only asks to send the call again later.
+bool RepeatRefused(struct nfs_context* nfs, ssize_t ret)
+{
+  if (ret != -EIO)
+    return false;
+  const std::string status{GetStatus(nfs)};
+  return StringUtils::Contains(status, "NFS4ERR_RETRY_UNCACHED_REP") ||
+         StringUtils::Contains(status, "NFS4ERR_DELAY");
+}
+
 // Whether a call's result can mean that the server has dropped the context's NFSv4 client, as when
 // its lease expired or the server restarted. libnfs up to 6.0.2 looks NFSv4 errors up in its NFSv3
 // table, so NFS4ERR_EXPIRED and the other NFSv4-only errors come back as -ERANGE, and NFS4ERR_DELAY
-// as -EAGAIN; later versions return NFS4ERR_EXPIRED as -EAGAIN, and NFS4ERR_STALE_CLIENTID as -EIO.
-// Any other error in those groups costs one retry.
+// as -EAGAIN; later versions return NFS4ERR_EXPIRED as -EAGAIN, NFS4ERR_STALE_CLIENTID as -EIO, and
+// the loss of an NFSv4.2 session as -ENOTCONN. Any other error in those groups costs one retry.
+// Called with the context lock held.
 bool ClientDropped(const CNfsContext& context, int ret)
 {
-  return context.GetNfsVersion() == 4 && (ret == -ERANGE || ret == -EAGAIN || ret == -EIO);
+#ifdef LIBNFS_FEATURE_NFS4_2
+  // over NFSv4.0 the server hasn't run a call that it answers with NFS4ERR_DELAY
+  if (nfs_get_version(context.GetNfsContext()) == NFS_V4_2 &&
+      RepeatRefused(context.GetNfsContext(), ret))
+    return false;
+#endif
+  return context.GetNfsVersion() == 4 &&
+         (ret == -ERANGE || ret == -EAGAIN || ret == -ENOTCONN || ret == -EIO);
+}
+
+// Whether the server's error means that it runs none of the context's calls. Once libnfs has noticed
+// the loss of an NFSv4.2 session itself, it sends calls without one. A server that no longer accepts
+// NFSv4.0 refuses its minor version.
+bool AllCallsRefused(struct nfs_context* nfs)
+{
+  const std::string status{GetStatus(nfs)};
+  return StringUtils::Contains(status, "NFS4ERR_OP_NOT_IN_SESSION") ||
+         StringUtils::Contains(status, "NFS4ERR_MINOR_VERS_MISMATCH");
+}
+
+// Runs call, and once more if RepeatRefused() is true for it. The first one can have taken effect
+// too, so this is only for calls that can run twice.
+template<typename Function>
+auto RepeatIfRefused(struct nfs_context* nfs, const Function& call)
+{
+  const auto ret = call();
+  return RepeatRefused(nfs, ret) ? call() : ret;
 }
 
 // Serialises NFSv4 creates. libnfs makes their verifiers from an unguarded static, and two creates
@@ -666,8 +716,21 @@ void CNfsConnection::mount(CNfsContext& context, const std::string& hostName)
 
   //we connect to the directory of the path. This will be the "root" path of this connection then.
   //So all fileoperations are relative to this mountpoint...
-  const int nfsRet =
+  int nfsRet =
       nfs_mount(pNfsContext, context.m_resolvedHostName.c_str(), context.m_exportPath.c_str());
+
+#ifdef LIBNFS_FEATURE_NFS4_2
+  // Version 4 is NFSv4.0 to libnfs, which doesn't negotiate the minor version and has no error code
+  // for its refusal. nfs_set_version() fails where libnfs was built without NFSv4.2.
+  if (nfsRet != 0 && context.m_nfsVersion == 4 &&
+      StringUtils::Contains(GetStatus(pNfsContext), "NFS4ERR_MINOR_VERS_MISMATCH") &&
+      nfs_set_version(pNfsContext, NFS_V4_2) == 0)
+  {
+    CLog::Log(LOGDEBUG, "NFS: Server {} doesn't support NFSv4.0, trying NFSv4.2", hostName);
+    nfsRet =
+        nfs_mount(pNfsContext, context.m_resolvedHostName.c_str(), context.m_exportPath.c_str());
+  }
+#endif
 
   if (nfsRet != 0)
   {
@@ -732,6 +795,34 @@ void CNfsConnection::RetireContext(const CNfsContext& context)
 void CNfsConnection::RetireAllContexts()
 {
   m_pool.RetireAll();
+}
+
+int CNfsConnection::Call(const CURL& url,
+                         CNfsContextLease& context,
+                         std::unique_lock<CNfsContext>& lock,
+                         const std::function<int(struct nfs_context*)>& call,
+                         bool canRunTwice)
+{
+  struct nfs_context* const nfs{context->GetNfsContext()};
+  const int ret = canRunTwice ? RepeatIfRefused(nfs, [&] { return call(nfs); }) : call(nfs);
+  // any other -EIO can be a lost connection, where the server may have run the call
+  if (!ClientDropped(*context, ret) || (ret == -EIO && !AllCallsRefused(nfs)))
+    return ret;
+
+  CLog::LogF(LOGERROR, "NFS: trying again with a new context: error: '{}'", nfs_get_error(nfs));
+
+  lock.unlock();
+  RetireAllContexts();
+  std::string relativePath;
+  CNfsContextLease renewed = GetContext(url, relativePath);
+  if (!renewed)
+  {
+    lock.lock();
+    return ret;
+  }
+  context = std::move(renewed);
+  lock = std::unique_lock(*context);
+  return call(context->GetNfsContext());
 }
 
 void CNfsConnection::Deinit()
@@ -813,12 +904,13 @@ void CNfsConnection::keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle)
 int CNfsConnection::stat(const CURL& url, nfs_stat_64* statbuff)
 {
   std::string relativePath;
-  const CNfsContextLease context = GetContext(url, relativePath);
+  CNfsContextLease context = GetContext(url, relativePath);
   if (!context)
     return -1;
 
   std::unique_lock lock(*context);
-  return nfs_stat64(context->GetNfsContext(), relativePath.c_str(), statbuff);
+  return Call(url, context, lock, [&](struct nfs_context* nfs)
+              { return nfs_stat64(nfs, relativePath.c_str(), statbuff); });
 }
 
 /* The following two function is used to keep track on how many Opened files/directories there are.
@@ -937,7 +1029,9 @@ bool CNFSFile::Open(const CURL& url)
     return false;
 
   std::unique_lock lock(*m_context);
-  int ret = nfs_open(m_context->GetNfsContext(), filename.c_str(), O_RDONLY, &m_pFileHandle);
+  const auto open = [&]
+  { return nfs_open(m_context->GetNfsContext(), filename.c_str(), O_RDONLY, &m_pFileHandle); };
+  int ret = RepeatIfRefused(m_context->GetNfsContext(), open);
 
   if (ClientDropped(*m_context, ret))
   {
@@ -952,7 +1046,7 @@ bool CNFSFile::Open(const CURL& url)
       return false;
 
     lock = std::unique_lock(*m_context);
-    ret = nfs_open(m_context->GetNfsContext(), filename.c_str(), O_RDONLY, &m_pFileHandle);
+    ret = open();
   }
 
   if (ret != 0)
@@ -1001,7 +1095,8 @@ int CNFSFile::Stat(struct __stat64* buffer)
   // on the file's own context: a stat by URL could check out, and mount, another one
   nfs_stat_64 tmpBuffer = {};
   std::unique_lock lock(*m_context);
-  if (nfs_fstat64(m_context->GetNfsContext(), m_pFileHandle, &tmpBuffer) != 0)
+  struct nfs_context* const nfs{m_context->GetNfsContext()};
+  if (RepeatIfRefused(nfs, [&] { return nfs_fstat64(nfs, m_pFileHandle, &tmpBuffer); }) != 0)
   {
     CLog::Log(LOGERROR, "NFS: Failed to stat({}) {}", m_url.GetFileName(),
               nfs_get_error(m_context->GetNfsContext()));
@@ -1017,14 +1112,15 @@ int CNFSFile::Stat(const CURL& url, struct __stat64* buffer)
   int ret = 0;
   std::string filename;
 
-  const CNfsContextLease context = gNfsConnection.GetContext(url, filename);
+  CNfsContextLease context = gNfsConnection.GetContext(url, filename);
   if (!context)
     return -1;
 
   nfs_stat_64 tmpBuffer = {};
 
   std::unique_lock lock(*context);
-  ret = nfs_stat64(context->GetNfsContext(), filename.c_str(), &tmpBuffer);
+  ret = gNfsConnection.Call(url, context, lock, [&](struct nfs_context* nfs)
+                            { return nfs_stat64(nfs, filename.c_str(), &tmpBuffer); });
 
   //if buffer == NULL we where called from Exists - in that case don't spam the log with errors
   if (ret != 0 && buffer != NULL)
@@ -1083,14 +1179,17 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
         std::chrono::steady_clock::now() - start);
     if (timeout <= 0 || waited.count() < timeout)
     {
+      const auto read = [&]
+      {
+#ifdef LIBNFS_API_V2
+        return nfs_read(m_context->GetNfsContext(), m_pFileHandle, lpBuf, uiBufSize);
+#else
+        return nfs_read(m_context->GetNfsContext(), m_pFileHandle, uiBufSize, (char*)lpBuf);
+#endif
+      };
       if (timeout > 0)
         nfs_set_timeout(m_context->GetNfsContext(), timeout - static_cast<int>(waited.count()));
-#ifdef LIBNFS_API_V2
-      numberOfBytesRead = nfs_read(m_context->GetNfsContext(), m_pFileHandle, lpBuf, uiBufSize);
-#else
-      numberOfBytesRead =
-          nfs_read(m_context->GetNfsContext(), m_pFileHandle, uiBufSize, (char*)lpBuf);
-#endif
+      numberOfBytesRead = RepeatIfRefused(m_context->GetNfsContext(), read);
       nfs_set_timeout(m_context->GetNfsContext(), timeout);
     }
   }
@@ -1268,7 +1367,8 @@ int CNFSFile::Truncate(int64_t iSize)
   std::unique_lock lock(*m_context);
   DiscardReadAhead();
 
-  ret = nfs_ftruncate(m_context->GetNfsContext(), m_pFileHandle, iSize);
+  struct nfs_context* const nfs{m_context->GetNfsContext()};
+  ret = RepeatIfRefused(nfs, [&] { return nfs_ftruncate(nfs, m_pFileHandle, iSize); });
   if (ret < 0)
   {
     CLog::Log(LOGERROR, "{} - Error( ftruncate: {}, fsize: {}, {})", __FUNCTION__, iSize,
@@ -1341,15 +1441,20 @@ ssize_t CNFSFile::Write(const void* lpBuf, size_t uiBufSize)
     {
       chunkSize = leftBytes;//write last chunk with correct size
     }
+    // a failed write leaves the position where it was, so a repeat writes the same bytes there
+    struct nfs_context* const nfs{m_context->GetNfsContext()};
+    const char* const data{static_cast<const char*>(lpBuf) + numberOfBytesWritten};
+    writtenBytes = RepeatIfRefused(nfs,
+                                   [&]
+                                   {
 #ifdef LIBNFS_API_V2
-    writtenBytes = nfs_write(m_context->GetNfsContext(), m_pFileHandle,
-                             static_cast<const char*>(lpBuf) + numberOfBytesWritten, chunkSize);
+                                     return nfs_write(nfs, m_pFileHandle, data, chunkSize);
 #else
-    //write chunk
-    //! @bug libnfs < 2.0.0 isn't const correct
-    writtenBytes = nfs_write(m_context->GetNfsContext(), m_pFileHandle, chunkSize,
-                             const_cast<char*>((const char*)lpBuf) + numberOfBytesWritten);
+                                     //! @bug libnfs < 2.0.0 isn't const correct
+                                     return nfs_write(nfs, m_pFileHandle, chunkSize,
+                                                      const_cast<char*>(data));
 #endif
+                                   });
     //danger - something went wrong
     if (writtenBytes < 0)
     {
@@ -1379,12 +1484,14 @@ bool CNFSFile::Delete(const CURL& url)
   int ret = 0;
   std::string filename;
 
-  const CNfsContextLease context = gNfsConnection.GetContext(url, filename);
+  CNfsContextLease context = gNfsConnection.GetContext(url, filename);
   if (!context)
     return false;
 
   std::unique_lock lock(*context);
-  ret = nfs_unlink(context->GetNfsContext(), filename.c_str());
+  ret = gNfsConnection.Call(
+      url, context, lock,
+      [&](struct nfs_context* nfs) { return nfs_unlink(nfs, filename.c_str()); }, false);
 
   if(ret != 0)
   {
@@ -1398,7 +1505,7 @@ bool CNFSFile::Rename(const CURL& url, const CURL& urlnew)
   int ret = 0;
   std::string strFile;
 
-  const CNfsContextLease context = gNfsConnection.GetContext(url, strFile);
+  CNfsContextLease context = gNfsConnection.GetContext(url, strFile);
   if (!context)
     return false;
 
@@ -1407,7 +1514,9 @@ bool CNFSFile::Rename(const CURL& url, const CURL& urlnew)
   gNfsConnection.splitUrlIntoExportAndPath(urlnew, strDummy, strFileNew);
 
   std::unique_lock lock(*context);
-  ret = nfs_rename(context->GetNfsContext(), strFile.c_str(), strFileNew.c_str());
+  ret = gNfsConnection.Call(
+      url, context, lock, [&](struct nfs_context* nfs)
+      { return nfs_rename(nfs, strFile.c_str(), strFileNew.c_str()); }, false);
 
   if(ret != 0)
   {
@@ -1446,7 +1555,12 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
     createLock.lock();
 
   std::unique_lock lock(*m_context);
-  ret = nfs_open2(m_context->GetNfsContext(), filename.c_str(), flags, mode, &m_pFileHandle);
+  const auto open = [&]
+  { return nfs_open2(m_context->GetNfsContext(), filename.c_str(), flags, mode, &m_pFileHandle); };
+  // Over NFSv4.2 a create isn't repeated: the server has made the file by then, or refused to as it
+  // was there. Over NFSv4.0 it hasn't run one that it answers with NFS4ERR_DELAY, which is tried
+  // again below.
+  ret = bOverWrite ? open() : RepeatIfRefused(m_context->GetNfsContext(), open);
 
   // as when an otherwise idle context waits behind slow creates until its lease expires
   if (ClientDropped(*m_context, ret))
@@ -1465,7 +1579,7 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
     if (bOverWrite && m_context->GetNfsVersion() == 4)
       createLock.lock();
     lock = std::unique_lock(*m_context);
-    ret = nfs_open2(m_context->GetNfsContext(), filename.c_str(), flags, mode, &m_pFileHandle);
+    ret = open();
   }
 
   if (ret || m_pFileHandle == NULL)
