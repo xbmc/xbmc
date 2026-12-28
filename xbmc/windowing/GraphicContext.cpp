@@ -570,7 +570,11 @@ void CGraphicContext::SetVideoResolutionInternal(RESOLUTION res, bool forceUpdat
 
     CGUIComponent *gui = CServiceBroker::GetGUI();
     if (gui)
+    {
       gui->GetWindowManager().SendMessage(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_WINDOW_RESIZE);
+      // the mode change can leave a black frame on the GUI plane, covering the video
+      gui->GetWindowManager().MarkDirty();
+    }
   }
   else
   {
