@@ -201,11 +201,24 @@ bool PreValidateMessage(CGUIMessage& message, CGUIWindow& window)
   return true;
 }
 
-bool PrepareWindowAboveLogin(CGUIWindow* window)
+bool PrepareWindowAboveLogin(CGUIWindow* window, bool isCurrentWindow = false)
 {
+  if (!window || window->IsDialog() || !window->CanBeActivated())
+    return false;
+
+  // Playback can stop during a skin reload or while another window is open.
+  const int id = window->GetID();
+  const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (id == WINDOW_FULLSCREEN_VIDEO && (!appPlayer->IsPlayingVideo() || appPlayer->IsPlayingGame()))
+    return false;
+  if (id == WINDOW_FULLSCREEN_GAME && !appPlayer->IsPlayingGame())
+    return false;
+  // An active visualisation can stay open between tracks.
+  if (id == WINDOW_VISUALISATION && !isCurrentWindow && !appPlayer->IsPlayingAudio())
+    return false;
+
   // A window above Login can outlive its layout in the replacement skin.
-  return window && !window->IsDialog() && window->CanBeActivated() &&
-         (window->GetProperty("xmlfile").asString().empty() || window->Initialize());
+  return window->GetProperty("xmlfile").asString().empty() || window->Initialize();
 }
 } // namespace
 
@@ -1872,32 +1885,19 @@ int CGUIWindowManager::PrepareSkinReloadWindow(int windowID)
   // The previous window may be missing or its ID may now identify a dialog.
   // Neither can restore an initialized main window, even if Home remains in history.
   auto* window = GetWindow(windowID);
-  const bool isMainWindow = window && !window->IsDialog();
   if (!HasWindowInHistory(WINDOW_LOGIN_SCREEN))
-    return isMainWindow ? windowID : WINDOW_HOME;
+    return window && !window->IsDialog() ? windowID : WINDOW_HOME;
 
-  if (windowID == WINDOW_LOGIN_SCREEN || PrepareWindowAboveLogin(window))
+  if (windowID == WINDOW_LOGIN_SCREEN ||
+      PrepareWindowAboveLogin(window, windowID == GetActiveWindow()))
     return windowID;
 
-  const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
   // Activating the nearest usable window trims the history back to it.
   for (const int id : m_windowHistory | std::views::reverse)
   {
     if (id == WINDOW_LOGIN_SCREEN)
       break;
-    if (id == windowID)
-      continue;
-
-    // Playback may have ended while another window was open.
-    if (id == WINDOW_FULLSCREEN_VIDEO &&
-        (!appPlayer->IsPlayingVideo() || appPlayer->IsPlayingGame()))
-      continue;
-    if (id == WINDOW_FULLSCREEN_GAME && !appPlayer->IsPlayingGame())
-      continue;
-    if (id == WINDOW_VISUALISATION && !appPlayer->IsPlayingAudio())
-      continue;
-
-    if (PrepareWindowAboveLogin(GetWindow(id)))
+    if (id != windowID && PrepareWindowAboveLogin(GetWindow(id)))
       return id;
   }
 
