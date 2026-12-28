@@ -72,7 +72,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
       buildmacro${CMAKE_FIND_PACKAGE_NAME}()
     ")
   else()
-    if(TARGET PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
+    if(TARGET PkgConfig::PC_${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
       # Some older debian pkgconfig packages for Spdlog dont include the include dirs data
       # If we cant get that data from the pkgconfig TARGET, fall back to the old *_INCLUDEDIR
       # variable
@@ -86,8 +86,8 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     # cmake target and not building internal
     if(TARGET spdlog::spdlog AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
       add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS spdlog::spdlog)
-    elseif(TARGET PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
-      add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
+    elseif(TARGET PkgConfig::PC_${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
+      add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS PkgConfig::PC_${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
     else()
       SETUP_BUILD_TARGET()
       ADD_TARGET_COMPILE_DEFINITION()
