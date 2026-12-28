@@ -4449,6 +4449,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
       }
 
       // Use simple menu dialog to select playlist
+      bool offerMenu{forPlayback};
       while (true)
       {
         // Episodes are shown by duration descending
@@ -4456,7 +4457,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
             item.GetVideoContentType() == VideoDbContentType::TVSHOWS)
           sourceItems.Sort(SortBy::TIME, SortOrder::DESCENDING);
 
-        if (!forPlayback)
+        if (!offerMenu)
         {
           for (int i = sourceItems.Size() - 1; i >= 0; --i)
           {
@@ -4478,6 +4479,9 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
         // Folder selected - retrieve all titles within it
         if (!GetItems(sourceItems, selectedItem.GetDynPath(), silent))
           return false;
+
+        // The disc's menu is offered in the first list only
+        offerMenu = false;
       }
     }
   }

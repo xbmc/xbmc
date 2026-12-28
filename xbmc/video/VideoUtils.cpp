@@ -15,6 +15,7 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "Util.h"
+#include "cores/playercorefactory/PlayerCoreFactory.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/StackDirectory.h"
@@ -739,6 +740,33 @@ bool CanSaveDiscPlaylist(const CFileItem& item)
   return (tag->GetMediaType() == MEDIA::TYPE::MOVIE ||
           tag->GetMediaType() == MEDIA::TYPE::EPISODE) &&
          tag->m_iDbId > 0 && tag->m_iFileId > 0;
+}
+
+void DropStreamDetailsForDiscMenu(CFileItem& item)
+{
+  if (!item.HasVideoInfoTag())
+    return;
+
+  // Those from before their source was stored are LEGACY, so CVideoInfoTag::HasNFOStreamDetails()
+  // is true for them too
+  CStreamDetails& details{item.GetVideoInfoTag()->m_streamDetails};
+  if (details.GetSources() != CStreamDetail::NFO)
+    details.Reset();
+}
+
+bool IsDiscMenuPlayable(const CFileItem& item, const std::string& player)
+{
+  const CPlayerCoreFactory& players{CServiceBroker::GetPlayerCoreFactory()};
+  std::string menuPlayer{player};
+  if (menuPlayer.empty())
+  {
+    // The rules that choose the player can go by the path and the stream details
+    CFileItem menuItem{item};
+    menuItem.SetDynPath(URIUtils::GetBlurayMenuPath(item.GetDynPath()));
+    DropStreamDetailsForDiscMenu(menuItem);
+    menuPlayer = players.GetDefaultPlayer(menuItem);
+  }
+  return !players.IsExternalPlayer(menuPlayer) && !players.IsRemotePlayer(menuPlayer);
 }
 
 int SaveDiscPlaylistToLibrary(const CFileItem& item, CVideoDatabase& db)

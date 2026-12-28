@@ -258,6 +258,11 @@ bool CApplicationPlay::GetPlaylistIfDisc()
   {
     case SHOW_DISC_MENU:
     {
+      // Keep the player this was decided for. The rules could choose another for the menu's path,
+      // or without the stream details that are dropped for it.
+      if (m_player.empty())
+        m_player = CServiceBroker::GetPlayerCoreFactory().GetDefaultPlayer(m_item);
+
       // Generate a bluray:// menu path
       m_item.SetDynPath(URIUtils::GetBlurayMenuPath(m_item.GetDynPath()));
       break;
@@ -270,13 +275,18 @@ bool CApplicationPlay::GetPlaylistIfDisc()
       CFileItemList items;
       const std::string oldPath{m_item.GetDynPath()};
       const int oldFileId{m_item.HasVideoInfoTag() ? m_item.GetVideoInfoTag()->m_iFileId : -1};
-      if (!CDiscDirectoryHelper::GetOrShowPlaylistSelection(m_item, items, menuDecision) ||
+      const bool offerMenu{menuDecision != SHOW_SIMPLE_MENU ||
+                           VIDEO::UTILS::IsDiscMenuPlayable(m_item, m_player)};
+      if (!CDiscDirectoryHelper::GetOrShowPlaylistSelection(m_item, items, menuDecision,
+                                                            offerMenu) ||
           items.IsEmpty())
         return false; // User cancelled
       m_item = *items[0];
 
-      // A choice the user made is saved now rather than when playback finishes
-      if (menuDecision == SHOW_SIMPLE_MENU && m_item.GetDynPath() != oldPath)
+      // A choice the user made is saved now rather than when playback finishes, unless it is the
+      // disc's menu. What is played from that is saved at playback end.
+      if (menuDecision == SHOW_SIMPLE_MENU && m_item.GetDynPath() != oldPath &&
+          !URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
       {
         if (KODI::VIDEO::UTILS::CanSaveDiscPlaylist(m_item))
         {
@@ -301,6 +311,13 @@ bool CApplicationPlay::GetPlaylistIfDisc()
       break;
     }
     case NO_ACTION:
+      if (m_item.GetProperty(ITEM::PROPERTY::PLAYLIST_CHOSEN).asBoolean(false) &&
+          URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
+      {
+        // The menu was chosen, so don't start at an episode's bookmark either
+        m_options.starttime = m_options.startpercent = 0.0;
+        m_options.state = {};
+      }
       break;
   }
   m_item.ClearProperty(ITEM::PROPERTY::PLAYLIST_CHOSEN);
@@ -409,6 +426,9 @@ CApplicationPlay::GatherPlaybackDetailsResult CApplicationPlay::GatherPlaybackDe
   if (!GetPlaylistIfDisc())
     return GatherPlaybackDetailsResult::
         RESULT_NO_PLAYLIST_SELECTED; // Playlist needed but none selected (ie. user cancelled) so abort playback
+
+  if (!isStack && URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
+    VIDEO::UTILS::DropStreamDetailsForDiscMenu(m_item);
 
   DetermineFullScreen();
 

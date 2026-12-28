@@ -770,9 +770,14 @@ protected:
 
   //! Picks playlist 1 for the item as listed, and saves its state when playback of it stops at
   //! \p seconds, or finishes if that is negative, as CApplicationPlayerCallback passes them
-  void PlayMainTitle(VideoDbContentType type, int id, double seconds = 664.0)
+  void PlayMainTitle(VideoDbContentType type,
+                     int id,
+                     double seconds = 664.0,
+                     const CStreamDetails& details = {})
   {
     CFileItem item{Listed(type, id)};
+    if (details.HasItems())
+      item.GetVideoInfoTag()->m_streamDetails = details;
     const std::string listed{item.GetDynPath()};
     PickPlaylist(item, Playlist());
     EXPECT_TRUE(VIDEO::UTILS::FlagMainTitleToSave(item, listed));
@@ -901,6 +906,119 @@ TEST_F(TestDiscMainTitleSave, AnEpisodeMovesToItsPlaylistLeavingTheOtherOnTheIma
   EXPECT_EQ(664.0, first.GetVideoInfoTag()->GetResumePoint().timeInSeconds);
   const CFileItem second{Listed(VideoDbContentType::EPISODES, idEpisodes[1])};
   EXPECT_EQ(m_image, second.GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
+namespace
+{
+CStreamDetails MakeStreamDetails(CStreamDetail::Source source, const std::string& codec = "h264")
+{
+  auto* video{new CStreamDetailVideo()};
+  video->m_strCodec = codec;
+  video->m_iWidth = 1920;
+  video->m_iHeight = 1080;
+  video->m_iDuration = 7461;
+  CStreamDetails details;
+  details.AddStream(video);
+  details.SetSources(source);
+  return details;
+}
+} // namespace
+
+TEST_F(TestDiscMainTitleSave, AnEpisodeKeepsItsStreamDetailsOnItsPlaylist)
+{
+  // The image's file is deleted with its details when the episode moves, so they have to be written
+  // to the playlist though they are the same
+  CVideoInfoTag show;
+  show.m_strTitle = "Show";
+  show.m_strPath = URIUtils::GetDirectory(m_image);
+  m_idShow =
+      m_db.SetDetailsForTvShow({show.m_strPath}, show, ART::Artwork{}, ART::SeasonsArtwork{});
+  ASSERT_GT(m_idShow, 0);
+  CVideoInfoTag tag;
+  tag.m_strTitle = "Episode";
+  tag.m_strFileNameAndPath = m_image;
+  tag.m_strPath = show.m_strPath;
+  tag.m_iSeason = 1;
+  tag.m_iEpisode = 1;
+  const int idEpisode{m_db.SetDetailsForEpisode(tag, ART::Artwork{}, m_idShow)};
+  ASSERT_GT(idEpisode, 0);
+  const CStreamDetails details{MakeStreamDetails(CStreamDetail::NFO)};
+  ASSERT_TRUE(m_db.SetStreamDetailsForFile(details, m_image));
+
+  PlayMainTitle(VideoDbContentType::EPISODES, idEpisode, 664.0, details);
+
+  CFileItem relisted{Listed(VideoDbContentType::EPISODES, idEpisode)};
+  EXPECT_EQ(Playlist(), relisted.GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_TRUE(m_db.GetStreamDetails(relisted));
+  EXPECT_EQ("h264", relisted.GetVideoInfoTag()->m_streamDetails.GetVideoCodec());
+}
+
+TEST_F(TestDiscMainTitleSave, APlaylistKeepsItsStreamDetailsWhenAMovieMovesToIt)
+{
+  // Those of the movie are from an nfo for the image
+  ASSERT_GT(AddMovie(), 0);
+  const CStreamDetails details{MakeStreamDetails(CStreamDetail::NFO)};
+  ASSERT_TRUE(m_db.SetStreamDetailsForFile(details, m_image));
+  ASSERT_TRUE(
+      m_db.SetStreamDetailsForFile(MakeStreamDetails(CStreamDetail::MEDIA, "hevc"), Playlist()));
+
+  PlayMainTitle(VideoDbContentType::MOVIES, m_idMovie, 664.0, details);
+
+  CFileItem relisted{Listed(VideoDbContentType::MOVIES, m_idMovie)};
+  EXPECT_EQ(Playlist(), relisted.GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_TRUE(m_db.GetStreamDetails(relisted));
+  EXPECT_EQ("hevc", relisted.GetVideoInfoTag()->m_streamDetails.GetVideoCodec());
+}
+
+TEST_F(TestDiscMainTitleSave, AStackOfDiscsGetsTheDetailsOfItsNextDiscToo)
+{
+  // Once the first disc is played the stack has its playlist and running time. Playing the second
+  // moves the movie to a stack with both playlists.
+  const std::string other{URIUtils::ReplaceExtension(m_image, "2.iso")};
+  const auto stackOf{[](const std::string& first, const std::string& second)
+                     { return "stack://" + first + " , " + second; }};
+  const std::string before{stackOf(Playlist(), other)};
+  const std::string after{stackOf(Playlist(), URIUtils::GetBlurayPlaylistPath(other, 1))};
+  CVideoInfoTag tag;
+  tag.m_strTitle = "Film";
+  tag.m_strFileNameAndPath = before;
+  tag.m_strPath = URIUtils::GetDirectory(m_image);
+  m_idMovie = m_db.SetDetailsForMovie(tag, ART::Artwork{});
+  ASSERT_GT(m_idMovie, 0);
+  CStreamDetails details{MakeStreamDetails(CStreamDetail::MEDIA)};
+  ASSERT_TRUE(m_db.SetStreamDetailsForFile(details, before));
+
+  // As CApplicationPlayerCallback passes it
+  CFileItem item{before, false};
+  *item.GetVideoInfoTag() = *Listed(VideoDbContentType::MOVIES, m_idMovie).GetVideoInfoTag();
+  item.SetDynPath(after);
+  item.SetProperty(ITEM::PROPERTY::NEW_STACK_PATH, true);
+  details.SetAllVideoDurations(9000);
+  item.GetVideoInfoTag()->m_streamDetails = details;
+  CBookmark bookmark;
+  bookmark.timeInSeconds = 8000.0;
+  bookmark.totalTimeInSeconds = 9000.0;
+  CSaveFileState::DoWork(item, bookmark, false);
+
+  CFileItem relisted{Listed(VideoDbContentType::MOVIES, m_idMovie)};
+  EXPECT_EQ(after, relisted.GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_TRUE(m_db.GetStreamDetails(relisted));
+  EXPECT_EQ(9000, relisted.GetVideoInfoTag()->m_streamDetails.GetVideoDuration());
+}
+
+TEST(TestVideoUtils, DropStreamDetailsForDiscMenu)
+{
+  // Only an nfo's are kept. Those from before their source was stored could be a playlist's.
+  using enum CStreamDetail::Source;
+  for (const auto& [source, isKept] :
+       {std::pair{MEDIA, false}, std::pair{NFO, true}, std::pair{LEGACY, false}})
+  {
+    SCOPED_TRACE(static_cast<int>(source));
+    CFileItem item{"/movies/Film (2015)/Film.iso", false};
+    item.GetVideoInfoTag()->m_streamDetails = MakeStreamDetails(source);
+    VIDEO::UTILS::DropStreamDetailsForDiscMenu(item);
+    EXPECT_EQ(isKept, item.GetVideoInfoTag()->HasStreamDetails());
+  }
 }
 
 namespace
