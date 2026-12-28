@@ -1,5 +1,6 @@
 set(SOURCES TestWebChannel.cpp
             TestWebChannelStream.cpp
+            TestWebEngineProgram.cpp
             TestWebKeyRouter.cpp
             TestWebPageGeometry.cpp
             TestWebViewManager.cpp)
