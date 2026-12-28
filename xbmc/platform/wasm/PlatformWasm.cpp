@@ -8,6 +8,7 @@
 
 #include "PlatformWasm.h"
 
+#include "addons/interfaces/platform/wasm/Eme.h"
 #include "cores/AudioEngine/Sinks/AESinkWasmAudioWorklet.h"
 #include "filesystem/SpecialProtocol.h"
 #include "windowing/wasm/WinSystemWasmGLESContext.h"
@@ -32,6 +33,7 @@ bool CPlatformWasm::InitStageOne()
 
   CWinSystemWasmGLESContext::Register();
   CAESinkWasmAudioWorklet::Register();
+  ADDON::Interface_WasmEme::Register();
 
   return true;
 }

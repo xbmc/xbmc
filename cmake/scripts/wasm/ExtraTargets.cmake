@@ -9,6 +9,7 @@ set_property(TARGET ${APP_NAME_LC} APPEND PROPERTY LINK_DEPENDS
   ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/device_folder.js
   ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/media_layer.js
   ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/mse_bridge.js
+  ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/eme_bridge.js
   ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/tizen_emss.js)
 
 # The link packs these directories into ${APP_NAME_LC}.data.
