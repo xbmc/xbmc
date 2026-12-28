@@ -21,10 +21,12 @@
 #include "addons/AddonVersion.h"
 #include "addons/Skin.h"
 #include "addons/addoninfo/AddonType.h"
+#include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "application/ApplicationPowerHandling.h"
 #include "application/ApplicationSettingsHandling.h"
+#include "application/ApplicationStackHelper.h"
 #include "dialogs/GUIDialogButtonMenu.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogSubMenu.h"
@@ -40,6 +42,7 @@
 #include "interfaces/AnnouncementManager.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogHelper.h"
+#include "playlists/PlayList.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/Settings.h"
@@ -56,6 +59,42 @@
 #include <set>
 
 using namespace KODI::MESSAGING;
+
+namespace
+{
+bool AllowPlaybackGap(int windowID, bool reloading)
+{
+  using enum KODI::PLAYLIST::Id;
+  if (windowID != WINDOW_FULLSCREEN_VIDEO && windowID != WINDOW_VISUALISATION)
+    return false;
+  if (windowID == WINDOW_FULLSCREEN_VIDEO && g_application.IsOpeningStackPart())
+    return true;
+
+  const auto& playlist = CServiceBroker::GetPlaylistPlayer();
+  auto playlistId = reloading ? playlist.GetCurrentPlaylist() : playlist.GetOpeningPlaylist();
+  if (!reloading && playlistId == TYPE_NONE)
+  {
+    if (!CServiceBroker::GetGUI()->GetWindowManager().HasPendingPlaybackEnd())
+      return false;
+
+    // The end handler continues a multi-part movie before trying the next playlist item.
+    const auto stack = CServiceBroker::GetAppComponents().GetComponent<CApplicationStackHelper>();
+    if (stack->IsPlayingStack() && stack->HasNextStackPartFileItem() &&
+        stack->IsCurrentPartFinished())
+      return windowID == WINDOW_FULLSCREEN_VIDEO;
+
+    playlistId = playlist.GetCurrentPlaylist();
+    const int next = playlist.GetNextItemIdx(1);
+    const auto& items = playlist.GetPlaylist(playlistId);
+    if (next < 0 || next >= items.size() || items.GetPlayable() <= 0)
+      return false;
+  }
+
+  if (windowID == WINDOW_FULLSCREEN_VIDEO)
+    return playlistId == TYPE_VIDEO && playlist.HasPlayedFirstFile();
+  return reloading || playlistId == TYPE_MUSIC;
+}
+} // namespace
 
 CApplicationSkinHandling::CApplicationSkinHandling(IMsgTargetCallback* msgCb,
                                                    IWindowManagerCallback* wCb,
@@ -117,6 +156,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
       currentFocusedControlID = pWindow->GetFocusedControlID();
   }
 
+  const bool reloading = CServiceBroker::GetGUI()->GetSkinInfo() != nullptr;
   UnloadSkin();
 
   if (currentWindowID == WINDOW_SCREENSAVER)
@@ -203,7 +243,8 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (!m_bInitializing && currentWindowID != WINDOW_INVALID)
   {
     auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
-    const int target = windowManager.PrepareSkinReloadWindow(currentWindowID);
+    const int target = windowManager.PrepareSkinReloadWindow(
+        currentWindowID, AllowPlaybackGap(currentWindowID, reloading));
     if (target != currentWindowID)
     {
       CLog::Log(LOGWARNING, "Cannot restore window {} after skin load; activating {}",

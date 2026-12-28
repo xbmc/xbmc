@@ -70,6 +70,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <utility>
 
 #ifdef TARGET_ANDROID
 #include "platform/android/activity/XBMCApp.h"
@@ -785,7 +786,10 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
         // If current stack part finished then play the next part
         if (stackHelper->IsCurrentPartFinished())
         {
+          // PlayFile can process a skin update while opening the next part.
+          const bool wasOpening = std::exchange(m_app.m_openingStackPart, true);
           m_app.PlayFile(stackHelper->SetNextStackPartAsCurrent(), "", true);
+          m_app.m_openingStackPart = wasOpening;
           if (!m_app.WasPlaybackCancelled())
             return true;
 

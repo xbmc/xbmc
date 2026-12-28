@@ -362,7 +362,10 @@ bool CPlayListPlayer::Play(int iSong,
   m_bPlaybackStarted = false;
 
   const auto playAttempt = std::chrono::steady_clock::now();
+  const auto previousPlaylist = m_openingPlaylist;
+  m_openingPlaylist = m_iCurrentPlayList;
   bool ret = g_application.PlayFile(*item, player, bAutoPlay);
+  m_openingPlaylist = previousPlaylist;
   if (!ret)
   {
     CLog::Log(LOGERROR, "Playlist Player: skipping unplayable item: {}, path [{}]", m_iCurrentSong,

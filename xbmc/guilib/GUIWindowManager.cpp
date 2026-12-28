@@ -202,7 +202,7 @@ bool PreValidateMessage(CGUIMessage& message, CGUIWindow& window)
   return true;
 }
 
-bool PrepareWindowAboveLogin(CGUIWindow* window, bool isCurrentWindow = false)
+bool PrepareWindowAboveLogin(CGUIWindow* window, bool allowPlaybackGap = false)
 {
   if (!window || window->IsDialog() || !window->CanBeActivated())
     return false;
@@ -210,12 +210,14 @@ bool PrepareWindowAboveLogin(CGUIWindow* window, bool isCurrentWindow = false)
   // Playback can stop during a skin reload or while another window is open.
   const int id = window->GetID();
   const auto appPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-  if (id == WINDOW_FULLSCREEN_VIDEO && (!appPlayer->IsPlayingVideo() || appPlayer->IsPlayingGame()))
+  const bool betweenItems =
+      allowPlaybackGap && !appPlayer->IsPlayingVideo() && !appPlayer->IsPlayingAudio();
+  if (id == WINDOW_FULLSCREEN_VIDEO && !betweenItems &&
+      (!appPlayer->IsPlayingVideo() || appPlayer->IsPlayingGame()))
     return false;
   if (id == WINDOW_FULLSCREEN_GAME && !appPlayer->IsPlayingGame())
     return false;
-  // An active visualisation can stay open between tracks.
-  if (id == WINDOW_VISUALISATION && !isCurrentWindow && !appPlayer->IsPlayingAudio())
+  if (id == WINDOW_VISUALISATION && !betweenItems && !appPlayer->IsPlayingAudio())
     return false;
 
   // A window above Login can outlive its layout in the replacement skin.
@@ -1838,6 +1840,14 @@ void CGUIWindowManager::DispatchThreadMessages()
   }
 }
 
+bool CGUIWindowManager::HasPendingPlaybackEnd()
+{
+  std::unique_lock lock(m_critSection);
+  return std::ranges::any_of(
+      m_vecThreadMessages, [](const auto& msg)
+      { return !msg.second && msg.first->GetMessage() == GUI_MSG_PLAYBACK_ENDED; });
+}
+
 int CGUIWindowManager::RemoveThreadMessageByMessageIds(const int* pMessageIDList)
 {
   std::unique_lock lock(m_critSection);
@@ -1888,7 +1898,7 @@ bool CGUIWindowManager::HasWindowInHistory(int windowID) const
   return std::ranges::find(m_windowHistory, windowID) != m_windowHistory.end();
 }
 
-int CGUIWindowManager::PrepareSkinReloadWindow(int windowID)
+int CGUIWindowManager::PrepareSkinReloadWindow(int windowID, bool allowPlaybackGap)
 {
   std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
 
@@ -1899,7 +1909,7 @@ int CGUIWindowManager::PrepareSkinReloadWindow(int windowID)
     return window && !window->IsDialog() ? windowID : WINDOW_HOME;
 
   if (windowID == WINDOW_LOGIN_SCREEN ||
-      PrepareWindowAboveLogin(window, windowID == GetActiveWindow()))
+      PrepareWindowAboveLogin(window, allowPlaybackGap && windowID == GetActiveWindow()))
     return windowID;
 
   // Activating the nearest usable window trims the history back to it.

@@ -216,6 +216,7 @@ public:
 
   void SendThreadMessage(const CGUIMessage& message, int window = 0);
   void DispatchThreadMessages();
+  bool HasPendingPlaybackEnd();
   // method to removed queued messages with message id in the requested message id list.
   // pMessageIDList: point to first integer of a 0 ends integer array.
   int RemoveThreadMessageByMessageIds(const int* pMessageIDList);
@@ -223,7 +224,7 @@ public:
   void RemoveMsgTarget(IMsgTargetCallback* pMsgTarget);
   int GetActiveWindow() const;
   bool HasWindowInHistory(int windowID) const;
-  int PrepareSkinReloadWindow(int windowID);
+  int PrepareSkinReloadWindow(int windowID, bool allowPlaybackGap);
   int GetActiveWindowOrDialog() const;
   bool HasModalDialog(bool ignoreClosing) const;
   bool HasVisibleModalDialog() const;
