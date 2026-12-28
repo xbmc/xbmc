@@ -81,6 +81,7 @@ private:
 
   mutable CCriticalSection m_section;
   CFileItem m_item;
+  std::atomic<bool> m_fileOpen{false};
   std::atomic<bool> m_isPlaying{false};
   std::atomic<bool> m_isPaused{false};
   std::atomic<bool> m_isCaching{false};
@@ -88,7 +89,9 @@ private:
   std::atomic<bool> m_hasAudio{true};
   std::atomic<bool> m_startedNotified{false};
   std::atomic<bool> m_ended{false};
+  std::atomic<bool> m_failed{false};
 
+  double m_startPercent{0.0};
   double m_startTimeSec{0.0};
   double m_currentTimeSec{0.0};
   double m_durationSec{0.0};
@@ -101,4 +104,11 @@ private:
   float m_aspectRatio{16.0f / 9.0f};
   bool m_subtitleVisible{false};
   int m_selectedSubtitle{-1};
+
+  bool m_lastUnderlayValid{false};
+  bool m_lastUnderlayFullScreen{true};
+  float m_lastUnderlayX{0.0f};
+  float m_lastUnderlayY{0.0f};
+  float m_lastUnderlayW{1.0f};
+  float m_lastUnderlayH{1.0f};
 };

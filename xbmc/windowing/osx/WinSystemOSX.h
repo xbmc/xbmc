@@ -115,6 +115,7 @@ public:
 
   void AttachVideoUnderlayLayer(void* calayer);
   void DetachVideoUnderlayLayer();
+  void SetVideoUnderlayRect(bool fullScreen, float normX, float normY, float normW, float normH);
 
 protected:
   std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> GetOSScreenSaverImpl() override;

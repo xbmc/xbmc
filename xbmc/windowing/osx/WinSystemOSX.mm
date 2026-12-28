@@ -1381,6 +1381,49 @@ void CWinSystemOSX::DetachVideoUnderlayLayer()
     dispatch_sync(dispatch_get_main_queue(), detachBlock);
 }
 
+void CWinSystemOSX::SetVideoUnderlayRect(
+    bool fullScreen, float normX, float normY, float normW, float normH)
+{
+  if (!m_appWindow || !m_avUnderlayView)
+    return;
+
+  auto updateBlock = ^{
+    if (!m_appWindow || !m_avUnderlayView)
+      return;
+
+    NSView* container = m_appWindow.contentView;
+    if (!container)
+      return;
+
+    const NSRect bounds = container.bounds;
+    NSRect targetFrame = bounds;
+    NSAutoresizingMaskOptions mask = NSViewWidthSizable | NSViewHeightSizable;
+
+    if (!fullScreen && normW > 0.0f && normH > 0.0f)
+    {
+      const CGFloat x = static_cast<CGFloat>(normX) * bounds.size.width;
+      const CGFloat w = static_cast<CGFloat>(normW) * bounds.size.width;
+      const CGFloat h = static_cast<CGFloat>(normH) * bounds.size.height;
+      // Convert Kodi top-left normalized coordinates to Cocoa bottom-left view coordinates
+      const CGFloat y = bounds.size.height - (static_cast<CGFloat>(normY) * bounds.size.height + h);
+      targetFrame = NSMakeRect(x, y, w, h);
+      mask = NSViewNotSizable;
+    }
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    m_avUnderlayView.autoresizingMask = mask;
+    if (!NSEqualRects(m_avUnderlayView.frame, targetFrame))
+      m_avUnderlayView.frame = targetFrame;
+    [CATransaction commit];
+  };
+
+  if ([NSThread isMainThread])
+    updateBlock();
+  else
+    dispatch_async(dispatch_get_main_queue(), updateBlock);
+}
+
 #pragma mark - Vsync
 
 void CWinSystemOSX::EnableVSync(bool enable)

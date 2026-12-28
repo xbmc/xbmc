@@ -503,7 +503,9 @@ bool CAVFoundationPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& 
 
   std::unique_lock<CCriticalSection> lock(m_section);
   m_item = file;
-  m_startTimeSec = options.starttime > 0.0 ? options.starttime : 0.0;
+  m_startPercent =
+      (options.startpercent > 0.0 && options.startpercent < 100.0) ? options.startpercent : 0.0;
+  m_startTimeSec = (m_startPercent == 0.0 && options.starttime > 0.0) ? options.starttime : 0.0;
   m_currentTimeSec = m_startTimeSec;
   m_durationSec = 0.0;
   m_speed = 1.0f;
@@ -512,6 +514,8 @@ bool CAVFoundationPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& 
   m_isCaching = true;
   m_startedNotified = false;
   m_ended = false;
+  m_failed = false;
+  m_lastUnderlayValid = false;
   m_videoWidth = 0;
   m_videoHeight = 0;
   m_subtitleVisible = false;
@@ -703,6 +707,7 @@ bool CAVFoundationPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& 
   if (!setupOk)
     return false;
 
+  m_fileOpen = true;
   m_isPlaying = true;
 
   auto& cache = CServiceBroker::GetDataCacheCore();
@@ -723,16 +728,19 @@ bool CAVFoundationPlayer::OpenFile(const CFileItem& file, const CPlayerOptions& 
 
 bool CAVFoundationPlayer::CloseFile(bool reopen)
 {
-  bool wasPlaying = m_isPlaying.exchange(false);
+  bool wasOpen = m_fileOpen.exchange(false);
+  m_isPlaying.store(false);
   bool endedNormally = m_ended.load();
+  bool failed = m_failed.load();
 
   CBookmark bookmark;
   {
     std::unique_lock<CCriticalSection> lock(m_section);
-    bookmark.timeInSeconds = m_currentTimeSec;
+    bookmark.timeInSeconds = endedNormally ? -1.0 : m_currentTimeSec;
     bookmark.totalTimeInSeconds = m_durationSec;
     bookmark.player = m_name;
     bookmark.type = CBookmark::RESUME;
+    m_lastUnderlayValid = false;
   }
 
   RunOnMainSync(^{
@@ -777,14 +785,14 @@ bool CAVFoundationPlayer::CloseFile(bool reopen)
     m_impl->keyQueue = nil;
   });
 
-  if (wasPlaying)
+  if (wasOpen)
   {
-    if (bookmark.totalTimeInSeconds > 0.0 && bookmark.timeInSeconds > 0.0)
+    if (endedNormally || (bookmark.totalTimeInSeconds > 0.0 && bookmark.timeInSeconds >= 0.0))
       m_callback.OnPlayerCloseFile(m_item, bookmark);
 
     CServiceBroker::GetDataCacheCore().Reset();
 
-    if (!endedNormally && !reopen)
+    if (!endedNormally && !failed && !reopen)
       m_callback.OnPlayBackStopped();
   }
 
@@ -1261,8 +1269,63 @@ float CAVFoundationPlayer::GetCachePercentage() const
 
 void CAVFoundationPlayer::Render(bool clear, uint32_t alpha, bool gui)
 {
+  auto* winSystem = dynamic_cast<CWinSystemOSX*>(CServiceBroker::GetWinSystem());
+  if (!winSystem)
+    return;
+
+  auto& gfx = winSystem->GetGfxContext();
   if (clear)
-    CServiceBroker::GetWinSystem()->GetGfxContext().Clear(0);
+    gfx.Clear(0);
+
+  if (!m_isPlaying.load())
+    return;
+
+  bool effectiveFullScreen = gfx.IsFullScreenVideo();
+  float normX = 0.0f;
+  float normY = 0.0f;
+  float normW = 1.0f;
+  float normH = 1.0f;
+
+  if (!effectiveFullScreen)
+  {
+    const CRect viewRect = gfx.GetViewWindow();
+    const float gfxW = static_cast<float>(gfx.GetWidth());
+    const float gfxH = static_cast<float>(gfx.GetHeight());
+    if (gfxW > 0.0f && gfxH > 0.0f && viewRect.Width() > 0.0f && viewRect.Height() > 0.0f)
+    {
+      normX = viewRect.x1 / gfxW;
+      normY = viewRect.y1 / gfxH;
+      normW = viewRect.Width() / gfxW;
+      normH = viewRect.Height() / gfxH;
+    }
+    else
+    {
+      effectiveFullScreen = true;
+    }
+  }
+
+  bool changed = false;
+  {
+    std::unique_lock<CCriticalSection> lock(m_section);
+    constexpr float kEps = 1e-4f;
+    changed = !m_lastUnderlayValid || m_lastUnderlayFullScreen != effectiveFullScreen ||
+              std::fabs(m_lastUnderlayX - normX) > kEps ||
+              std::fabs(m_lastUnderlayY - normY) > kEps ||
+              std::fabs(m_lastUnderlayW - normW) > kEps ||
+              std::fabs(m_lastUnderlayH - normH) > kEps;
+    if (changed)
+    {
+      m_lastUnderlayValid = true;
+      m_lastUnderlayFullScreen = effectiveFullScreen;
+      m_lastUnderlayX = normX;
+      m_lastUnderlayY = normY;
+      m_lastUnderlayW = normW;
+      m_lastUnderlayH = normH;
+    }
+  }
+
+  if (changed)
+    winSystem->SetVideoUnderlayRect(effectiveFullScreen, normX, normY, normW, normH);
 }
 
 bool CAVFoundationPlayer::IsRenderingVideo() const
@@ -1293,7 +1356,13 @@ void CAVFoundationPlayer::OnReadyToPlay(double durationSec, int width, int heigh
       m_videoHeight = height;
       m_aspectRatio = static_cast<float>(width) / static_cast<float>(height);
     }
-    if (m_startTimeSec > 5.0)
+    if (m_startPercent > 0.0 && m_durationSec > 0.0)
+    {
+      startSeek = m_durationSec * (m_startPercent / 100.0);
+      m_startPercent = 0.0;
+      m_startTimeSec = 0.0;
+    }
+    else if (m_startTimeSec > 0.0)
     {
       startSeek = m_startTimeSec;
       m_startTimeSec = 0.0;
@@ -1314,7 +1383,7 @@ void CAVFoundationPlayer::OnReadyToPlay(double durationSec, int width, int heigh
   cache.SignalAudioInfoChange();
   cache.SignalSubtitleInfoChange();
 
-  if (startSeek > 5.0)
+  if (startSeek > 0.0)
     SeekTime(static_cast<int64_t>(startSeek * 1000.0));
 
   m_callback.OnAVChange();
@@ -1324,21 +1393,38 @@ void CAVFoundationPlayer::OnReadyToPlay(double durationSec, int width, int heigh
 
 void CAVFoundationPlayer::OnTimeUpdate(double currentSec, double durationSec, bool buffering)
 {
+  double pendingStartSeek = 0.0;
   {
     std::unique_lock<CCriticalSection> lock(m_section);
     m_currentTimeSec = currentSec;
     if (durationSec > 0.0)
+    {
       m_durationSec = durationSec;
+      if (m_startPercent > 0.0)
+      {
+        pendingStartSeek = m_durationSec * (m_startPercent / 100.0);
+        m_startPercent = 0.0;
+        m_startTimeSec = 0.0;
+      }
+    }
   }
   m_isCaching = buffering;
   CServiceBroker::GetDataCacheCore().SetPlayTimes(
       0, static_cast<int64_t>(currentSec * 1000.0), 0,
       static_cast<int64_t>(m_durationSec * 1000.0));
+
+  if (pendingStartSeek > 0.0)
+    SeekTime(static_cast<int64_t>(pendingStartSeek * 1000.0));
 }
 
 void CAVFoundationPlayer::OnPlaybackEnded()
 {
   CLog::Log(LOGINFO, "CAVFoundationPlayer: Playback reached end");
+  {
+    std::unique_lock<CCriticalSection> lock(m_section);
+    if (m_durationSec > 0.0)
+      m_currentTimeSec = m_durationSec;
+  }
   m_ended = true;
   m_isPlaying = false;
   m_callback.OnPlayBackEnded();
@@ -1347,6 +1433,7 @@ void CAVFoundationPlayer::OnPlaybackEnded()
 void CAVFoundationPlayer::OnPlaybackFailed(const std::string& reason)
 {
   CLog::Log(LOGERROR, "CAVFoundationPlayer: Playback error: {}", reason);
+  m_failed = true;
   m_isPlaying = false;
   m_callback.OnPlayBackError();
 }
