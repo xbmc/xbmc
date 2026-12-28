@@ -1,7 +1,7 @@
 ![Kodi Logo](../resources/banner_slim.png)
 
 # Web views on macOS
-This document describes how Kodi shows web pages on macOS through WKWebView, the web view of Apple's WebKit framework. It covers how the backend and the page layer work, how to build and run them, what has been verified and on what, and what is still open. It is written for Kodi developers working on macOS and for anyone who takes this code further. The web view layer that all platforms share is described in the **[web view design](../design/web-views/README.md)**, and HbbTV in the **[HbbTV design](../design/hbbtv/README.md)**.
+This document describes how Kodi shows web pages on macOS through WKWebView, the web view of Apple's WebKit framework. It covers how the backend and the page layer work, how to build and run them, what has been verified and on what, and what is still open. It is written for Kodi developers working on macOS and for anyone who takes this code further. The web view layer that all platforms share is described in the **[web view design](../design/web-views/README.md)**, and HbbTV in the **[HbbTV design](../design/hbbtv/README.md)**. The contract every engine meets is described in the **[engine contract](README.Engine.md)**.
 
 ## Table of Contents
 1. **[What it is](#1-what-it-is)**  
