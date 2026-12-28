@@ -17,6 +17,7 @@
 #include "addons/addoninfo/AddonType.h"
 #include "cores/VideoSettings.h"
 #include "filesystem/Directory.h"
+#include "profiles/ProfileManager.h"
 #ifdef HAVE_LIBBLURAY
 #include "filesystem/DiscDirectoryHelper.h"
 #endif
@@ -979,6 +980,87 @@ TEST_F(TestVideoDatabase, AMusicVideoListedIsItsIdAndAnArtistsListIsTitledWithTh
   EXPECT_EQ("Singer", byArtist.GetProperty(KODI::ITEM::PROPERTY::CUSTOM_TITLE).asString());
 }
 
+TEST_F(TestVideoDatabase, MusicVideoMatchingArtist)
+{
+  CProfile& profile{*CServiceBroker::GetSettingsComponent()->GetProfileManager()->GetProfile(0)};
+  const CProfile::CLock origLocks{profile.GetLocks()};
+
+  std::vector<CMediaSource>& sources{
+      CMediaSourceSettings::GetInstance().GetSources(KODI::MEDIA::MediaSection::VIDEO)};
+
+  const std::vector<CMediaSource> origSources{sources};
+
+  CVideoInfoTag tag{Tag("/musicvideos/Song.mkv")};
+  tag.m_artist = {"Singer"};
+  tag.m_strTitle = "Song";
+  tag.m_strAlbum = "Album";
+  const int id{m_db.SetDetailsForMusicVideo(tag, KODI::ART::Artwork{})};
+  ASSERT_GT(id, 0);
+
+  const int idActor{m_db.GetSingleValueInt("SELECT actor_id FROM actor WHERE name = 'Singer'")};
+
+  // Locked & allowed path
+  CMediaSource source;
+  source.FromNameAndPaths("musicvideos", {"/musicvideos/"});
+  sources = {source};
+  profile.SetLocks(CProfile::CLock(LockMode::NUMERIC, "1234"));
+  int matchedId{m_db.GetMatchingMusicVideo("Singer", "", "")};
+  EXPECT_EQ(idActor, matchedId);
+
+  // Locked, no allowed paths
+  sources.clear();
+  matchedId = {m_db.GetMatchingMusicVideo("Singer", "", "")};
+  EXPECT_EQ(-1, matchedId);
+
+  // Unlocked
+  profile.SetLocks(CProfile::CLock(LockMode::EVERYONE, "-"));
+  matchedId = {m_db.GetMatchingMusicVideo("Singer", "", "")};
+  EXPECT_EQ(idActor, matchedId);
+
+  // Restore state
+  profile.SetLocks(origLocks);
+  sources = origSources;
+}
+
+TEST_F(TestVideoDatabase, MusicVideoMatchingArtistTitleAlbum)
+{
+  CProfile& profile{*CServiceBroker::GetSettingsComponent()->GetProfileManager()->GetProfile(0)};
+  const CProfile::CLock origLocks{profile.GetLocks()};
+
+  std::vector<CMediaSource>& sources{
+      CMediaSourceSettings::GetInstance().GetSources(KODI::MEDIA::MediaSection::VIDEO)};
+
+  const std::vector<CMediaSource> origSources{sources};
+
+  CVideoInfoTag tag{Tag("/musicvideos/Song.mkv")};
+  tag.m_artist = {"Singer"};
+  tag.m_strTitle = "Song";
+  tag.m_strAlbum = "Album";
+  const int id{m_db.SetDetailsForMusicVideo(tag, KODI::ART::Artwork{})};
+  ASSERT_GT(id, 0);
+
+  // Locked & allowed path
+  CMediaSource source;
+  source.FromNameAndPaths("musicvideos", {"/musicvideos/"});
+  sources = {source};
+  profile.SetLocks(CProfile::CLock(LockMode::NUMERIC, "1234"));
+  int matchedId{m_db.GetMatchingMusicVideo("Singer", "Album", "Song")};
+  EXPECT_EQ(id, matchedId);
+
+  // Locked, no allowed paths
+  sources.clear();
+  matchedId = {m_db.GetMatchingMusicVideo("Singer", "Album", "Song")};
+  EXPECT_EQ(-1, matchedId);
+
+  // Unlocked
+  profile.SetLocks(CProfile::CLock(LockMode::EVERYONE, "-"));
+  matchedId = {m_db.GetMatchingMusicVideo("Singer", "Album", "Song")};
+  EXPECT_EQ(id, matchedId);
+
+  // Restore state
+  profile.SetLocks(origLocks);
+  sources = origSources;
+}
 TEST_F(TestVideoDatabase, AMusicVideoAlbumListingIsNotDuplicatedWhenRepeated)
 {
   CVideoInfoTag tag{Tag("/musicvideos/Song.mkv")};

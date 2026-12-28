@@ -931,7 +931,17 @@ public:
                      std::string& sourcePath,
                      KODI::VIDEO::SScanSettings& settings);
 
-  // for music + musicvideo linkups - if no album and title given it will return the artist id, else the id of the matching video
+  /*!
+   * \brief Return music video-based information for music to music video linkups.
+   *        - Artist name provided, blank album and title: return the video database actor id of the
+   *          first music video matching by artist name.
+   *        - Artist name, album and title provided: return the video database music video id of the
+   *          first music video matching the name, album and title.
+   * \param strArtist[in] Artist name to lookup
+   * \param strAlbum[in] Album name to lookup
+   * \param strTitle[in] Title to lookup
+   * \return actor id or music video id as explained in function description, -1 for no match or errors
+   */
   int GetMatchingMusicVideo(const std::string& strArtist, const std::string& strAlbum = "", const std::string& strTitle = "");
 
   // searching functions
