@@ -66,10 +66,25 @@ using namespace KODI;
 CNetworkWin10::CNetworkWin10() : CNetworkBase()
 {
   queryInterfaceList();
-  NetworkInformation::NetworkStatusChanged([this](auto&&) { queryInterfaceList(); });
+
+  m_statusListener->network = this;
+  m_statusToken = NetworkInformation::NetworkStatusChanged(
+      [listener = m_statusListener](auto&&)
+      {
+        std::unique_lock lock(listener->mutex);
+        if (listener->network)
+          listener->network->queryInterfaceList();
+      });
 }
 
-CNetworkWin10::~CNetworkWin10(void) = default;
+CNetworkWin10::~CNetworkWin10(void)
+{
+  NetworkInformation::NetworkStatusChanged(m_statusToken);
+
+  // Waits for a handler that is already running.
+  std::unique_lock lock(m_statusListener->mutex);
+  m_statusListener->network = nullptr;
+}
 
 std::unique_ptr<CNetworkBase> CNetworkBase::GetNetwork()
 {
