@@ -4,7 +4,7 @@
 #
 # This will define the following target:
 #
-#   wayland::waylandppscanner - The FXC compiler
+#   wayland::waylandppscanner - The wayland++ scanner
 
 if(NOT wayland::waylandppscanner)
 

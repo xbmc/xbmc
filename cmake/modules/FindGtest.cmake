@@ -24,7 +24,7 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
     endif()
 
     if(CORE_SYSTEM_NAME STREQUAL "osx")
-      # Generator explression for semi colon required to pass the quoted list through.
+      # Generator expression for semicolon required to pass the quoted list through.
       set(CMAKE_OPTIONS -DCMAKE_OSX_ARCHITECTURES=arm64$<SEMICOLON>x86_64)
     endif()
 

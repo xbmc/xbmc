@@ -106,7 +106,7 @@ macro(buildFFMPEG)
 
     # The msys script will install and do all patching, so point to that source path
     set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_SOURCE_DIR ${CMAKE_SOURCE_DIR}/project/BuildDependencies/build/src/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}-${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_VER})
-    # We must create the directory, otherwise we get non-existant path errors
+    # We must create the directory, otherwise we get non-existent path errors
     file(MAKE_DIRECTORY ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_SOURCE_DIR})
 
     # We need the directory to be non-empty for externalproject_add, however we need to clean up the
@@ -136,7 +136,7 @@ macro(buildFFMPEG)
     BUILD_DEP_TARGET()
 
     set(FFMPEG_INCLUDE_DIRS ${MINGW_LIBS_DIR}/include)
-    # We must create the directory, otherwise we get non-existant path errors
+    # We must create the directory, otherwise we get non-existent path errors
     file(MAKE_DIRECTORY ${FFMPEG_INCLUDE_DIRS})
   else()
 
@@ -305,7 +305,7 @@ if(WITH_FFMPEG)
 endif()
 
 # We track multiple versions due to API changes. For dependsbuild or windows, we always
-# have latest version to properly track rebuiling.
+# have latest version to properly track rebuilding.
 if(KODI_DEPENDSBUILD OR (WIN32 OR WINDOWS_STORE))
   # required ffmpeg library versions - tools/depends/target/ffmpeg versions
   set(REQUIRED_FFMPEG_VERSION 9.1)

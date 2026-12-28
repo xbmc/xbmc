@@ -202,8 +202,8 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   if(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
     # cmake target and not building internal
     if(TARGET CURL::libcurl AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
-      # CURL::libcurl is an alias. We need to get the actual aias target, as we cant make an
-      # alias of an alias (ie our ${APP_NAME_LC}::Curl cant be an alias of Curl::libcurl)
+      # CURL::libcurl is an alias. We need to get the actual alias target, as we cant make an
+      # alias of an alias (ie our ${APP_NAME_LC}::Curl cant be an alias of CURL::libcurl)
       get_target_property(_CURL_ALIASTARGET CURL::libcurl ALIASED_TARGET)
 
       add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS ${_CURL_ALIASTARGET})

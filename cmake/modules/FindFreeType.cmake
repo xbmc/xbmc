@@ -1,5 +1,5 @@
 #.rst:
-# FindFreetype
+# FindFreeType
 # ------------
 # Finds the FreeType library
 #
