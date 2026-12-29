@@ -41,7 +41,7 @@ double Mbits(double bytesPerSecond)
 
 void CDebugNetwork::Update(uint64_t bytes,
                            std::chrono::nanoseconds readTime,
-                           bool cacheFull,
+                           bool idle,
                            double fileRate,
                            Clock::time_point now)
 {
@@ -61,7 +61,7 @@ void CDebugNetwork::Update(uint64_t bytes,
     return;
   }
 
-  if (bytes != m_lastBytes || cacheFull)
+  if (bytes != m_lastBytes || idle)
     m_lastData = now;
   m_lastBytes = bytes;
 

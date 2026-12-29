@@ -86,7 +86,8 @@ struct DEBUG_INFO_PLAYER
   double fileRate{0.0}; //!< the file's average in bytes per second, 0 if not known
   int seeks{0}; //!< finished ones
   int seekMs{-1}; //!< how long the last one took, negative before the first
-  bool cacheFull{false}; //!< or read to the end of the file
+  bool sourceIdle{false}; //!< nothing is read on purpose, e.g. as the cache is full
+  bool sourceEnd{false}; //!< the file was read to its end
 };
 
 struct DEBUG_INFO_VIDEO

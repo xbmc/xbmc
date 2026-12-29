@@ -248,6 +248,8 @@ bool CFileCache::Open(const CURL& url)
   m_writeRateLowSpeed = 0;
   m_sourceBytes = 0;
   m_sourceReadTime = 0;
+  m_sourceIdle = false;
+  m_sourceEnd = false;
   m_bFilling = true;
   m_sourcePositionValid = true;
   m_seekEvent.Reset();
@@ -394,6 +396,7 @@ void CFileCache::Process()
       if (limiter.Rate(m_writePos) < m_writeRate * readFactor)
         break;
 
+      m_sourceIdle = true;
       if (m_seekEvent.Wait(m_processWait.load()))
       {
         if (!m_bStop)
@@ -414,6 +417,7 @@ void CFileCache::Process()
     if (maxWrite < maxSourceRead)
     {
       // Wait until sufficient cache write space is available
+      m_sourceIdle = true;
       m_pCache->GetSpaceEvent().Wait(5ms);
       continue;
     }
@@ -421,6 +425,7 @@ void CFileCache::Process()
     ssize_t iRead = 0;
     if (maxSourceRead > 0)
     {
+      m_sourceIdle = false;
       const auto readStart = std::chrono::steady_clock::now();
       iRead = m_source->Read(buffer.get(), maxSourceRead);
       m_sourceReadTime += std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -469,11 +474,14 @@ void CFileCache::Process()
                     m_sourcePath);
 
         m_bReadError = sourceReadFailed || (m_fileSize > 0 && m_writePos < m_fileSize);
+        m_sourceEnd = !m_bReadError;
+        m_sourceIdle = m_sourceEnd.load();
         m_pCache->EndOfInput();
 
         if (!m_bStop && m_seekEvent.Wait() && !m_bStop)
         {
           m_pCache->ClearEndOfInput();
+          m_sourceEnd = false;
           m_bReadError = false;
           sourceReadFailed = false;
           m_seekEvent.Set(); // hack so that later we realize seek is needed
@@ -790,6 +798,8 @@ int CFileCache::IoControl(IOControl request, void* param)
     status->lowrate = m_writeRateLowSpeed.exchange(0); // Reset low speed condition
     status->sourceBytes = m_sourceBytes;
     status->sourceReadTime = m_sourceReadTime;
+    status->sourceIdle = m_sourceIdle;
+    status->sourceEnd = m_sourceEnd;
     return 0;
   }
 

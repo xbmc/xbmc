@@ -24,11 +24,11 @@ public:
 
   //! Call regularly while the overlay is shown
   //! bytes and readTime: read from the source so far, and the time spent waiting for it
-  //! cacheFull: whether the cache has no room, so nothing is read
+  //! idle: whether nothing is read on purpose, e.g. as the cache has no room
   //! fileRate: the file's average in bytes per second, 0 if not known
   void Update(uint64_t bytes,
               std::chrono::nanoseconds readTime,
-              bool cacheFull,
+              bool idle,
               double fileRate,
               Clock::time_point now = Clock::now());
   //! e.g. "212 Mb/s, lowest 148 in 60 s · file needs 26.3 Mb/s · reading 12% of the time", empty
