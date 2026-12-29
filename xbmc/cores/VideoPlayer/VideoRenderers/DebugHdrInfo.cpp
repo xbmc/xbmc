@@ -130,12 +130,15 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints, const CHDRCap
   }
 
   // Zeros in the stream mean not known
-  if (hints.contentLightMetadata && hints.contentLightMetadata->MaxCLL > 0)
+  if (hints.contentLightMetadata)
   {
-    std::string light = StringUtils::Format("MaxCLL {}", hints.contentLightMetadata->MaxCLL);
+    std::vector<std::string> light;
+    if (hints.contentLightMetadata->MaxCLL > 0)
+      light.emplace_back(StringUtils::Format("MaxCLL {}", hints.contentLightMetadata->MaxCLL));
     if (hints.contentLightMetadata->MaxFALL > 0)
-      light += StringUtils::Format(" / MaxFALL {}", hints.contentLightMetadata->MaxFALL);
-    parts.emplace_back(light + " nits");
+      light.emplace_back(StringUtils::Format("MaxFALL {}", hints.contentLightMetadata->MaxFALL));
+    if (!light.empty())
+      parts.emplace_back(StringUtils::Join(light, " / ") + " nits");
   }
   if (hints.masteringMetadata && hints.masteringMetadata->has_luminance &&
       hints.masteringMetadata->max_luminance.num > 0)
