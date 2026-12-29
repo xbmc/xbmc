@@ -48,7 +48,8 @@ public:
   //! graph: the clock speeds are only read for a graphic
   //! memory: also read the memory and show it in the graphic
   //! lateFrames: a counter, seconds in which it rose are marked in the history
-  void Update(Graph graph, bool memory, int lateFrames);
+  //! thermalStatus: Android's, shown in the history, negative if not known
+  void Update(Graph graph, bool memory, int lateFrames, int thermalStatus);
   //! e.g. "#0 78%  #1 64%  (total 71%)", empty if not available
   std::string GetSummary() const;
   //! Draw the graphic at size (1 = normal) on the draw thread if it changed, fitting it into view,
@@ -100,6 +101,7 @@ private:
   std::vector<Core> m_drawHistory;
   std::vector<Memory> m_drawMemory;
   std::vector<int> m_drawLate;
+  std::vector<int> m_drawHeat;
   int m_drawTotal{0};
   unsigned int m_drawWidth{0};
   unsigned int m_drawHeight{0};
@@ -119,6 +121,7 @@ private:
   std::vector<Core> m_history;
   std::vector<Memory> m_memory; //!< oldest first, at most one minute, empty if not shown
   std::vector<int> m_late; //!< late frames per sample, oldest first, at most one minute
+  std::vector<int> m_heat; //!< thermal status, oldest first, at most one minute, empty if not known
   int m_lateFrames{0}; //!< the counter at the last sample
   int m_total{0};
   bool m_changed{false};

@@ -379,7 +379,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
     m_coreUsage.Update(m_coreGraph,
                        m_coreGraph != CDebugCoreUsage::Graph::OFF &&
                            advancedSettings->m_videoDebugCpuGraphMemory,
-                       m_systemInfo.GetLateFrames());
+                       m_systemInfo.GetLateFrames(), m_systemInfo.GetThermalStatus());
   if (advancedSettings->m_videoDebugThreadsCores)
   {
     const std::string coreUsage = m_coreUsage.GetSummary();

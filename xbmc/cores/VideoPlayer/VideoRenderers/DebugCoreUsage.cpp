@@ -71,29 +71,22 @@ constexpr float MEMORY_HEIGHT = 80.0f; //!< in history mode
 constexpr float LATE_WIDTH = 4.0f; //!< of the mark for late frames
 constexpr float LATE_HEIGHT = 6.0f;
 
-//! 5x7 pixel digits, '#', '%', '.', the letters of RAM and a sigma written as 'S', one row per entry, bit 4 is the
+//! 5x7 pixel digits, '#', '%', '.', the letters of RAM and TMP, and a sigma written as 'S', one row per entry, bit 4 is the
 //! left column
-constexpr std::string_view GLYPH_CHARS = "0123456789#%S.RAM";
+constexpr std::string_view GLYPH_CHARS = "0123456789#%S.RAMTP";
 constexpr int GLYPH_WIDTH = 5;
 constexpr int GLYPH_HEIGHT = 7;
-constexpr std::array<std::array<uint8_t, GLYPH_HEIGHT>, 17> GLYPHS = {{
-    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},
-    {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
-    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},
-    {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
-    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
-    {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
-    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},
-    {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
-    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},
-    {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
-    {0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A},
-    {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03},
-    {0x1F, 0x10, 0x08, 0x04, 0x08, 0x10, 0x1F},
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C},
-    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11},
-    {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},
-    {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11},
+constexpr std::array<std::array<uint8_t, GLYPH_HEIGHT>, 19> GLYPHS = {{
+    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
+    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
+    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
+    {0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A}, {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03},
+    {0x1F, 0x10, 0x08, 0x04, 0x08, 0x10, 0x1F}, {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C},
+    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},
+    {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}, {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04},
+    {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10},
 }};
 //! Size of one glyph pixel
 constexpr float FONT = 2.0f;
@@ -156,7 +149,7 @@ CDebugCoreUsage::~CDebugCoreUsage()
   m_job.Wait();
 }
 
-void CDebugCoreUsage::Update(Graph graph, bool memory, int lateFrames)
+void CDebugCoreUsage::Update(Graph graph, bool memory, int lateFrames, int thermalStatus)
 {
   const auto cpuInfo = CServiceBroker::GetCPUInfo();
   if (!cpuInfo || !cpuInfo->SupportsCoreUsage())
@@ -169,6 +162,7 @@ void CDebugCoreUsage::Update(Graph graph, bool memory, int lateFrames)
     m_history.clear();
     m_memory.clear();
     m_late.clear();
+    m_heat.clear();
     m_lateFrames = lateFrames;
     m_outdated = m_readJob.Busy();
     m_readJob.TakeDone();
@@ -195,6 +189,8 @@ void CDebugCoreUsage::Update(Graph graph, bool memory, int lateFrames)
     // The counter starts over after a break
     AddSample(m_late, std::max(0, lateFrames - m_lateFrames));
     m_lateFrames = lateFrames;
+    if (thermalStatus >= 0)
+      AddSample(m_heat, thermalStatus);
     m_changed = true;
   }
   if (!memory)
@@ -321,7 +317,8 @@ CSize CDebugCoreUsage::Prepare(const CRect& view, Graph graph, float size)
   {
     width = 4 * PADDING + LABEL_WIDTH + PLOT_WIDTH + (memory ? MEMORY_WIDTH : TOTAL_WIDTH);
     height = 2 * PADDING + cores * ROW_HEIGHT + (cores - 1) * ROW_GAP +
-             (memory ? PADDING + MEMORY_HEIGHT : 0.0f);
+             (memory ? PADDING + MEMORY_HEIGHT : 0.0f) +
+             (m_heat.empty() ? 0.0f : ROW_GAP + TEXT_HEIGHT);
   }
   // Shrink the graphic if it would not fit on the screen with many cores
   const float scale =
@@ -370,6 +367,7 @@ CSize CDebugCoreUsage::Prepare(const CRect& view, Graph graph, float size)
     m_drawHistory = m_history;
     m_drawMemory = m_memory;
     m_drawLate = m_late;
+    m_drawHeat = m_heat;
     m_drawTotal = m_total;
     m_drawWidth = w;
     m_drawHeight = h;
@@ -408,6 +406,7 @@ void CDebugCoreUsage::Reset()
   m_history = {};
   m_memory = {};
   m_late = {};
+  m_heat = {};
   m_lateFrames = 0;
   m_job.Wait();
   m_job.TakeDone();
@@ -750,12 +749,31 @@ void CDebugCoreUsage::Draw(Graph graph, float scale)
   text(x + (totalWidth - textWidth(totalValue)) / 2,
        std::max(totalTop - textHeight - font, padding / 2), totalValue);
 
+  // The temperature in the System line's colours
+  if (!m_drawHeat.empty())
+  {
+    const int bottom = h - padding;
+    const int top = bottom - textHeight;
+    text(padding, top, "TMP");
+    fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
+    for (size_t i = 0; i < m_drawHeat.size(); ++i)
+    {
+      const auto toX = [&](size_t sample)
+      { return plotX + static_cast<int>(sample * plotWidth / HISTORY_SAMPLES); };
+      const size_t position = HISTORY_SAMPLES - m_drawHeat.size() + i;
+      fill(toX(position), top, toX(position + 1), bottom,
+           m_drawHeat[i] == 0   ? COLOR_LOW
+           : m_drawHeat[i] <= 2 ? COLOR_MEDIUM
+                                : COLOR_HIGH);
+    }
+  }
+
   if (!memory)
     return;
 
   // The memory over the last minute, stacked like the bar beside it, which has the values
   const int top = barBottom + padding;
-  const int bottom = h - padding;
+  const int bottom = top + px(MEMORY_HEIGHT);
   text(padding, (top + bottom - textHeight) / 2, "RAM");
   fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
   for (int column = 0; column < plotWidth; ++column)
