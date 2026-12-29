@@ -3098,7 +3098,7 @@
           <constraints>
             <allowempty>true</allowempty>
           </constraints>
-          <control type="label" />
+          <control type="button" format="infolabel" />
         </setting>
       </group>
     </category>
