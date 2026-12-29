@@ -40,9 +40,10 @@ constexpr std::string_view COLUMNS =
     "new_pic,pts,late_ms,skipped,late_frames,queued,missed_vblanks,clock_pct";
 
 // Protocols Kodi can create files on, so the file can go next to the video. Others, e.g. http,
-// plugins, PVR or archives, would fail or, like http, try to upload it.
-constexpr std::array<std::string_view, 9> WRITABLE_PROTOCOLS = {"",    "file", "smb", "nfs", "sftp",
-                                                                "ftp", "ftps", "dav", "davs"};
+// plugins, PVR or archives, would fail or, like http, try to upload it. FTP and WebDAV don't tell
+// when the file is opened that an upload is refused, so everything would be lost.
+constexpr std::array<std::string_view, 6> WRITABLE_PROTOCOLS = {"",    "file", "special",
+                                                                "smb", "nfs",  "sftp"};
 
 double Ms(std::chrono::nanoseconds time)
 {
@@ -117,7 +118,13 @@ void CDebugRecorder::Start(const std::string& mediaPath, const std::vector<std::
     if (!mediaName.empty() &&
         std::ranges::find(WRITABLE_PROTOCOLS, StringUtils::ToLower(protocol)) !=
             WRITABLE_PROTOCOLS.end())
-      m_current.target = URIUtils::AddFileToFolder(URIUtils::GetDirectory(mediaPath), name);
+    {
+      // Not GetDirectory(), which takes what follows a | in the name for options
+      std::string folder;
+      std::string file;
+      URIUtils::Split(mediaPath, folder, file);
+      m_current.target = URIUtils::AddFileToFolder(folder, name);
+    }
     m_current.fallback = "special://temp/" + name;
     m_current.header = header;
     m_current.header.insert(m_current.header.begin(),
