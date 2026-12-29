@@ -72,7 +72,8 @@ private:
   };
   std::vector<Page> m_pages;
 
-  //! Pages without reuse are loaded as before, others get storage that \p reuse may provide
+  //! Without \p reuse, each page gets a new texture of exactly its size. With it, storage is rounded
+  //! up and taken over from \p reuse where it fits.
   void Init(std::vector<SQuads>& pages, float width, float height, std::vector<Page>* reuse);
 };
 

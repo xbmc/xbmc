@@ -212,7 +212,8 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     bool m_videoDebugSystemGraph;
     bool m_videoDebugSyncGraph;
     bool m_videoDebugNetworkGraph;
-    //! Player Debug Info lines to show, one bit per line in their default order
+    //! Player Debug Info lines to show, one bit per line, numbered by the option values of
+    //! playerdebug.lines in settings.xml
     unsigned int m_videoDebugLines;
     int m_videoDebugTextSize; //!< in %
     int m_videoDebugTextBackdrop; //!< opacity in %, 0 for none
@@ -232,7 +233,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     bool m_videoDebugGraphLogScale;
     bool m_videoDebugGraphSweep;
     std::atomic<bool> m_videoDebugGraphFrameTypes;
-    int m_videoDebugGraphHeight; //!< percent of the video height
+    int m_videoDebugGraphHeight; //!< percent of the screen height, 0 to fill the space below the text
     std::atomic<int> m_videoDebugGraphAudio; //!< 0 off, 1 overlay, 2 band
     //! Record every frame to a file while the player debug overlay is shown
     bool m_videoDebugRecord;

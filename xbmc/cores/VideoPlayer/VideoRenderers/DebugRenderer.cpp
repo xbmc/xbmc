@@ -12,6 +12,7 @@
 #include "OverlayRendererUtil.h"
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayLibass.h"
+#include "cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "rendering/RenderSystem.h"
 #include "settings/AdvancedSettings.h"
@@ -337,36 +338,34 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   if (m_showFrameGraph)
     m_frameGraph.SetFrames(frames);
 
-  // Every line in the order shown, with its value in the playerdebug.lines options. A line that is
-  // switched off or has nothing to show stays empty and is left out, except the player's own
-  // lines, which are always shown.
+  // Every line in the order shown at the top, with its value in the playerdebug.lines options. Lines
+  // that are switched off there are skipped below, and lines with nothing to show are left out.
   struct Line
   {
     std::string_view name;
     unsigned int option;
     std::string text;
-    bool always;
   };
   std::vector<Line> lines = {
-      {"audio", 0, info.audio, true},
-      {"video", 1, info.video, true},
-      {"player", 2, info.player, true},
-      {"network", 16, info.network.empty() ? "" : "Network: " + info.network, false},
-      {"framesizes", 3, {}, false},
-      {"cores", 4, {}, false},
-      {"system", 5, {}, false},
-      {"frames", 6, {}, false},
-      {"cadence", 13, info.cadence.empty() ? "" : "Cadence: " + info.cadence, false},
-      {"decoder", 14, info.decoder.empty() ? "" : "Decoder: " + info.decoder, false},
-      {"overlay", 10, {}, false},
-      {"background", 11, {}, false},
-      {"threads", 7, {}, false},
-      {"vsync", 8, info.vsync, true},
-      {"geometry", 9, info.contentGeometry, false},
-      {"audiooutput", 18, info.audioOutput.empty() ? "" : "Audio out: " + info.audioOutput, false},
-      {"hdr", 15, info.hdr.empty() ? "" : "HDR: " + info.hdr, false},
-      {"renderer", 12, info.renderer, false},
-      {"verdict", VERDICT_LINE, {}, false}};
+      {"audio", 0, info.audio},
+      {"video", 1, info.video},
+      {"player", 2, info.player},
+      {"network", 16, info.network.empty() ? "" : "Network: " + info.network},
+      {"framesizes", 3, {}},
+      {"cores", 4, {}},
+      {"system", 5, {}},
+      {"frames", 6, {}},
+      {"cadence", 13, info.cadence.empty() ? "" : "Cadence: " + info.cadence},
+      {"decoder", 14, info.decoder.empty() ? "" : "Decoder: " + info.decoder},
+      {"overlay", 10, {}},
+      {"background", 11, {}},
+      {"threads", 7, {}},
+      {"vsync", 8, info.vsync},
+      {"geometry", 9, info.contentGeometry},
+      {"audiooutput", 18, info.audioOutput.empty() ? "" : "Audio out: " + info.audioOutput},
+      {"hdr", 15, info.hdr.empty() ? "" : "HDR: " + info.hdr},
+      {"renderer", 12, info.renderer},
+      {"verdict", VERDICT_LINE, {}}};
   const auto set = [&lines](std::string_view name, std::string text)
   { std::ranges::find(lines, name, &Line::name)->text = std::move(text); };
 
@@ -511,7 +510,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
         // Trailing spaces, e.g. after the VSync values, would get a box of their own with a text
         // background
         StringUtils::TrimRight(part);
-        if (line->always || !part.empty())
+        if (!part.empty())
           text.emplace_back(std::string(prefix) + part);
       }
     }

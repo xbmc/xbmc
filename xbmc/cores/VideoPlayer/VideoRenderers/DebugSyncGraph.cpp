@@ -22,7 +22,8 @@ namespace
 constexpr auto SAMPLE_INTERVAL = std::chrono::seconds(1);
 // Longer gaps mean the overlay was hidden, so the history would have a hole
 constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
-// Between the samples of the Threads and Cores lines, see DebugThreadUsage.cpp
+// Apart from the network graphic's samples when both start together. The others are taken at fixed
+// points of the clock's second, so they can still coincide with these.
 constexpr auto SAMPLE_PHASE = std::chrono::milliseconds(200);
 
 constexpr uint32_t COLOR_ZERO = 0x73FFFFFF;

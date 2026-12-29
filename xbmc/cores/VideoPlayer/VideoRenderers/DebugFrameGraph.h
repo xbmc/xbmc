@@ -31,9 +31,9 @@ class CTexture;
  * Column i always shows packet i modulo the width, also in scroll mode, which only
  * moves where the columns are drawn. So a new packet changes a few columns, and only
  * the rectangles of the texture that hold them are redrawn and uploaded again. The
- * graph alternates between two textures, so the GPU can still read the previous
- * frame while the next one is uploaded, and the rectangles a texture missed are
- * replayed when it is used again.
+ * graph alternates between two buffers, each split into texture tiles, so the GPU
+ * can still read the previous frame while the next one is uploaded, and the columns
+ * a buffer missed are replayed when it is used again.
  *
  * The columns are drawn on the draw thread. The render thread only uploads them once drawn, and
  * keeps showing the last uploaded texture in between. New packets wait while a drawing runs.
@@ -193,7 +193,8 @@ private:
   bool m_uploading{false};
   bool m_frontReady{false}; //!< the front buffer was uploaded completely
 
-  //! Cached AudioScaleMax() and FindStrongest() so GetLegend() and DrawChanged() don't scan twice
+  //! Cached AudioScaleMax() and FindStrongest() so DrawChanged() and BuildLegend() don't scan
+  //! twice
   mutable uint64_t m_audioMaxSerial{0};
   mutable unsigned int m_audioMaxWidth{0};
   mutable bool m_audioMaxSweep{true};

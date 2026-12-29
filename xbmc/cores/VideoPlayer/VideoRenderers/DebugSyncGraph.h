@@ -9,6 +9,7 @@
 #pragma once
 
 #include "DebugPlot.h"
+#include "utils/Geometry.h"
 
 #include <chrono>
 #include <cstdint>

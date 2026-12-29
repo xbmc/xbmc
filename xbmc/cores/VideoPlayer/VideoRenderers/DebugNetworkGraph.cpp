@@ -20,7 +20,8 @@ namespace
 constexpr auto SAMPLE_INTERVAL = std::chrono::seconds(1);
 // Longer gaps mean the overlay was hidden, so the history would have a hole
 constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
-// After the A/V sync graphic's samples and before those of the frame times, see DebugSystemInfo.cpp
+// A quarter of a second after the A/V sync graphic's samples when both start together. The others
+// are taken at fixed points of the clock's second, so they can still coincide with these.
 constexpr auto SAMPLE_PHASE = std::chrono::milliseconds(450);
 
 constexpr uint32_t COLOR_CACHE = 0x593F8CFF;

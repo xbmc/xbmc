@@ -60,7 +60,8 @@ public:
 
   //! Judge again once a second
   void Update(const Input& input, Clock::time_point now = Clock::now());
-  //! e.g. "Network too slow: 21 of 26 Mb/s · Kodi missed 3 refreshes in 10 s", or "OK"
+  //! e.g. "Network too slow: 21 Mb/s, file needs 26 · Kodi drew 3 frames too late in 10 s", "OK", or
+  //! "checking" after a start, a seek or a refresh rate change. Empty before the first Update().
   std::string GetSummary() const;
   const std::vector<Problem>& GetProblems() const { return m_problems; }
   static std::string_view GetName(Kind kind);

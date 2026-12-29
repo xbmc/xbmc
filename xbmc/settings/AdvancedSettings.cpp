@@ -209,7 +209,7 @@ void CAdvancedSettings::LoadPlayerDebugSettings(const CSettings& settings)
   m_videoDebugGraphicsSize = settings.GetInt("playerdebug.graphicssize");
   m_videoDebugGraphicsPosition = settings.GetInt("playerdebug.graphicsposition");
 
-  // These lines are only switched in the Lines setting, in the order of its options
+  // These lines are only switched in the Lines setting. The bits are its option values.
   m_videoDebugThreads = (m_videoDebugLines & (1u << 7)) != 0;
   m_videoDebugThreadsCount = settings.GetInt("playerdebug.threadcount");
   m_videoDebugThreadsCores = (m_videoDebugLines & (1u << 4)) != 0;

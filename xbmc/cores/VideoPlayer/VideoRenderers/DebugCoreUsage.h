@@ -23,7 +23,7 @@ class CTexture;
 
 /*!
  * \brief CPU usage per core for the player debug overlay, as a text line and
- * optionally as a graphic in the top right corner.
+ * optionally as a graphic, which the caller places.
  *
  * The values come from CCPUInfo, so on Android they are Kodi's own usage and on
  * other platforms the whole system's.
