@@ -1124,7 +1124,8 @@ void CRenderManager::UpdateRecording()
 
   const std::string settings = StringUtils::Format(
       "settings: lines={:#x} graph={} scale={} mode={} height={}% frametypes={} audio={} "
-      "cpugraph={} frametimegraph={} syncgraph={} networkgraph={} threads={} cores={} system={} "
+      "cpugraph={} ram={} frametimegraph={} syncgraph={} networkgraph={} threads={} cores={} "
+      "system={} "
       "frames={} "
       "textsize={}% "
       "textpos={} graphicssize={}% graphicspos={}",
@@ -1134,12 +1135,12 @@ void CRenderManager::UpdateRecording()
       advancedSettings->m_videoDebugGraphHeight,
       advancedSettings->m_videoDebugGraphFrameTypes.load(),
       advancedSettings->m_videoDebugGraphAudio.load(), advancedSettings->m_videoDebugThreadsGraph,
-      advancedSettings->m_videoDebugSystemGraph, advancedSettings->m_videoDebugSyncGraph,
-      advancedSettings->m_videoDebugNetworkGraph, advancedSettings->m_videoDebugThreads,
-      advancedSettings->m_videoDebugThreadsCores, advancedSettings->m_videoDebugSystem,
-      advancedSettings->m_videoDebugFrames, advancedSettings->m_videoDebugTextSize,
-      advancedSettings->m_videoDebugTextPosition, advancedSettings->m_videoDebugGraphicsSize,
-      advancedSettings->m_videoDebugGraphicsPosition);
+      advancedSettings->m_videoDebugCpuGraphMemory, advancedSettings->m_videoDebugSystemGraph,
+      advancedSettings->m_videoDebugSyncGraph, advancedSettings->m_videoDebugNetworkGraph,
+      advancedSettings->m_videoDebugThreads, advancedSettings->m_videoDebugThreadsCores,
+      advancedSettings->m_videoDebugSystem, advancedSettings->m_videoDebugFrames,
+      advancedSettings->m_videoDebugTextSize, advancedSettings->m_videoDebugTextPosition,
+      advancedSettings->m_videoDebugGraphicsSize, advancedSettings->m_videoDebugGraphicsPosition);
 
   if (m_debugMediaPath.empty())
     return;

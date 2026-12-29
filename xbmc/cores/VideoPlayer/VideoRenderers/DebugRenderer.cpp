@@ -376,7 +376,10 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   m_coreGraph = static_cast<CDebugCoreUsage::Graph>(advancedSettings->m_videoDebugThreadsGraph);
   if (advancedSettings->m_videoDebugThreadsCores || m_coreGraph != CDebugCoreUsage::Graph::OFF ||
       m_recording)
-    m_coreUsage.Update();
+    m_coreUsage.Update(m_coreGraph,
+                       m_coreGraph != CDebugCoreUsage::Graph::OFF &&
+                           advancedSettings->m_videoDebugCpuGraphMemory,
+                       m_systemInfo.GetLateFrames());
   if (advancedSettings->m_videoDebugThreadsCores)
   {
     const std::string coreUsage = m_coreUsage.GetSummary();
@@ -393,7 +396,8 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
     m_networkGraph.Update(info.networkState, info.cacheLevel);
   const bool judge = m_recording || advancedSettings->m_videoDebugHighlight ||
                      (advancedSettings->m_videoDebugLines & (1u << VERDICT_LINE));
-  const bool timeFrames = advancedSettings->m_videoDebugFrames || m_systemGraph || judge;
+  const bool timeFrames = advancedSettings->m_videoDebugFrames || m_systemGraph || judge ||
+                          m_coreGraph == CDebugCoreUsage::Graph::HISTORY;
   // The Overlay and Background lines are summed up once a second there too
   constexpr unsigned int OVERLAY_LINES = (1u << 10) | (1u << 11);
   if (advancedSettings->m_videoDebugSystem || timeFrames ||

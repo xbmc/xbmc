@@ -25679,7 +25679,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#39743"
-msgid "Graphic of the CPU usage per core: the current usage as bars, or the last minute as a history."
+msgid "Graphic of the CPU usage and clock speed per core: the current values as bars, or the last minute as a history. The clock is white and in GHz, on Linux and Android."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25967,7 +25967,18 @@ msgctxt "#39799"
 msgid "Shows the names of the lines that a playback problem can be seen in with a colour: red when playback suffers now, orange when it may. The problems are those of the line Verdict, which doesn't have to be shown."
 msgstr ""
 
-#empty strings from id 39800 to 39899
+#: system/settings/settings.xml
+msgctxt "#39800"
+msgid "Memory in the CPU graphic"
+msgstr ""
+
+#. Help text for setting "Memory in the CPU graphic" of label #39800
+#: system/settings/settings.xml
+msgctxt "#39801"
+msgid "Also shows the memory in GB: Kodi's in purple, everything else in grey, and the rest is free. On Linux and Android."
+msgstr ""
+
+#empty strings from id 39802 to 39899
 
 #. List formatting: pattern used to join a list of exactly two items, e.g. "A and B"
 #. STR_LIST_AND_TWO

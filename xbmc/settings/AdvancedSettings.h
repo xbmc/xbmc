@@ -207,6 +207,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     int m_videoDebugThreadsCount;
     bool m_videoDebugThreadsCores;
     int m_videoDebugThreadsGraph; //!< 0 off, 1 bars, 2 history
+    bool m_videoDebugCpuGraphMemory;
     bool m_videoDebugSystem;
     bool m_videoDebugFrames;
     bool m_videoDebugSystemGraph;

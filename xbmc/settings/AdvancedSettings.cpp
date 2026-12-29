@@ -214,6 +214,7 @@ void CAdvancedSettings::LoadPlayerDebugSettings(const CSettings& settings)
   m_videoDebugThreadsCount = settings.GetInt("playerdebug.threadcount");
   m_videoDebugThreadsCores = (m_videoDebugLines & (1u << 4)) != 0;
   m_videoDebugThreadsGraph = settings.GetInt("playerdebug.cpugraph");
+  m_videoDebugCpuGraphMemory = settings.GetBool("playerdebug.cpugraphmemory");
 
   m_videoDebugSystem = (m_videoDebugLines & (1u << 5)) != 0;
   m_videoDebugFrames = (m_videoDebugLines & (1u << 6)) != 0;

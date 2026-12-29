@@ -2995,6 +2995,14 @@
           </constraints>
           <control type="list" format="string" />
         </setting>
+        <setting id="playerdebug.cpugraphmemory" type="boolean" label="39800" help="39801">
+          <level>3</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable" setting="playerdebug.cpugraph" operator="!is">0</dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
       </group>
       <group id="4" label="39704">
         <setting id="playerdebug.frametimegraph" type="boolean" label="39751" help="39752">

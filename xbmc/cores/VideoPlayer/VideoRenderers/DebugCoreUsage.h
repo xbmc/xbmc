@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,7 @@ class CTexture;
 
 /*!
  * \brief CPU usage per core for the player debug overlay, as a text line and
- * optionally as a graphic, which the caller places.
+ * optionally as a graphic with the clock speeds and the memory, which the caller places.
  *
  * The values come from CCPUInfo, so on Android they are Kodi's own usage and on
  * other platforms the whole system's.
@@ -44,7 +45,10 @@ public:
 
   //! Once a second, read the usage on the draw thread, as this takes milliseconds on slow devices,
   //! and take over the last finished reading. Call in every frame while the overlay is shown.
-  void Update();
+  //! graph: the clock speeds are only read for a graphic
+  //! memory: also read the memory and show it in the graphic
+  //! lateFrames: a counter, seconds in which it rose are marked in the history
+  void Update(Graph graph, bool memory, int lateFrames);
   //! e.g. "#0 78%  #1 64%  (total 71%)", empty if not available
   std::string GetSummary() const;
   //! Draw the graphic at size (1 = normal) on the draw thread if it changed, fitting it into view,
@@ -64,15 +68,38 @@ public:
   void Reset();
 
 private:
+  struct Sample
+  {
+    float usage{0.0f}; //!< in percent
+    float clock{0.0f}; //!< in GHz, 0 if unknown
+  };
+  struct Core
+  {
+    int id{0};
+    //! The top of the clock's curve: the highest one if known, or else the highest one seen
+    float maxClock{0.0f};
+    std::vector<Sample> samples; //!< oldest first, at most one minute
+  };
+  //! In GB
+  struct Memory
+  {
+    float kodi{0.0f};
+    float other{0.0f};
+    float free{0.0f};
+  };
+
   //! Runs on the draw thread, into the m_read* members
-  void Read();
+  void Read(bool clocks, bool memory);
+  static bool HasClocks(const std::vector<Core>& cores);
   //! Runs on the draw thread, from the m_draw* copies into m_pixels
   void Draw(Graph graph, float scale);
 
   CDebugDrawThread& m_drawThread;
   CDebugDrawJob m_job;
   // Owned by the running job, set before it starts
-  std::vector<std::vector<float>> m_drawHistory;
+  std::vector<Core> m_drawHistory;
+  std::vector<Memory> m_drawMemory;
+  std::vector<int> m_drawLate;
   int m_drawTotal{0};
   unsigned int m_drawWidth{0};
   unsigned int m_drawHeight{0};
@@ -83,13 +110,16 @@ private:
   //! Not the shared one, which isn't thread-safe and is also read by the GUI
   std::shared_ptr<CCPUInfo> m_cpuInfo;
   std::chrono::steady_clock::time_point m_lastRead;
-  std::vector<float> m_readCores;
+  std::vector<Core> m_readCores; //!< with one sample each
+  std::optional<Memory> m_readMemory;
   int m_readTotal{0};
 
   std::chrono::steady_clock::time_point m_lastUpdate;
   std::chrono::steady_clock::time_point m_nextSample;
-  //! Per core, oldest first, at most one minute
-  std::vector<std::vector<float>> m_history;
+  std::vector<Core> m_history;
+  std::vector<Memory> m_memory; //!< oldest first, at most one minute, empty if not shown
+  std::vector<int> m_late; //!< late frames per sample, oldest first, at most one minute
+  int m_lateFrames{0}; //!< the counter at the last sample
   int m_total{0};
   bool m_changed{false};
   bool m_redrew{false};
