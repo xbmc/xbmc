@@ -177,7 +177,7 @@ protected:
   std::vector<DEBUG_INFO_FRAME> m_videoFrames;
   uint64_t m_videoFrameCount{0};
   uint64_t m_videoFrameRestarts{0};
-  uint64_t m_videoFrameSerial{0};
+  uint64_t m_videoFrameSerial{0}; //!< changes with the frames and the audio packets
   struct AudioSlot
   {
     int64_t slot{INT64_MIN};
@@ -185,6 +185,10 @@ protected:
   };
   std::array<AudioSlot, 4096> m_audioSlots; //!< audio bytes per 50 ms, by time stamp
   bool m_audioSlotsUsed{false};
+  // The audio is known without gaps from the first to the last slot. A slot in between can be
+  // empty, as packets can be longer than a slot.
+  int64_t m_audioFirstSlot{0};
+  int64_t m_audioLastSlot{0};
   CVideoBufferManager m_videoBufferManager;
   std::vector<AVPixelFormat> m_pixFormats;
 

@@ -163,6 +163,7 @@ private:
   bool m_redrawAll{true};
 
   uint64_t m_drawnCount{0}; //!< m_frames.count when the graph was last drawn
+  std::vector<float> m_drawnAudioRates; //!< m_frames.audioRates then
   std::chrono::nanoseconds m_drawTime{0};
   std::chrono::nanoseconds m_drawCpu{0};
   unsigned int m_uploadedRects{0};

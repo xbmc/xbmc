@@ -119,7 +119,7 @@ struct DEBUG_INFO_FRAMES
   std::vector<DEBUG_INFO_FRAME> frames; //!< most recent video packets, oldest first
   uint64_t count{0}; //!< packets since the video codec was opened or the last seek
   uint64_t restarts{0}; //!< changes whenever count starts again
-  uint64_t serial{0}; //!< changes whenever frames changes
+  uint64_t serial{0}; //!< changes whenever frames or audioRates change
   float fps{0.0f};
   //! Audio bitrate in Mb/s over the second up to each frame, NAN where unknown
   std::vector<float> audioRates;

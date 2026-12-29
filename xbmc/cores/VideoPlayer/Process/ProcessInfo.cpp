@@ -355,7 +355,16 @@ void CProcessInfo::AddAudioPacketSize(uint32_t size, double time)
   if (entry.slot != slot)
     entry = {slot, 0};
   entry.bytes += size;
+
+  if (!m_audioSlotsUsed || slot > m_audioLastSlot + AUDIO_SLOTS_PER_SECOND)
+  {
+    m_audioFirstSlot = slot;
+    m_audioLastSlot = slot;
+  }
+  m_audioFirstSlot = std::min(m_audioFirstSlot, slot);
+  m_audioLastSlot = std::max(m_audioLastSlot, slot);
   m_audioSlotsUsed = true;
+  m_videoFrameSerial++;
 }
 
 void CProcessInfo::ResetAudioPacketSizes()
@@ -364,6 +373,7 @@ void CProcessInfo::ResetAudioPacketSizes()
 
   m_audioSlots.fill({});
   m_audioSlotsUsed = false;
+  m_videoFrameSerial++;
 }
 
 void CProcessInfo::GetVideoFrameSizes(DEBUG_INFO_FRAMES& info)
@@ -398,7 +408,10 @@ void CProcessInfo::GetVideoFrameSizes(DEBUG_INFO_FRAMES& info)
     if (!std::isnan(frame.time))
     {
       const int64_t last = TimeToAudioSlot(frame.time);
-      if (m_audioSlots[static_cast<size_t>(last) % m_audioSlots.size()].slot == last)
+      // The whole second must still be in the ring, or the sum would be too low
+      const int64_t oldest = m_audioLastSlot - static_cast<int64_t>(m_audioSlots.size()) + 1;
+      if (last >= m_audioFirstSlot && last <= m_audioLastSlot &&
+          last - AUDIO_SLOTS_PER_SECOND + 1 >= oldest)
       {
         uint64_t bytes = 0;
         for (int64_t slot = last - AUDIO_SLOTS_PER_SECOND + 1; slot <= last; ++slot)
