@@ -28,6 +28,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <cmath>
 #include <memory>
 #include <mutex>
 
@@ -38,6 +39,7 @@ void CRenderManager::CClockSync::Reset()
   m_error = 0;
   m_errCount = 0;
   m_syncOffset = 0;
+  m_hasOffset = false;
   m_enabled = false;
 }
 
@@ -145,6 +147,7 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
         m_pRenderer->SetFps(fps);
         m_bTriggerUpdateResolution = true;
         // Clear stale vsync/late-frame state from the old framerate; CheckEnableClockSync() will recalibrate on the next FrameMove on the main thread.
+        std::unique_lock lock2(m_presentlock);
         m_clockSync.Reset();
         m_dvdClock.SetVsyncAdjust(0);
         m_lateframes = -1;
@@ -1137,13 +1140,21 @@ void CRenderManager::PrepareNextRender()
 
   if (m_clockSync.m_enabled)
   {
-    double err = fmod(renderPts - nextFramePts, frametime);
-    m_clockSync.m_error += err;
+    // The phase wraps at a refresh, so take each reading next to the last offset. The running
+    // average only stands in for the first one, as it never settles if the readings are spread.
+    const double phase{m_clockSync.m_hasOffset || m_clockSync.m_errCount == 0
+                           ? m_clockSync.m_syncOffset
+                           : m_clockSync.m_error / m_clockSync.m_errCount};
+    m_clockSync.m_error += phase + std::remainder(renderPts - nextFramePts - phase, frametime);
     m_clockSync.m_errCount ++;
     if (m_clockSync.m_errCount > 30)
     {
-      const double average = m_clockSync.m_error / m_clockSync.m_errCount;
+      double average = m_clockSync.m_error / m_clockSync.m_errCount;
+      // Leave a margin, so jitter around half a refresh doesn't switch the refresh back and forth
+      if (std::abs(average) > 0.6 * frametime)
+        average = std::remainder(average, frametime);
       m_clockSync.m_syncOffset = average;
+      m_clockSync.m_hasOffset = true;
       m_clockSync.m_error = 0;
       m_clockSync.m_errCount = 0;
 
