@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<its:rules xmlns:its="http://www.w3.org/2005/11/its"
+           xmlns:gt="https://www.gnu.org/s/gettext/ns/its/extensions/1.0"
+           version="2.0">
+  <its:translateRule selector="/component" translate="no"/>
+  <its:translateRule selector="/component/summary |
+                               /component/description/p |
+                               /component/keywords/keyword[not(@translate = 'no')] |
+                               /component/screenshots/screenshot/caption"
+                     translate="yes"/>
+  <gt:escapeRule selector="/component" escape="yes"/>
+</its:rules>
