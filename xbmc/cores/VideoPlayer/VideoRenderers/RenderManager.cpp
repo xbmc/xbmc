@@ -38,7 +38,6 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
-#include <chrono>
 #include <memory>
 #include <mutex>
 #include <utility>
