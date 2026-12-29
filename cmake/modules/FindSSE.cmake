@@ -1,10 +1,19 @@
-# Check if SSE instructions are available on the machine where
-# the project is compiled.
+# Check which SSE instructions are available. On x86 Linux a native build
+# reads the CPU flags from /proc/cpuinfo and a cross build outside the
+# depends tree uses a fixed list of extensions checked against the
+# compiler; FreeBSD reads dmesg.
 include(TestCXXAcceptsFlag)
 
 if(CMAKE_SYSTEM_NAME MATCHES "Linux")
    if(CPU MATCHES "x86_64" OR CPU MATCHES "i.86")
-     execute_process(COMMAND cat /proc/cpuinfo OUTPUT_VARIABLE CPUINFO)
+     if(CMAKE_CROSSCOMPILING AND NOT KODI_DEPENDSBUILD)
+       # the build host's CPU says nothing about the target, so list every
+       # extension and let the compiler flag checks decide. SSE4.1 is left
+       # out, because ENABLE_SSE4_1 defaults on without a target CPU check
+       set(CPUINFO "sse sse2 pni ssse3 sse4_2 avx avx2")
+     else()
+       execute_process(COMMAND cat /proc/cpuinfo OUTPUT_VARIABLE CPUINFO)
+     endif()
 
      string(REGEX REPLACE "^.*(sse).*$" "\\1" _SSE_THERE "${CPUINFO}")
      string(COMPARE EQUAL "sse" "${_SSE_THERE}" _SSE_TRUE)
