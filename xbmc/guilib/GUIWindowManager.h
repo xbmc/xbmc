@@ -137,6 +137,7 @@ public:
    \return true if the window manager is initialized, false otherwise.
    */
   bool Initialized() const { return m_initialized; }
+  void OnSkinLoadFailed();
 
   /*! \brief Return whether a nested render loop is currently running.
    A modal dialog pumps the application from its own Open() loop, leaving the GUI
@@ -308,6 +309,7 @@ private:
 
   int  m_iNested;
   bool m_initialized;
+  bool m_skinLoadFailed{false};
   mutable bool m_touchGestureActive{false};
   mutable bool m_inhibitTouchGestureEvents{false};
 

@@ -110,7 +110,10 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
     ADDON::AddonPtr addon;
     if (!CServiceBroker::GetAddonMgr().GetAddon(skinID, addon, ADDON::AddonType::SKIN,
                                                 ADDON::OnlyEnabled::CHOICE_YES))
+    {
+      CServiceBroker::GetGUI()->GetWindowManager().OnSkinLoadFailed();
       return false;
+    }
     skin = std::static_pointer_cast<ADDON::CSkinInfo>(addon);
   }
 
@@ -177,6 +180,7 @@ bool CApplicationSkinHandling::LoadSkin(const std::string& skinID)
   if (!skin->HasSkinFile("Home.xml"))
   {
     CLog::Log(LOGERROR, "failed to load requested skin '{}'", skin->ID());
+    CServiceBroker::GetGUI()->GetWindowManager().OnSkinLoadFailed();
     return false;
   }
 

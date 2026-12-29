@@ -14,6 +14,7 @@
 #include "GUIPassword.h"
 #include "GUITexture.h"
 #include "GUIUserMessages.h"
+#include "PlayListPlayer.h"
 #include "ServiceBroker.h"
 #include "WindowIDs.h"
 #include "addons/Skin.h"
@@ -1723,7 +1724,19 @@ void CGUIWindowManager::DeInitialize()
     window->FreeResources(true);
   m_deleteWindows.clear();
 
+  m_skinLoadFailed = false;
   m_initialized = false;
+}
+
+void CGUIWindowManager::OnSkinLoadFailed()
+{
+  if (m_initialized || m_skinLoadFailed)
+    return;
+
+  // PAPlayer needs a reply to its next-item request even when no skin is available.
+  AddMsgTarget(&g_application);
+  AddMsgTarget(&CServiceBroker::GetPlaylistPlayer());
+  m_skinLoadFailed = true;
 }
 
 /// \brief Unroute window
@@ -1816,7 +1829,8 @@ void CGUIWindowManager::DispatchThreadMessages()
     CGUIMessage *pMsg = m_vecThreadMessages.front().first;
     int window = m_vecThreadMessages.front().second;
     // A skin update temporarily removes the application and playlist message targets.
-    if (!m_initialized && !window &&
+    // After a failed load, resume normal dispatch even if no skin is available.
+    if (!m_initialized && !m_skinLoadFailed && !window &&
         (pMsg->GetMessage() == GUI_MSG_PLAYBACK_ENDED ||
          pMsg->GetMessage() == GUI_MSG_PLAYBACK_STOPPED ||
          pMsg->GetMessage() == GUI_MSG_PLAYBACK_STARTED ||
