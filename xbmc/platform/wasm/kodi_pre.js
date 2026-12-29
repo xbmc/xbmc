@@ -138,6 +138,12 @@
         },
         true);
     try { canvas.focus(); } catch (_) {}
+
+    // Emscripten keeps the Worker of every finished thread, about 10 MB each, and takes the
+    // last one for the next thread. End the one unused for longest while more than one is left.
+    setInterval(function () {
+      if (PThread.unusedWorkers.length > 1) { terminateWorker(PThread.unusedWorkers.shift()); }
+    }, 10000);
     if (typeof prevOnRuntime === 'function') {
       try { prevOnRuntime(); } catch (e) { console.error(e); }
     }
