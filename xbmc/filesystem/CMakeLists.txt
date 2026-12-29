@@ -135,6 +135,7 @@ set(HEADERS AddonsDirectory.h
             VideoDatabaseDirectory.h
             VideoDatabaseFile.h
             VirtualDirectory.h
+            WaitForServer.h
             XbtDirectory.h
             XbtFile.h
             XbtManager.h

@@ -10,16 +10,23 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "dbwrappers/test/DatabaseTestUtils.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/IDirectory.h"
 #include "filesystem/NFSDirectory.h"
 #include "filesystem/NFSFile.h"
+#include "filesystem/WaitForServer.h"
+#include "music/MusicDatabase.h"
+#include "music/jobs/MusicLibraryJob.h"
 #include "network/DNSNameCache.h"
+#include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
 #include "utils/URIUtils.h"
+#include "video/VideoDatabase.h"
+#include "video/jobs/VideoLibraryJob.h"
 
 #include <algorithm>
 #include <atomic>
@@ -28,6 +35,7 @@
 #include <cstdlib>
 #include <errno.h>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -346,22 +354,56 @@ TEST_F(TestNfsContextPool, RetiredContextIsDestroyedWithItsLastLease)
 
 // The server, on libnfs's fixed port, lets NFSv4.0 clients mount, but knows none of them in later
 // calls, as after a restart.
-TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
+class TestNfsServer : public Test
 {
-  const SOCKET listener{socket(AF_INET, SOCK_STREAM, 0)};
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK + 1);
-  address.sin_port = htons(2049);
-  if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
-      listen(listener, 8) != 0)
+protected:
+  void SetUp() override
   {
-    closesocket(listener);
-    GTEST_SKIP() << "127.0.0.2:2049 isn't available";
+    m_listener = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK + 1);
+    address.sin_port = htons(2049);
+    if (bind(m_listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+        listen(m_listener, 8) != 0)
+      GTEST_SKIP() << "127.0.0.2:2049 isn't available";
+
+    m_server = std::thread(&TestNfsServer::Run, this);
+    CServiceBroker::RegisterDNSNameCache(std::make_shared<CDNSNameCache>());
   }
 
-  std::atomic<int> mounts{0};
-  const auto serve = [&](SOCKET client)
+  void TearDown() override
+  {
+    gNfsConnection.Deinit();
+    m_stop = true;
+    if (m_server.joinable())
+      m_server.join();
+    closesocket(m_listener);
+    CServiceBroker::UnregisterDNSNameCache();
+  }
+
+  //! Mounts the server, with an NFS timeout of a second, and has it answer nothing for \p duration
+  void MountAndGoSilent(std::chrono::seconds duration)
+  {
+    gNfsConnection.Deinit();
+    m_silentUntil = std::chrono::steady_clock::time_point{};
+    const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+    const uint32_t timeout{settings->m_nfsTimeout};
+    settings->m_nfsTimeout = 1;
+    std::string path;
+    const bool mounted{gNfsConnection.GetContext(m_url, path)};
+    settings->m_nfsTimeout = timeout;
+    ASSERT_TRUE(mounted);
+    m_silentUntil = std::chrono::steady_clock::now() + duration;
+  }
+
+  const CURL m_url{"nfs://127.0.0.2/folder/file"};
+  std::atomic<int> m_connections{0};
+  std::atomic<int> m_mounts{0};
+  std::atomic<std::chrono::steady_clock::time_point> m_silentUntil{};
+
+private:
+  void Serve(SOCKET client)
   {
     uint32_t marker{};
     while (recv(client, reinterpret_cast<char*>(&marker), sizeof(marker), MSG_WAITALL) ==
@@ -390,7 +432,7 @@ TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
         if (first == 35) // SETCLIENTID
         {
           result = {35, 0, 0, 1, 0, 1};
-          ++mounts;
+          ++m_mounts;
         }
         else if (first == 36) // SETCLIENTID_CONFIRM
         {
@@ -421,52 +463,116 @@ TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
       reply[0] = 0x80000000 | static_cast<uint32_t>((reply.size() - 1) * 4);
       for (uint32_t& word : reply)
         word = htonl(word);
+      while (std::chrono::steady_clock::now() < m_silentUntil.load() && !m_stop)
+        std::this_thread::sleep_for(50ms);
       send(client, reinterpret_cast<const char*>(reply.data()), static_cast<int>(reply.size() * 4),
            0);
     }
     closesocket(client);
-  };
+  }
 
-  std::atomic<bool> stop{false};
-  std::thread server(
-      [&]
+  void Run()
+  {
+    std::vector<std::thread> connections;
+    while (!m_stop)
+    {
+      fd_set readable;
+      FD_ZERO(&readable);
+      FD_SET(m_listener, &readable);
+      timeval wait{0, 50000};
+      if (select(static_cast<int>(m_listener) + 1, &readable, nullptr, nullptr, &wait) == 1)
       {
-        std::vector<std::thread> connections;
-        while (!stop)
-        {
-          fd_set readable;
-          FD_ZERO(&readable);
-          FD_SET(listener, &readable);
-          timeval wait{0, 50000};
-          if (select(static_cast<int>(listener) + 1, &readable, nullptr, nullptr, &wait) == 1)
-            connections.emplace_back(serve, accept(listener, nullptr, nullptr));
-        }
-        for (std::thread& connection : connections)
-          connection.join();
-      });
+        connections.emplace_back(&TestNfsServer::Serve, this, accept(m_listener, nullptr, nullptr));
+        ++m_connections;
+      }
+    }
+    for (std::thread& connection : connections)
+      connection.join();
+  }
 
-  CServiceBroker::RegisterDNSNameCache(std::make_shared<CDNSNameCache>());
-  const CURL url("nfs://127.0.0.2/folder/file");
+  SOCKET m_listener{};
+  std::atomic<bool> m_stop{false};
+  std::thread m_server;
+};
+
+TEST_F(TestNfsServer, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
+{
   for (const bool write : {false, true})
   {
     {
       std::string path;
-      const CNfsContextLease first = gNfsConnection.GetContext(url, path);
-      const CNfsContextLease second = gNfsConnection.GetContext(url, path);
+      const CNfsContextLease first = gNfsConnection.GetContext(m_url, path);
+      const CNfsContextLease second = gNfsConnection.GetContext(m_url, path);
       EXPECT_TRUE(first && second);
     }
-    const int lost{mounts};
+    const int lost{m_mounts};
     XFILE::CNFSFile file;
-    EXPECT_FALSE(write ? file.OpenForWrite(url, true) : file.Open(url));
-    EXPECT_EQ(lost + 1, mounts); // not the other one in the pool, which is lost too
+    EXPECT_FALSE(write ? file.OpenForWrite(m_url, true) : file.Open(m_url));
+    EXPECT_EQ(lost + 1, m_mounts); // not the other one in the pool, which is lost too
     gNfsConnection.Deinit();
   }
-
-  stop = true;
-  server.join();
-  closesocket(listener);
-  CServiceBroker::UnregisterDNSNameCache();
 }
+
+// libnfs 6.0 and later can go on sending a call again until it is answered
+TEST_F(TestNfsServer, ACallFailsAtTheTimeout)
+{
+  ASSERT_NO_FATAL_FAILURE(MountAndGoSilent(8s));
+  nfs_stat_64 stat{};
+  EXPECT_LT(gNfsConnection.stat(m_url, &stat), 0);
+  EXPECT_LT(std::chrono::steady_clock::now(), m_silentUntil.load());
+
+#ifdef LIBNFS_API_V2
+  // the connection could be dead, so the next call gets a new one
+  for (int wait = 0; wait < 40 && m_connections < 2; ++wait)
+    std::this_thread::sleep_for(50ms);
+  EXPECT_EQ(2, m_connections);
+#endif
+}
+
+#ifdef LIBNFS_API_V2
+TEST_F(TestNfsServer, ACallWaitsForTheServerWithACWaitForServer)
+{
+  const XFILE::CWaitForServer wait;
+  XFILE::CNFSFile file;
+  CFileItemList items;
+  const std::function<void()> calls[]{
+      [&] { file.Open(m_url); }, [&] { file.Exists(m_url); },
+      [&] { XFILE::CDirectory::GetDirectory("nfs://127.0.0.2/folder/", items, "", 0); }};
+  for (const auto& call : calls)
+  {
+    ASSERT_NO_FATAL_FAILURE(MountAndGoSilent(3s));
+    call();
+    EXPECT_GE(std::chrono::steady_clock::now(), m_silentUntil.load());
+  }
+}
+
+TEST_F(TestNfsServer, LibraryJobsWaitForTheServer)
+{
+  struct CVideoJob : CVideoLibraryJob
+  {
+    explicit CVideoJob(const CURL& url) : m_url(url) {}
+    bool Work(CVideoDatabase&) override { return XFILE::CFile::Exists(m_url); }
+    CURL m_url;
+  };
+  struct CMusicJob : CMusicLibraryJob
+  {
+    explicit CMusicJob(const CURL& url) : m_url(url) {}
+    bool Work(CMusicDatabase&) override { return XFILE::CFile::Exists(m_url); }
+    CURL m_url;
+  };
+  CScopedTestDatabase<CVideoDatabase> video{&CAdvancedSettings::m_databaseVideo, "TestNfsVideo"};
+  CScopedTestDatabase<CMusicDatabase> music{&CAdvancedSettings::m_databaseMusic, "TestNfsMusic"};
+  CVideoJob videoJob{m_url};
+  CMusicJob musicJob{m_url};
+  for (CJob* job : std::initializer_list<CJob*>{&videoJob, &musicJob})
+  {
+    ASSERT_NO_FATAL_FAILURE(MountAndGoSilent(3s));
+    job->DoWork();
+    EXPECT_GE(std::chrono::steady_clock::now(), m_silentUntil.load());
+  }
+  EXPECT_FALSE(XFILE::CWaitForServer::IsActive());
+}
+#endif
 
 #if defined(LIBNFS_FEATURE_NFS4_2) && !defined(TARGET_WINDOWS)
 class TestNfsMount : public Test
@@ -478,6 +584,7 @@ protected:
   static constexpr uint32_t DELAY{10008};
   static constexpr uint32_t MINOR_VERS_MISMATCH{10021};
   static constexpr uint32_t BAD_SESSION{10052};
+  static constexpr uint32_t SEQ_MISORDERED{10063};
   static constexpr uint32_t RETRY_UNCACHED_REP{10068};
   static constexpr uint32_t OP_NOT_IN_SESSION{10071};
 
@@ -487,11 +594,13 @@ protected:
 
   // Runs use with a server on libnfs's fixed port that answers every NFSv4 call with error, and
   // gives the minor versions that it was called with. If mountable is set, mounts with that minor
-  // version succeed and aren't in the list, and the others are refused.
+  // version succeed and aren't in the list, and the others are refused. The first refusedSlots calls
+  // get SEQ_MISORDERED instead of error.
   void Serve(uint32_t error,
              std::optional<uint32_t> mountable,
              const std::function<void()>& use,
-             std::vector<uint32_t>& minorVersions);
+             std::vector<uint32_t>& minorVersions,
+             size_t refusedSlots = 0);
 
   void Mount(uint32_t error, std::vector<uint32_t>& minorVersions)
   {
@@ -500,12 +609,15 @@ protected:
         error, {}, [&] { EXPECT_FALSE(gNfsConnection.GetContext(CURL("nfs://127.0.0.2/"), path)); },
         minorVersions);
   }
+
+  std::atomic<std::chrono::steady_clock::time_point> m_silentUntil{};
 };
 
 void TestNfsMount::Serve(uint32_t error,
                          std::optional<uint32_t> mountable,
                          const std::function<void()>& use,
-                         std::vector<uint32_t>& minorVersions)
+                         std::vector<uint32_t>& minorVersions,
+                         size_t refusedSlots)
 {
   struct nfs_context* const context{nfs_init_context()};
   ASSERT_NE(nullptr, context);
@@ -596,14 +708,22 @@ void TestNfsMount::Serve(uint32_t error,
               }
               else
               {
-                const bool refused{mountable && minorVersion != mountable};
-                reply.insert(reply.end(), {refused ? MINOR_VERS_MISMATCH : error, 0, 0});
+                uint32_t status{error};
+                if (mountable && minorVersion != mountable)
+                  status = MINOR_VERS_MISMATCH;
+                else if (refusedSlots > 0)
+                {
+                  status = SEQ_MISORDERED;
+                  --refusedSlots;
+                }
+                reply.insert(reply.end(), {status, 0, 0});
                 minorVersions.push_back(minorVersion);
               }
             }
             reply[0] = 0x80000000 | static_cast<uint32_t>((reply.size() - 1) * 4);
             for (uint32_t& word : reply)
               word = htonl(word);
+            std::this_thread::sleep_until(m_silentUntil.load());
             send(sockets[i].fd, reply.data(), reply.size() * 4, 0);
           }
         }
@@ -659,6 +779,43 @@ TEST_F(TestNfsMount, ACallIsRepeatedOnlyIfItCanRunTwice)
       EXPECT_EQ(expected, minorVersions);
     }
   }
+}
+
+// a call that times out can cost the session
+TEST_F(TestNfsMount, ACallWaitsForTheServerOverNFSv42)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const uint32_t timeout{settings->m_nfsTimeout};
+  settings->m_nfsTimeout = 2;
+  std::vector<uint32_t> minorVersions;
+  const auto use = [this]
+  {
+    const CURL url("nfs://127.0.0.2/folder/file");
+    std::string path;
+    EXPECT_TRUE(gNfsConnection.GetContext(url, path));
+    // libnfs looks once a second for calls that timed out, and connects again after two timeouts
+    m_silentUntil = std::chrono::steady_clock::now() + 3300ms;
+    XFILE::CNFSFile().Exists(url);
+    EXPECT_GE(std::chrono::steady_clock::now(), m_silentUntil.load());
+  };
+  Serve(ACCESS_DENIED, 2, use, minorVersions);
+  settings->m_nfsTimeout = timeout;
+}
+
+// as after an earlier call that never got to the server
+TEST_F(TestNfsMount, ACallGoesPastRefusedSlots)
+{
+  const CURL url("nfs://127.0.0.2/folder/file");
+  std::vector<uint32_t> minorVersions;
+  Serve(ACCESS_DENIED, 2, [&] { XFILE::CNFSFile().Exists(url); }, minorVersions, 3);
+  if (IsSkipped())
+    return;
+  EXPECT_EQ((std::vector<uint32_t>{0, 2, 2, 2, 2}), minorVersions);
+
+  // a call that can't run twice hasn't run either, and goes on with a new context
+  minorVersions.clear();
+  Serve(ACCESS_DENIED, 2, [&] { XFILE::CNFSFile().Delete(url); }, minorVersions, 1);
+  EXPECT_EQ((std::vector<uint32_t>{0, 2, 0, 2}), minorVersions);
 }
 
 TEST_F(TestNfsMount, ADelayedCreateIsTriedAgainOverNFSv40)
@@ -1014,8 +1171,9 @@ TEST_F(TestNfsRead, AChunkSizeOfZeroIsReadWithoutReadAhead)
   ASSERT_TRUE(opened);
 
   ASSERT_EQ(0, file.GetChunkSize());
-  ASSERT_TRUE(ReadAndCheck(file, 65536));
-  ASSERT_TRUE(ReadAndCheck(file, 65536));
+  // no more than any server gives for a read
+  ASSERT_TRUE(ReadAndCheck(file, 4096));
+  ASSERT_TRUE(ReadAndCheck(file, 4096));
   EXPECT_EQ(0, file.InFlight());
 }
 
