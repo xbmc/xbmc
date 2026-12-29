@@ -13,7 +13,6 @@
 
 #include "platform/linux/SysfsPath.h"
 
-#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <exception>
@@ -344,16 +343,17 @@ int CCPUInfoLinux::GetUsedPercentage()
   std::vector<CoreInfo> cores;
   for (const auto& data : cpuData)
   {
-    CoreInfo core;
-    core.m_id = std::atoi(data.cpu.c_str() + 3); // after "cpu"
-    if (const auto it = std::ranges::find(m_cores, core.m_id, &CoreInfo::m_id); it != m_cores.end())
-      core = *it;
+    const int id = std::atoi(data.cpu.c_str() + 3); // after "cpu"
+    CoreInfo& core = m_knownCores[id];
+    core.m_id = id;
 
     auto activeTime = data.GetActiveTime() - core.m_activeTime;
     auto idleTime = data.GetIdleTime() - core.m_idleTime;
     auto totalTime = data.GetTotalTime() - core.m_totalTime;
 
-    core.m_usagePercent = activeTime * 100.0 / totalTime;
+    // A core that comes back can have the times it left with
+    if (totalTime > 0)
+      core.m_usagePercent = activeTime * 100.0 / totalTime;
 
     core.m_activeTime += activeTime;
     core.m_idleTime += idleTime;
