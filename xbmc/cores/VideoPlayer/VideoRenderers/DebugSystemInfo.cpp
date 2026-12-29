@@ -26,6 +26,7 @@
 #include <fstream>
 #include <map>
 #include <string_view>
+#include <utility>
 
 #if defined(TARGET_POSIX)
 #include <unistd.h>
@@ -43,8 +44,10 @@ constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
 // DebugThreadUsage.cpp
 constexpr auto SAMPLE_PHASE = std::chrono::milliseconds(667);
 constexpr size_t HISTORY_SAMPLES = 60;
+#if defined(TARGET_ANDROID)
 // Android returns NaN for the thermal headroom if it is asked for more often
 constexpr auto HEADROOM_INTERVAL = std::chrono::seconds(10);
+#endif
 
 constexpr uint32_t COLOR_BACKDROP = 0xAA000000;
 constexpr uint32_t COLOR_TRACK = 0x26FFFFFF;
@@ -365,13 +368,14 @@ void CDebugSystemInfo::Update(bool timeFrames)
   m_budgetMs = fps > 0.0f ? 1000.0f / fps : 0.0f;
   KODI::DEBUG_FRAME_TIME::SetBudget(m_budgetMs);
   // Time per frame times the frames drawn in this second gives the share of the second
+  using KODI::DEBUG_FRAME_TIME::HAS_THREAD_CPU_TIME;
   const float busyMs = frames.cpuMs * static_cast<float>(frames.frames);
   const float gpuBusyMs = frames.gpuMs * static_cast<float>(frames.frames);
   m_current = {frames.averageMs,
                frames.maxMs,
                frames.gpuMs,
-               frames.cpuMs,
-               100.0f * busyMs / elapsedMs,
+               HAS_THREAD_CPU_TIME ? frames.cpuMs : -1.0f,
+               HAS_THREAD_CPU_TIME ? 100.0f * busyMs / elapsedMs : -1.0f,
                frames.gpuMs >= 0.0f ? 100.0f * gpuBusyMs / elapsedMs : -1.0f,
                frames.overBudget,
                frames.late,
@@ -491,14 +495,20 @@ std::string CDebugSystemInfo::GetFrameSummary() const
        i < m_history.size(); ++i)
     overBudget += m_history[i].overBudget;
 
+  const std::string cpu =
+      m_current.cpuMs >= 0.0f ? StringUtils::Format(" (cpu {:.1f})", m_current.cpuMs) : "";
+  const std::string busy =
+      m_current.busyPercent >= 0.0f
+          ? StringUtils::Format("{}{:.0f}%{} busy, ", BudgetAss(m_current.busyPercent, 100.0f),
+                                m_current.busyPercent, ASS_RESET)
+          : "";
   std::string summary = StringUtils::Format(
-      "{}{:.1f}{} ms (cpu {:.1f}), max {}{:.1f}{} of {:.1f} ms, {}{} over{} ({} in {} s), "
-      "{}{:.0f}%{} busy, {}late {}{} ({:.1f}/min)",
-      BudgetAss(m_current.averageMs, m_budgetMs), m_current.averageMs, ASS_RESET, m_current.cpuMs,
+      "{}{:.1f}{} ms{}, max {}{:.1f}{} of {:.1f} ms, {}{} over{} ({} in {} s), "
+      "{}late {}{}{} ({:.1f}/min)",
+      BudgetAss(m_current.averageMs, m_budgetMs), m_current.averageMs, ASS_RESET, cpu,
       BudgetAss(m_current.maxMs, m_budgetMs), m_current.maxMs, ASS_RESET, m_budgetMs,
       m_current.overBudget > 0 ? ASS_HIGH : ASS_LOW, m_current.overBudget, ASS_RESET, overBudget,
-      OVER_BUDGET_SECONDS, BudgetAss(m_current.busyPercent, 100.0f), m_current.busyPercent,
-      ASS_RESET, m_current.late > 0 ? ASS_HIGH : ASS_LOW, m_lateTotal, ASS_RESET,
+      OVER_BUDGET_SECONDS, busy, m_current.late > 0 ? ASS_HIGH : ASS_LOW, m_lateTotal, ASS_RESET,
       m_lateSeconds > 0.0f ? 60.0f * static_cast<float>(m_lateTotal) / m_lateSeconds : 0.0f);
   if (m_current.gpuMs >= 0.0f || m_readings.gpuMHz > 0)
   {
@@ -531,11 +541,15 @@ std::string CDebugSystemInfo::GetOverlaySummary() const
   else
     graphUpload = StringUtils::Format("{} B", m_graphMaxBytesShown);
 
-  return StringUtils::Format("{:.1f} ms, max {:.1f} · text {:.1f} (cpu {:.1f}) · graphics {:.1f}, "
-                             "max {:.1f}: graph {:.1f} ({}×{}), cpu {:.1f}, frames {:.1f}",
-                             m_overlayMs, m_overlayMaxMs, m_textMaxMs, m_textMaxCpuMs, m_graphicsMs,
-                             m_graphicsMaxMs, m_graphicMaxMs[0], m_graphMaxRectsShown, graphUpload,
-                             m_graphicMaxMs[1], m_graphicMaxMs[2]);
+  using KODI::DEBUG_FRAME_TIME::HAS_THREAD_CPU_TIME;
+  return StringUtils::Format("{:.1f} ms, max {:.1f} · text {:.1f}{} · graphics {:.1f}, "
+                             "max {:.1f}: graph {:.1f} ({} in {} parts), cpu {:.1f}, frames {:.1f}",
+                             m_overlayMs, m_overlayMaxMs, m_textMaxMs,
+                             HAS_THREAD_CPU_TIME
+                                 ? StringUtils::Format(" (cpu {:.1f})", m_textMaxCpuMs)
+                                 : std::string(),
+                             m_graphicsMs, m_graphicsMaxMs, m_graphicMaxMs[0], graphUpload,
+                             m_graphMaxRectsShown, m_graphicMaxMs[1], m_graphicMaxMs[2]);
 }
 
 std::string CDebugSystemInfo::GetBackgroundSummary() const
@@ -546,10 +560,15 @@ std::string CDebugSystemInfo::GetBackgroundSummary() const
   // What the overlay's own threads did for the slowest frames above, which costs no frames: the
   // slowest libass layout on DebugText, and drawing each graphic on DebugDraw, as wall time / the
   // time the thread actually ran.
-  return StringUtils::Format(
-      "libass {:.1f} · drawing graph {:.1f}/{:.1f}, cpu {:.1f}/{:.1f}, frames {:.1f}/{:.1f} ms",
-      m_layoutMaxMs, m_graphicMaxDrawMs[0], m_graphicMaxDrawCpuMs[0], m_graphicMaxDrawMs[1],
-      m_graphicMaxDrawCpuMs[1], m_graphicMaxDrawMs[2], m_graphicMaxDrawCpuMs[2]);
+  const auto drawing = [this](size_t graphic)
+  {
+    std::string text = StringUtils::Format("{:.1f}", m_graphicMaxDrawMs[graphic]);
+    if (KODI::DEBUG_FRAME_TIME::HAS_THREAD_CPU_TIME)
+      text += StringUtils::Format("/{:.1f}", m_graphicMaxDrawCpuMs[graphic]);
+    return text;
+  };
+  return StringUtils::Format("libass {:.1f} · drawing graph {}, cpu {}, frames {} ms", m_layoutMaxMs,
+                             drawing(0), drawing(1), drawing(2));
 }
 
 CSize CDebugSystemInfo::Prepare(const CRect& view, float size, float maxScale, float maxHeight)
@@ -860,6 +879,8 @@ void CDebugSystemInfo::Draw(float scale)
   const int barTop = padding + textHeight + font;
   const Sample& last = m_drawHistory.back();
   const float percent = last.gpuPercent >= 0.0f ? last.gpuPercent : last.busyPercent;
+  if (percent < 0.0f)
+    return;
   const int currentTop =
       bottom -
       static_cast<int>(std::lround((bottom - barTop) * std::clamp(percent / 100, 0.0f, 1.0f)));

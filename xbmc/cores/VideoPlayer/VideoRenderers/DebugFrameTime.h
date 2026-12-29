@@ -12,9 +12,11 @@
  * \brief Time Kodi's render thread and, where the GPU driver supports timer queries, the GPU
  * spend on each frame, for the player debug overlay.
  *
- * All functions must be called from the render thread.
+ * All functions except ThreadCpuTime(), which measures the calling thread, must be called from the
+ * render thread.
  */
 #include <chrono>
+#include <cstddef>
 #include <vector>
 
 namespace KODI::DEBUG_FRAME_TIME
@@ -119,6 +121,11 @@ void EndFrame();
 //! The frames since the last call
 Stats Take();
 //! The time the calling thread has run on a CPU, to tell work from waiting, e.g. while it was
-//! paused for other threads. Zero where not available.
+//! paused for other threads. Zero without HAS_THREAD_CPU_TIME.
 std::chrono::nanoseconds ThreadCpuTime();
+#if defined(TARGET_POSIX)
+constexpr bool HAS_THREAD_CPU_TIME = true;
+#else
+constexpr bool HAS_THREAD_CPU_TIME = false;
+#endif
 } // namespace KODI::DEBUG_FRAME_TIME

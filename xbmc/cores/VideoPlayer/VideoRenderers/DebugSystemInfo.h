@@ -54,7 +54,8 @@ public:
   void AddTextLayoutTime(std::chrono::nanoseconds time);
   //! e.g. "CPU 1.33 / 2.37 GHz  RAM Kodi 350 MB, free 5.1 GB  Thermal ok 0.65"
   std::string GetSystemSummary() const;
-  //! e.g. "3.2 ms (cpu 2.4), max 7.9 of 16.7 ms, 19% busy  GPU 2.1 ms, 13% @ 590 MHz"
+  //! e.g. "3.2 ms (cpu 2.4), max 7.9 of 16.7 ms, 0 over (0 in 10 s), 19% busy, late 0 (0.0/min)
+  //! GPU 2.1 ms, 13% @ 590 MHz"
   std::string GetFrameSummary() const;
   //! Frames that missed a refresh since the overlay was opened
   int GetLateFrames() const { return m_lateTotal; }
