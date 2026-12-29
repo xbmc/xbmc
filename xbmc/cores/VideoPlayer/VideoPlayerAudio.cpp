@@ -842,7 +842,10 @@ std::string CVideoPlayerAudio::GetOutputInfo()
 
   std::string text;
   unsigned int rate = sink.m_sampleRate;
-  if (sink.m_dataFormat == AE_FMT_RAW)
+  // Sinks that get the bitstream packed into PCM frames (IEC 61937) replace the raw format with
+  // that of the frames, but keep the stream's type
+  if (sink.m_dataFormat == AE_FMT_RAW ||
+      sink.m_streamInfo.m_type != CAEStreamInfo::STREAM_TYPE_NULL)
   {
     // The sink's own rate is that of the packed bitstream
     rate = sink.m_streamInfo.m_sampleRate;
