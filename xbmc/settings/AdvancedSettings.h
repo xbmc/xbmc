@@ -471,7 +471,6 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     void LoadPlayerDebugSettings(const CSettings& settings);
     //! Set the player debug settings of a preset, 0 is Custom and changes nothing
     void ApplyPlayerDebugPreset(int preset);
-    bool m_applyingPlayerDebugPreset{false};
     void Initialize();
     void Clear();
     void SetExtraArtwork(const TiXmlElement* arttypes, std::vector<std::string>& artworkMap) const;

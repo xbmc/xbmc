@@ -12,6 +12,7 @@
 #include "URL.h"
 #include "application/AppParams.h"
 #include "filesystem/SpecialProtocol.h"
+#include "jobs/JobManager.h"
 #include "language/Language.h"
 #include "language/i18n/LanguageTable.h"
 #include "network/DNSNameCache.h"
@@ -45,6 +46,8 @@ using namespace ADDON;
 namespace
 {
 constexpr const char* SETTING_PLAYERDEBUG_LINES = "playerdebug.lines";
+// While this thread applies a preset, the settings it changes are not changed by hand
+thread_local bool applyingPlayerDebugPreset = false;
 
 /*!
  * \brief Take the languages declared in a <languagecodes> block into the language table.
@@ -247,12 +250,17 @@ void CAdvancedSettings::OnSettingChanged(const std::shared_ptr<const CSetting>& 
     const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
     LoadPlayerDebugSettings(*settings);
     // A setting of the preset changed by hand no longer matches it
-    if (!m_applyingPlayerDebugPreset &&
+    if (!applyingPlayerDebugPreset &&
         (settingId == SETTING_PLAYERDEBUG_LINES || settingId == "playerdebug.cpugraph" ||
          settingId == "playerdebug.frametimegraph" || settingId == "playerdebug.syncgraph" ||
          settingId == "playerdebug.networkgraph" || settingId == "playerdebug.framesizegraph" ||
          settingId == "playerdebug.framesizetypes"))
-      settings->SetInt("playerdebug.preset", 0);
+    {
+      // Not from here, as this setting is locked until its callbacks return. Applying a preset
+      // locks the same settings the other way round, so both at once would wait for each other.
+      CServiceBroker::GetJobManager()->Submit([settings]
+                                              { settings->SetInt("playerdebug.preset", 0); });
+    }
   }
 }
 
@@ -287,7 +295,7 @@ void CAdvancedSettings::ApplyPlayerDebugPreset(int preset)
 
   const Preset& values = presets[preset - 1];
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  m_applyingPlayerDebugPreset = true;
+  applyingPlayerDebugPreset = true;
   settings->SetList(SETTING_PLAYERDEBUG_LINES,
                     std::vector<CVariant>(values.lines.begin(), values.lines.end()));
   settings->SetInt("playerdebug.cpugraph", values.cpuGraph);
@@ -298,7 +306,7 @@ void CAdvancedSettings::ApplyPlayerDebugPreset(int preset)
   settings->SetBool("playerdebug.framesizegraph", values.frameSizeGraph);
   if (values.frameSizeGraph)
     settings->SetBool("playerdebug.framesizetypes", true);
-  m_applyingPlayerDebugPreset = false;
+  applyingPlayerDebugPreset = false;
   LoadPlayerDebugSettings(*settings);
 }
 
