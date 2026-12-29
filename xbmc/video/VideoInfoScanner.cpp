@@ -1884,8 +1884,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
           return InfoRet::INFO_ERROR;
       }
 
+      // A refresh finds the movie again by where its nfo put it
+      if (m_deferMovieExtras)
+        pItem->SetDynPath(item.GetDynPath());
+
       // Look for default version
       int defaultVersionFileId{-1};
+      std::string defaultVersionFile{item.GetDynPath()};
       if (tag->IsDefaultVideoVersion())
         defaultVersionFileId = tag->m_iFileId; // Updated in AddMovie()
 
@@ -1973,13 +1978,20 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
         // Look for default version
         if (tag->IsDefaultVideoVersion())
+        {
           defaultVersionFileId = tag->m_iFileId; // Updated in AddVideoAsset()
+          defaultVersionFile = item.GetDynPath();
+        }
       }
 
-      // Set default version, which a movie refreshed in place keeps
+      // Set default version
       if (defaultVersionFileId > -1 && m_movieInPlace < 0)
+      {
         m_database.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId,
                                           defaultVersionFileId);
+        if (m_deferMovieExtras)
+          pItem->SetDynPath(defaultVersionFile);
+      }
 
       // For the rest of the scan the movie's extras are those its nfos record
       if (restoring)

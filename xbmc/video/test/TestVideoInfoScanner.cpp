@@ -2121,8 +2121,8 @@ TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsIsWatchedOnTheUnwatchedMovieO
   EXPECT_EQ(2, tag.GetPlayCount());
 }
 
-// The stack is played while its refresh waits, on other playlists than the refresh chooses, with
-// another movie on the same discs
+// The stack is played while its refresh waits, on other playlists than a refresh of the discs would
+// choose, with another movie on the same discs. It is refreshed on the playlists that were played.
 TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfAStackPlayedBesideAnotherMovie)
 {
   UseTestScraper();
@@ -2155,7 +2155,7 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfAStackPlayedBesideAnot
   ASSERT_TRUE(m_db.GetMovieInfo({}, tag,
                                 m_db.GetSingleValueInt(m_db.PrepareSQL(
                                     "SELECT idMovie FROM movie WHERE idMovie<>%i", idOther))));
-  EXPECT_EQ(playlists(801), tag.m_strFileNameAndPath);
+  EXPECT_EQ(playlists(803), tag.m_strFileNameAndPath);
   EXPECT_EQ(3, tag.GetPlayCount());
 }
 
@@ -2346,8 +2346,8 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfADiscPlayedOnAnotherPl
   EXPECT_EQ(3, tag.GetPlayCount());
 }
 
-// Another version was made the default after that, so the movie isn't found on the disc by its own
-// file
+// Another version was made the default after that, so the movie is refreshed on that one, and the disc
+// stays on the playlist it was played on
 TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfADiscThatIsNoLongerTheDefault)
 {
   UseTestScraper();
@@ -2372,7 +2372,11 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfADiscThatIsNoLongerThe
   ASSERT_TRUE(Refresh(listed));
 
   CVideoInfoTag tag;
-  ASSERT_TRUE(m_db.GetFileInfo(URIUtils::GetBlurayPlaylistPath(disc, 800), tag));
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ(cut.GetPath(), tag.m_strFileNameAndPath);
+  const std::string played{URIUtils::GetBlurayPlaylistPath(disc, 801)};
+  EXPECT_EQ(tag.m_iDbId, m_db.GetVideoVersionInfo(played).m_idMedia);
+  ASSERT_TRUE(m_db.GetFileInfo(played, tag));
   EXPECT_EQ(3, tag.GetPlayCount());
 }
 #endif
@@ -2710,8 +2714,7 @@ TEST_F(TestVideoInfoScanner, ARefreshOfAMovieOnASharedDiscPutsEachNfoEntryOnItsF
        {std::tuple{"Extra", "Film.iso", trailer, "Theatrical", 3, "Trailer"},
         std::tuple{"Version", "Film.iso", cut, "Theatrical", 3, "Cut"},
         std::tuple{"Disc", "Film.iso", cut + noPlaylist, "Workprint", 7, "Cut"},
-        std::tuple{"Playlist", "", noPlaylist + cut + noPlaylist, "Theatrical", 3, "Cut"},
-        std::tuple{"File", "Film.mkv", cut, "Theatrical", 3, ""}})
+        std::tuple{"Playlist", "", noPlaylist + cut + noPlaylist, "Theatrical", 3, "Cut"}})
   {
     SCOPED_TRACE(name);
     const std::string folder{Folder(m_root, name)};
@@ -2943,6 +2946,439 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieOnADiscHoldingAVersionOrExtraOfA
   }
 }
 #endif
+
+// Another version was made the default in the information dialog, which was opened for the file of
+// the first. The movie is refreshed on the new default, and keeps the first.
+TEST_F(TestVideoInfoScanner, ARefreshKeepsTheFileItsItemWasListedBy)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{File(folder, "Film.mkv")};
+  const int idMovie{AddFilm(first)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem version{File(Folder(folder, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          m_db.GetVideoVersionInfo(version.GetPath()).m_idFile));
+  const auto item{std::make_shared<CFileItem>(first, false)};
+  ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+
+  ASSERT_TRUE((TestRefreshingJob{item, true, false}.Work(m_db)));
+
+  ASSERT_EQ(1, CountMovies());
+  const int idRefreshed{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  EXPECT_EQ(idRefreshed, item->GetVideoInfoTag()->m_iDbId);
+  EXPECT_EQ(version.GetPath(), item->GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_EQ(idRefreshed, m_db.GetVideoVersionInfo(first).m_idMedia);
+}
+
+// The same while the refresh waits, so that the item still holds the first version. The movie is
+// added again as it is now, rather than lost. The new default is in the folder of all movies, not in
+// one of its own as the first version.
+TEST_F(TestVideoInfoScanner, ARefreshIsOfTheVersionThatIsTheDefaultByThen)
+{
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{File(folder, "Film.mkv")};
+  const int idMovie{AddFilm(first)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem version{File(m_root, "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  const auto item{std::make_shared<CFileItem>(first, false)};
+  ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+  ASSERT_EQ(first, item->GetVideoInfoTag()->m_strFileNameAndPath);
+  TestRefreshingJob refresh{item, true, false};
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          m_db.GetVideoVersionInfo(version.GetPath()).m_idFile));
+
+  ASSERT_TRUE(refresh.Work(m_db));
+
+  ASSERT_EQ(1, CountMovies());
+  const int idRefreshed{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  EXPECT_EQ(idRefreshed, item->GetVideoInfoTag()->m_iDbId);
+  EXPECT_EQ(version.GetPath(), item->GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_EQ(version.GetPath(), item->GetDynPath());
+  EXPECT_EQ(idRefreshed, m_db.GetVideoVersionInfo(first).m_idMedia);
+  EXPECT_EQ(version.GetPath(),
+            m_db.GetSingleValue(m_db.PrepareSQL("SELECT c%02d FROM movie WHERE idMovie = %i",
+                                                VIDEODB_ID_BASEPATH, idRefreshed)));
+}
+
+// The new default has no nfo and only local information is used, or its folder is excluded or that of
+// tv shows, or a scan passes over it. The movie can't be added again on it then, so it is left as it
+// is, whatever is found for the first version. The item still holds that one, or is only that of its
+// file.
+TEST_F(TestVideoInfoScanner, ARefreshLeavesAMovieThatIsNotFoundOnItsNewDefault)
+{
+  int number{0};
+  for (const std::string& settings :
+       {std::string{}, std::string{"exclude = 1"},
+        std::string{"strContent = 'tvshows', strScraper = 'metadata.local'"},
+        std::string{"noUpdate = 0"}})
+    for (const bool isListedAsFirst : {true, false})
+    {
+      SCOPED_TRACE(settings);
+      SCOPED_TRACE(isListedAsFirst);
+      const std::string folder{Folder(m_root, "Film " + std::to_string(++number))};
+      const std::string first{File(folder, "Film.mkv")};
+      File(folder, "Film.nfo", "<movie><title>New</title></movie>");
+      const int idMovie{AddFilm(first)};
+      ASSERT_GT(idMovie, 0);
+      const std::string elsewhere{Folder(m_root, "Elsewhere " + std::to_string(number))};
+      const std::string name{settings.starts_with("noUpdate") ? "Film-trailer" : "Film"};
+      CFileItem version{File(elsewhere, name + ".mkv"), false};
+      ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                     VideoAssetType::VERSION, version));
+      if (!settings.empty())
+      {
+        ASSERT_TRUE(m_db.ExecuteQuery("UPDATE path SET " + settings + " WHERE idPath = " +
+                                      std::to_string(m_db.GetPathId(elsewhere))));
+        File(elsewhere, name + ".nfo", "<movie><title>New</title></movie>");
+      }
+      const auto item{std::make_shared<CFileItem>(first, false)};
+      ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+      ASSERT_TRUE(
+          m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                      m_db.GetVideoVersionInfo(version.GetPath()).m_idFile));
+      if (!isListedAsFirst)
+      {
+        ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+      }
+
+      TestRefreshingJob refresh{item, true, false};
+      refresh.Work(m_db);
+
+      EXPECT_FALSE(refresh.RemovedItem());
+      EXPECT_EQ("Film", m_db.GetMovieTitle(idMovie));
+      EXPECT_EQ(idMovie, m_db.GetVideoVersionInfo(first).m_idMedia);
+      EXPECT_EQ(idMovie, m_db.GetVideoVersionInfo(version.GetPath()).m_idMedia);
+    }
+}
+
+// Nor is the first part of a stack the stack, whose nfo is found
+TEST_F(TestVideoInfoScanner, ARefreshLeavesAMovieWhoseNewDefaultIsAPartOfItsStack)
+{
+  const std::string first{File(m_root, "Film cd1.mkv")};
+  const std::string stack{"stack://" + first + " , " + File(m_root, "Film cd2.mkv")};
+  File(m_root, "Film.nfo", "<movie><title>New</title></movie>");
+  const int idMovie{AddFilm(stack)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem version{first, false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          m_db.GetVideoVersionInfo(first).m_idFile));
+  const auto item{std::make_shared<CFileItem>(stack, false)};
+  ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+
+  TestRefreshingJob refresh{item, true, false};
+  refresh.Work(m_db);
+
+  EXPECT_FALSE(refresh.RemovedItem());
+  EXPECT_EQ("Film", m_db.GetMovieTitle(idMovie));
+  EXPECT_EQ(idMovie, m_db.GetVideoVersionInfo(first).m_idMedia);
+  EXPECT_EQ(idMovie, m_db.GetVideoVersionInfo(stack).m_idMedia);
+}
+
+// The new default is a playlist file, which a scan passes over unless it is a .strm
+TEST_F(TestVideoInfoScanner, ARefreshLeavesAMovieWhoseNewDefaultIsAPlaylistFile)
+{
+  for (const std::string& extension : {"m3u8", "pls", "strm"})
+  {
+    SCOPED_TRACE(extension);
+    const std::string folder{Folder(m_root, "Film " + extension)};
+    const std::string first{File(folder, "Film.mkv")};
+    const int idMovie{AddFilm(first)};
+    ASSERT_GT(idMovie, 0);
+    const std::string elsewhere{Folder(m_root, "Cut " + extension)};
+    CFileItem version{File(elsewhere, "Film." + extension), false};
+    File(elsewhere, "Film.nfo", "<movie><title>New</title></movie>");
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::VERSION, version));
+    ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                            m_db.GetVideoVersionInfo(version.GetPath()).m_idFile));
+    const auto item{std::make_shared<CFileItem>(first, false)};
+    ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+    item->SetArt("poster", "poster.jpg");
+
+    TestRefreshingJob refresh{item, true, false};
+    refresh.Work(m_db);
+
+    const bool isAdded{extension == "strm"};
+    EXPECT_FALSE(refresh.RemovedItem());
+    const int idAfter{m_db.GetVideoVersionInfo(version.GetPath()).m_idMedia};
+    EXPECT_EQ(isAdded ? "New" : "Film", m_db.GetMovieTitle(idAfter));
+    EXPECT_EQ(idAfter, m_db.GetVideoVersionInfo(first).m_idMedia);
+    EXPECT_EQ(!isAdded, idAfter == idMovie);
+    EXPECT_EQ(!isAdded, item->HasArt("poster"));
+  }
+}
+
+// The new default is on a playlist of a disc that another movie is on too, so it is scanned from
+// that, which the user excluded from scans. The disc isn't excluded, nor is a stack with it.
+TEST_F(TestVideoInfoScanner, ARefreshLeavesAMovieOnAPlaylistThatAScanPassesOver)
+{
+  auto& excludes{CServiceBroker::GetSettingsComponent()
+                     ->GetAdvancedSettings()
+                     ->m_moviesExcludeFromScanRegExps};
+  const auto before{excludes};
+  for (const bool isStack : {false, true})
+  {
+    SCOPED_TRACE(isStack);
+    const std::string folder{Folder(m_root, isStack ? "Stack (2010)" : "Film (2010)")};
+    const std::string disc{BlurayRip(isStack ? Folder(folder, "Disc 1") : folder)};
+    const std::string second{isStack ? BlurayRip(Folder(folder, "Disc 2")) : std::string{}};
+    const auto file{[&](int playlist)
+                    {
+                      const std::string path{URIUtils::GetBlurayPlaylistPath(disc, playlist)};
+                      return isStack ? "stack://" + path + " , " +
+                                           URIUtils::GetBlurayPlaylistPath(second, playlist)
+                                     : path;
+                    }};
+    File(folder, "movie.nfo", "<movie><title>New</title></movie>");
+    const int idOther{AddFilm(file(801))};
+    ASSERT_GT(idOther, 0);
+    const int idMovie{AddFilm(file(800))};
+    ASSERT_GT(idMovie, 0);
+    ASSERT_NE(idOther, idMovie);
+    const auto item{
+        std::make_shared<CFileItem>(isStack ? "stack://" + disc + " , " + second : disc, false)};
+    ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+
+    excludes.emplace_back(R"([\\/]PLAYLIST[\\/])");
+    TestRefreshingJob refresh{item, true, false};
+    refresh.Work(m_db);
+    excludes = before;
+
+    EXPECT_FALSE(refresh.RemovedItem());
+    EXPECT_EQ(idMovie, m_db.GetVideoVersionInfo(file(800)).m_idMedia);
+    EXPECT_EQ("Film", m_db.GetMovieTitle(idMovie));
+    EXPECT_EQ(idOther, m_db.GetVideoVersionInfo(file(801)).m_idMedia);
+  }
+}
+
+// The nfo of a disc gives a version that is the disc itself, and its default is on a playlist. The
+// movie removed isn't taken for still there by the first.
+TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieWhoseOtherVersionIsTheDiscItself)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{BlurayRip(folder)};
+  File(folder, "movie.nfo",
+       "<movies><movie><title>New</title><videoassettitle>Theatrical</videoassettitle></movie>"
+       "<movie><title>New</title><isdefaultvideoversion>true</isdefaultvideoversion>"
+       "<videoassettitle>Extended</videoassettitle><playlist>801</playlist></movie></movies>");
+  const std::string playlist{URIUtils::GetBlurayPlaylistPath(disc, 801)};
+  const int idMovie{AddFilm(disc)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem version{playlist, false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CFileItem cut{File(Folder(m_root, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, cut));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          m_db.GetVideoVersionInfo(playlist).m_idFile));
+  const auto item{std::make_shared<CFileItem>(disc, false)};
+  ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+
+  TestRefreshingJob refresh{item, true, false};
+  ASSERT_TRUE(refresh.Work(m_db));
+
+  EXPECT_FALSE(refresh.RemovedItem());
+  ASSERT_EQ(1, CountMovies());
+  const int idRefreshed{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  EXPECT_EQ("New", m_db.GetMovieTitle(idRefreshed));
+  EXPECT_EQ(playlist, item->GetVideoInfoTag()->m_strFileNameAndPath);
+  for (const std::string& file : {disc, playlist, cut.GetPath()})
+  {
+    EXPECT_EQ(idRefreshed, m_db.GetVideoVersionInfo(file).m_idMedia);
+  }
+}
+
+// The new default's own nfo is read, not that of the version it was listed as
+TEST_F(TestVideoInfoScanner, ARefreshReadsTheNfoOfTheNewDefault)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{File(folder, "Film.mkv")};
+  const int idMovie{AddFilm(first)};
+  ASSERT_GT(idMovie, 0);
+  const std::string elsewhere{Folder(m_root, "Cut")};
+  CFileItem version{File(elsewhere, "Film.mkv"), false};
+  File(elsewhere, "Film.nfo", "<movie><title>New</title></movie>");
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          m_db.GetVideoVersionInfo(version.GetPath()).m_idFile));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  const int idRefreshed{m_db.GetVideoVersionInfo(version.GetPath()).m_idMedia};
+  EXPECT_EQ("New", m_db.GetMovieTitle(idRefreshed));
+  EXPECT_EQ(idRefreshed, m_db.GetVideoVersionInfo(first).m_idMedia);
+}
+
+// The disc of the default version is no other file, so an item opened in the file view is still
+// looked up by it
+TEST_F(TestVideoInfoScanner, ARefreshOfADiscInTheFileViewIsStillOfTheDisc)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{BlurayRip(folder)};
+  File(folder, "movie.nfo", "<movie><title>New</title><playlist>800</playlist></movie>");
+  const std::string playlist{URIUtils::GetBlurayPlaylistPath(disc, 800)};
+  const int idMovie{AddFilm(playlist)};
+  ASSERT_GT(idMovie, 0);
+  const auto item{std::make_shared<CFileItem>(disc, false)};
+  ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idMovie));
+
+  ASSERT_TRUE((TestRefreshingJob{item, true, false}.Work(m_db)));
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ("New", item->GetVideoInfoTag()->m_strTitle);
+  EXPECT_EQ(playlist, item->GetVideoInfoTag()->m_strFileNameAndPath);
+}
+
+// Nor is it lost when another movie is on its disc, whose nfo names the playlist of the old default
+TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieOnASharedDiscAfterItsDefaultChanged)
+{
+  UseTestScraper();
+  FilmFound();
+  for (const auto& [name, nfo] :
+       {std::pair{"Full", "<movie><title>New</title><playlist>800</playlist></movie>"},
+        std::pair{"Override",
+                  "<movie override=\"true\"><title>New</title><playlist>800</playlist></movie>"},
+        std::pair{
+            "Later",
+            "<movies><movie><title>New</title><playlist>800</playlist></movie><movie>"
+            "<title>New</title><isdefaultvideoversion>true</isdefaultvideoversion>"
+            "<videoassettitle>Cut</videoassettitle><playlist>801</playlist></movie></movies>"}})
+  {
+    // The default changed while the refresh waited, or in the dialog, which holds the new one then
+    for (const bool isListedAsFirst : {true, false})
+    {
+      SCOPED_TRACE(name);
+      SCOPED_TRACE(isListedAsFirst);
+      const std::string folder{Folder(m_root, name + std::to_string(isListedAsFirst))};
+      const std::string disc{BlurayRip(folder)};
+      const std::string other{URIUtils::GetBlurayPlaylistPath(disc, 803)};
+      const int idOther{AddOtherFilm(other)};
+      ASSERT_GT(idOther, 0);
+      const std::string first{URIUtils::GetBlurayPlaylistPath(disc, 800)};
+      const int idFilm{AddFilm(first)};
+      ASSERT_GT(idFilm, 0);
+      ASSERT_NE(idFilm, idOther);
+      CFileItem version{URIUtils::GetBlurayPlaylistPath(disc, 801), false};
+      ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                     VideoAssetType::VERSION, version));
+      File(folder, "movie.nfo", nfo);
+      const auto item{std::make_shared<CFileItem>(first, false)};
+      ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idFilm));
+      ASSERT_TRUE(
+          m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idFilm,
+                                      m_db.GetVideoVersionInfo(version.GetPath()).m_idFile));
+      if (!isListedAsFirst)
+      {
+        ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idFilm));
+      }
+
+      ASSERT_TRUE((TestRefreshingJob{item, true, false}.Work(m_db)));
+
+      CVideoInfoTag tag;
+      const int idRefreshed{m_db.GetVideoVersionInfo(version.GetPath()).m_idMedia};
+      ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idRefreshed));
+      EXPECT_EQ("New", tag.m_strTitle);
+      EXPECT_EQ(version.GetPath(), tag.m_strFileNameAndPath);
+      EXPECT_EQ(version.GetPath(), item->GetVideoInfoTag()->m_strFileNameAndPath);
+      EXPECT_EQ(idRefreshed, m_db.GetVideoVersionInfo(first).m_idMedia);
+      EXPECT_EQ("Other", m_db.GetMovieTitle(idOther));
+      EXPECT_EQ(idOther, m_db.GetVideoVersionInfo(other).m_idMedia);
+    }
+  }
+}
+
+// The refresh makes the movie a version of another, along with its other version. The item stays
+// the file refreshed.
+TEST_F(TestVideoInfoScanner, ARefreshedMovieThatJoinsAnotherIsStillItsOwnFile)
+{
+  UseTestScraper();
+  GroupSimilarVideosAutomatically();
+  FilmFound();
+  const std::string beside{File(Folder(m_root, "First"), "Film.mkv")};
+  ASSERT_GT(AddFilm(beside), 0);
+  const std::string film{File(Folder(m_root, "Second"), "Film.mkv")};
+  const int idFilm{AddFilm(film)};
+  ASSERT_GT(idFilm, 0);
+  CFileItem version{File(Folder(m_root, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  const auto item{std::make_shared<CFileItem>(film, false)};
+  ASSERT_TRUE(m_db.GetMovieInfo({}, *item->GetVideoInfoTag(), idFilm));
+
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const bool newIsDefault{settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT)};
+  settings->SetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT, false);
+  const bool refreshed{TestRefreshingJob{item, true, false}.Work(m_db)};
+  settings->SetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT, newIsDefault);
+  ASSERT_TRUE(refreshed);
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(film, item->GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_FALSE(item->GetVideoInfoTag()->IsDefaultVideoVersion());
+}
+
+#ifdef HAVE_LIBBLURAY
+// Its nfo makes it a version of a movie elsewhere, which gets the versions it had too
+TEST_F(TestVideoInfoScanner, ARefreshedMovieThatItsNfoMakesAVersionKeepsItsOwnVersions)
+{
+  const int idOther{AddFilm(File(Folder(m_root, "Film Extended (2010)"), "Film.mkv"))};
+  ASSERT_GT(idOther, 0);
+  const std::string disc{BlurayRipOfPlaylist(Folder(m_root, "Film (2010)"), 800)};
+  const int idFilm{AddFilm(disc)};
+  ASSERT_GT(idFilm, 0);
+  CFileItem cut{File(Folder(m_root, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, cut));
+  File(URIUtils::GetDirectory(disc), "index.nfo",
+       R"(<movie><title>Film</title><uniqueid type="tmdb" default="true">100</uniqueid>)"
+       "<videoassettitle>Theatrical</videoassettitle><hasvideoversions>true</hasvideoversions>"
+       "<playlist>800</playlist></movie>");
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(idOther,
+            m_db.GetVideoVersionInfo(URIUtils::GetBlurayPlaylistPath(disc, 800)).m_idMedia);
+  EXPECT_EQ(idOther, m_db.GetVideoVersionInfo(cut.GetPath()).m_idMedia);
+}
+#endif
+
+// The nfo of a disc looked up for the first time makes its second entry the default
+TEST_F(TestVideoInfoScanner, AFirstLookupGivesTheVersionThatTheNfoMakesTheDefault)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string disc{BlurayRip(folder)};
+  File(folder, "movie.nfo",
+       "<movies><movie><title>Film</title><videoassettitle>Theatrical</videoassettitle>"
+       "<playlist>800</playlist></movie><movie><title>Film</title><isdefaultvideoversion>true"
+       "</isdefaultvideoversion><videoassettitle>Extended</videoassettitle><playlist>801"
+       "</playlist></movie></movies>");
+  const auto item{std::make_shared<CFileItem>(disc, false)};
+
+  ASSERT_TRUE((TestRefreshingJob{item, true, false}.Work(m_db)));
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(URIUtils::GetBlurayPlaylistPath(disc, 801),
+            item->GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_TRUE(item->GetVideoInfoTag()->IsDefaultVideoVersion());
+}
 
 // The movie refreshed is as it was listed, as by the information dialog, which a scan may have
 // added extras to since. The database is asked which assets it has.
