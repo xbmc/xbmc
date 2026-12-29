@@ -2,6 +2,8 @@ package @APP_PACKAGE@.interfaces;
 
 import android.hardware.display.DisplayManager;
 
+import @APP_PACKAGE@.Main;
+
 public class XBMCDisplayManagerDisplayListener implements DisplayManager.DisplayListener
 {
   native void _onDisplayAdded(int displayId);
@@ -18,6 +20,7 @@ public class XBMCDisplayManagerDisplayListener implements DisplayManager.Display
   public void onDisplayChanged(int displayId)
   {
     _onDisplayChanged(displayId);
+    Main.MainActivity.handleDisplayChanged();
   }
 
   @Override
