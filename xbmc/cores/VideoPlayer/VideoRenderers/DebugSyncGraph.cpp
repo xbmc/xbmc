@@ -1,0 +1,144 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "DebugSyncGraph.h"
+
+#include "DebugEvents.h"
+#include "DebugInfo.h"
+#include "DebugInterval.h"
+#include "utils/StringUtils.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace
+{
+constexpr auto SAMPLE_INTERVAL = std::chrono::seconds(1);
+// Longer gaps mean the overlay was hidden, so the history would have a hole
+constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
+// Between the samples of the Threads and Cores lines, see DebugThreadUsage.cpp
+constexpr auto SAMPLE_PHASE = std::chrono::milliseconds(200);
+
+constexpr uint32_t COLOR_ZERO = 0x73FFFFFF;
+
+// The scale and colours when audio is resampled, which has no limit for corrections
+constexpr float DEFAULT_LIMIT_MS = 50.0f;
+// The plot goes this far beyond the limit
+constexpr float RANGE = 1.5f;
+} // namespace
+
+void CDebugSyncGraph::Update(const DEBUG_INFO_AUDIO_SYNC& sync, Clock::time_point now)
+{
+  if (now < m_nextSample)
+    return;
+
+  using KODI::DEBUG_EVENTS::Graph;
+  const uint8_t events = KODI::DEBUG_EVENTS::Take(Graph::AUDIO_SYNC) &
+                         ~static_cast<uint8_t>(KODI::DEBUG_EVENTS::DIALOG);
+  if (now - m_lastSample > MAX_SAMPLE_GAP)
+  {
+    // The first call only starts the first second
+    m_history.clear();
+    m_lastSample = now;
+    m_nextSample = now + SAMPLE_PHASE;
+    m_corrections = sync.corrections;
+    return;
+  }
+  m_lastSample = now;
+  m_nextSample = KODI::DEBUG_INTERVAL::Next(m_nextSample, now, SAMPLE_INTERVAL);
+
+  // A new stream counts from zero again
+  const bool corrected = sync.corrections > m_corrections;
+  m_corrections = sync.corrections;
+  m_limitMs = sync.limitMs;
+  // After a correction the error is near zero, so that second shows the one that was corrected
+  m_history.push_back({corrected ? sync.correctedMs : sync.errorMs, corrected, events});
+  if (m_history.size() > CDebugPlot::HISTORY_SAMPLES)
+    m_history.erase(m_history.begin());
+  m_changed = true;
+}
+
+CSize CDebugSyncGraph::Prepare(const CRect& view, float size, float maxScale, float maxHeight)
+{
+  if (m_history.empty())
+    return {};
+  return m_plot.Prepare(view, size, maxScale, maxHeight, m_changed,
+                        [this]() -> CDebugPlot::DrawFunction
+                        {
+                          return [history = m_history, limitMs = m_limitMs,
+                                  corrections = m_corrections](CDebugPlot::Canvas& canvas)
+                          { Draw(canvas, history, limitMs, corrections); };
+                        });
+}
+
+void CDebugSyncGraph::Reset()
+{
+  m_plot.Reset();
+  m_lastSample = {};
+  m_nextSample = {};
+  m_history = {};
+  m_corrections = 0;
+  m_changed = false;
+}
+
+void CDebugSyncGraph::Draw(CDebugPlot::Canvas& canvas,
+                           const std::vector<Sample>& history,
+                           float limitMs,
+                           int corrections)
+{
+  const bool hasLimit = limitMs > 0.0f;
+  if (!hasLimit)
+    limitMs = DEFAULT_LIMIT_MS;
+  const auto share = [limitMs](float ms) { return 0.5f + ms / (2 * RANGE * limitMs); };
+
+  // What the newest measurement was and how often the player corrected its clock
+  const auto latest = std::find_if(history.rbegin(), history.rend(),
+                                   [](const Sample& sample) { return sample.errorMs.has_value(); });
+  canvas.Header(latest == history.rend() ? "A/V -"
+                                         : StringUtils::Format("A/V {:+.0f} ms", *latest->errorMs),
+                StringUtils::Format("{} fixed", corrections));
+
+  canvas.Line(share(0.0f), COLOR_ZERO);
+  canvas.Label(share(0.0f), "0");
+  if (hasLimit)
+  {
+    for (const float limit : {limitMs, -limitMs})
+    {
+      canvas.DashedLine(share(limit));
+      canvas.Label(share(limit), StringUtils::Format("{:+.0f}", limit));
+    }
+  }
+
+  // Corrections and events through the second they happened in, below the curve
+  for (size_t i = 0; i < history.size(); ++i)
+  {
+    if (history[i].corrected || history[i].events)
+      canvas.Mark(i, history.size(),
+                  history[i].corrected ? CDebugPlot::COLOR_HIGH
+                                       : KODI::DEBUG_EVENTS::Color(history[i].events));
+  }
+
+  // Up to half the limit is fine, from the limit on the player corrects its clock
+  const auto color = [](float value)
+  {
+    const float error = std::abs(value - 0.5f) * 2 * RANGE;
+    if (error > 1.0f)
+      return CDebugPlot::COLOR_HIGH;
+    return error > 0.5f ? CDebugPlot::COLOR_MEDIUM : CDebugPlot::COLOR_LOW;
+  };
+  for (size_t i = 0; i < history.size(); ++i)
+  {
+    if (!history[i].errorMs)
+      continue;
+    // The curve starts over where nothing was measured
+    const bool joined = i > 0 && history[i - 1].errorMs;
+    canvas.Curve(i, history.size(), joined, joined ? share(*history[i - 1].errorMs) : 0.0f,
+                 share(*history[i].errorMs), color);
+  }
+}
