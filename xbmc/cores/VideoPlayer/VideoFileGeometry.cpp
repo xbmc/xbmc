@@ -217,7 +217,8 @@ bool CVideoFileGeometry::CanMeasure(const CFileItem& fileItem)
 SampledGeometry CVideoFileGeometry::ExtractContentGeometry(const CFileItem& fileItem,
                                                            const SamplingParams& sampling,
                                                            const CombinerParams& combining,
-                                                           const std::function<bool()>& cancelled)
+                                                           const std::function<bool()>& cancelled,
+                                                           unsigned int fileFlags)
 {
   SampledGeometry scan;
 
@@ -227,8 +228,8 @@ SampledGeometry CVideoFileGeometry::ExtractContentGeometry(const CFileItem& file
   const std::string redactPath = CURL::GetRedacted(fileItem.GetPath());
   const auto start = std::chrono::steady_clock::now();
 
-  std::optional<VideoDecodeSession> session =
-      OpenVideoDecodeSession(fileItem, CODEC_FORCE_SOFTWARE | CODEC_EXPORT_FILM_GRAIN, redactPath);
+  std::optional<VideoDecodeSession> session = OpenVideoDecodeSession(
+      fileItem, CODEC_FORCE_SOFTWARE | CODEC_EXPORT_FILM_GRAIN, redactPath, fileFlags);
   if (!session)
     return scan;
 
