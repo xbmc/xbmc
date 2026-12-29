@@ -845,8 +845,8 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
 
           if (info.sourceBytes > 0)
           {
-            m_debugNetwork.Update(info.sourceBytes, info.sourceReadTime, info.sourceIdle,
-                                  info.fileRate);
+            m_debugNetwork.Update(info.sourceBytes, info.sourceTimedBytes, info.sourceReadTime,
+                                  info.sourceIdle, info.fileRate);
             info.network = m_debugNetwork.GetSummary();
             info.networkState = m_debugNetwork.GetState();
           }

@@ -40,6 +40,7 @@ double Mbits(double bytesPerSecond)
 } // namespace
 
 void CDebugNetwork::Update(uint64_t bytes,
+                           uint64_t timedBytes,
                            std::chrono::nanoseconds readTime,
                            bool idle,
                            double fileRate,
@@ -50,10 +51,12 @@ void CDebugNetwork::Update(uint64_t bytes,
     Reset();
   m_now = now;
   m_fileRate = fileRate;
+  if (timedBytes >= MEASURE_BYTES && readTime > 0ns)
+    m_average = static_cast<double>(timedBytes) / std::chrono::duration<double>(readTime).count();
   if (!m_started)
   {
     m_started = true;
-    m_bytes = bytes;
+    m_timedBytes = timedBytes;
     m_readTime = readTime;
     m_start = now;
     m_lastBytes = bytes;
@@ -70,14 +73,14 @@ void CDebugNetwork::Update(uint64_t bytes,
 
   const auto elapsed = now - m_start;
   const auto reading = readTime - m_readTime;
-  if (elapsed < MEASURE_TIME || bytes - m_bytes < MEASURE_BYTES || reading <= 0ns)
+  if (elapsed < MEASURE_TIME || timedBytes - m_timedBytes < MEASURE_BYTES || reading <= 0ns)
     return;
 
-  m_measurements.push_back(
-      {now, static_cast<double>(bytes - m_bytes) / std::chrono::duration<double>(reading).count()});
+  m_measurements.push_back({now, static_cast<double>(timedBytes - m_timedBytes) /
+                                     std::chrono::duration<double>(reading).count()});
   m_busy = std::min(1.0, std::chrono::duration<double>(reading) /
                              std::chrono::duration<double>(elapsed));
-  m_bytes = bytes;
+  m_timedBytes = timedBytes;
   m_readTime = readTime;
   m_start = now;
 }
@@ -99,6 +102,13 @@ std::string CDebugNetwork::GetSummary() const
       text += StringUtils::Format(" · file needs {:.1f} Mb/s", Mbits(m_fileRate));
     text += StringUtils::Format(" · reading {:.0f}% of the time", m_busy * 100);
   }
+  else if (m_average > 0.0)
+  {
+    // Nothing was measured lately, e.g. as the cache is full
+    text = StringUtils::Format("{:.0f} Mb/s on average", Mbits(m_average));
+    if (m_fileRate > 0.0)
+      text += StringUtils::Format(" · file needs {:.1f} Mb/s", Mbits(m_fileRate));
+  }
   if (m_started && m_now - m_lastData > STALL_TIME)
     text +=
         StringUtils::Format("{}{}no data for {:.0f} s{}", text.empty() ? "" : " · ", ASS_HIGH,
@@ -111,8 +121,7 @@ DEBUG_INFO_NETWORK CDebugNetwork::GetState() const
   DEBUG_INFO_NETWORK state;
   state.cached = m_started;
   state.fileRate = m_fileRate;
-  if (!m_measurements.empty())
-    state.rate = m_measurements.back().rate;
+  state.rate = m_measurements.empty() ? m_average : m_measurements.back().rate;
   for (const Measurement& measurement : m_measurements)
   {
     if (m_now - measurement.time <= STATE_WINDOW &&

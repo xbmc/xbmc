@@ -23,10 +23,13 @@ public:
   using Clock = std::chrono::steady_clock;
 
   //! Call regularly while the overlay is shown
-  //! bytes and readTime: read from the source so far, and the time spent waiting for it
+  //! bytes: read from the source so far
+  //! timedBytes and readTime: the part of them that tells the speed, and the time it took. Without
+  //! what the source had already sent while nothing was read.
   //! idle: whether nothing is read on purpose, e.g. as the cache has no room
   //! fileRate: the file's average in bytes per second, 0 if not known
   void Update(uint64_t bytes,
+              uint64_t timedBytes,
               std::chrono::nanoseconds readTime,
               bool idle,
               double fileRate,
@@ -46,7 +49,8 @@ private:
   };
   std::deque<Measurement> m_measurements;
   bool m_started{false};
-  uint64_t m_bytes{0}; //!< at the start of the current measurement
+  double m_average{0.0}; //!< bytes per second since the file was opened, 0 if not known
+  uint64_t m_timedBytes{0}; //!< at the start of the current measurement
   std::chrono::nanoseconds m_readTime{0};
   Clock::time_point m_start;
   uint64_t m_lastBytes{0};

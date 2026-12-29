@@ -82,7 +82,8 @@ struct DEBUG_INFO_PLAYER
   DEBUG_INFO_AUDIO_SYNC audioSync;
   // For the network line
   uint64_t sourceBytes{0}; //!< read from the file's source, 0 without a file cache
-  std::chrono::nanoseconds sourceReadTime{0}; //!< spent in those reads
+  uint64_t sourceTimedBytes{0}; //!< the part of them that tells the speed
+  std::chrono::nanoseconds sourceReadTime{0}; //!< spent reading that part
   double fileRate{0.0}; //!< the file's average in bytes per second, 0 if not known
   int seeks{0}; //!< finished ones
   bool seeking{false}; //!< one is running

@@ -6410,6 +6410,7 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.cache_bytes = status.forward;
     state.cache_rate = status.currate;
     state.cache_source_bytes = status.sourceBytes;
+    state.cache_source_timed_bytes = status.sourceTimedBytes;
     state.cache_source_time = status.sourceReadTime;
     const int64_t length = m_pInputStream->GetLength();
     // The whole file is read, also the parts that are cut out and missing in timeMax
@@ -6427,6 +6428,7 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.cache_bytes = 0;
     state.cache_rate = 0;
     state.cache_source_bytes = 0;
+    state.cache_source_timed_bytes = 0;
     state.cache_source_time = 0;
     state.cache_file_rate = 0.0;
     state.cache_source_idle = false;
@@ -6669,6 +6671,7 @@ void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
     info.cacheTime = m_State.cache_time;
     info.readRate = m_State.cache_rate;
     info.sourceBytes = m_State.cache_source_bytes;
+    info.sourceTimedBytes = m_State.cache_source_timed_bytes;
     info.sourceReadTime = std::chrono::nanoseconds(m_State.cache_source_time);
     info.fileRate = m_State.cache_file_rate;
     info.sourceIdle = m_State.cache_source_idle;

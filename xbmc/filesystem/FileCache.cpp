@@ -15,6 +15,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/Thread.h"
+#include "utils/URIUtils.h"
 #include "utils/log.h"
 
 #include <mutex>
@@ -25,6 +26,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <inttypes.h>
 #include <memory>
 #include <stdexcept>
@@ -37,6 +39,11 @@ using namespace XFILE;
 
 namespace
 {
+// Not more than this waits in the system's and curl's buffers after a pause
+constexpr int64_t MAX_SENT_AHEAD = 8 * 1024 * 1024;
+// A read that takes this long had to wait for the source
+constexpr auto SOURCE_WAIT = std::chrono::milliseconds(5);
+
 class CFileCacheSource final : public IFileCacheSource
 {
 public:
@@ -247,9 +254,13 @@ bool CFileCache::Open(const CURL& url)
   m_writeRateActual = 0;
   m_writeRateLowSpeed = 0;
   m_sourceBytes = 0;
+  m_sourceTimedBytes = 0;
   m_sourceReadTime = 0;
   m_sourceIdle = false;
   m_sourceEnd = false;
+  const std::string source = url.Get();
+  m_sourceSendsAhead =
+      URIUtils::IsHTTP(source) || URIUtils::IsDAV(source) || URIUtils::IsFTP(source);
   m_bFilling = true;
   m_sourcePositionValid = true;
   m_seekEvent.Reset();
@@ -287,6 +298,8 @@ void CFileCache::Process()
   const bool useAdaptativeReadFactor = (readFactor < 1.0f);
 
   CWriteRate limiter;
+  int64_t sentAhead =
+      0; // bytes that may have come in during a pause, which say nothing about speed
   CWriteRate average;
 
   // A source read failure no later read has recovered from, so the end of
@@ -425,14 +438,24 @@ void CFileCache::Process()
     ssize_t iRead = 0;
     if (maxSourceRead > 0)
     {
-      m_sourceIdle = false;
+      if (m_sourceIdle.exchange(false) && m_sourceSendsAhead)
+        sentAhead = MAX_SENT_AHEAD;
       const auto readStart = std::chrono::steady_clock::now();
       iRead = m_source->Read(buffer.get(), maxSourceRead);
-      m_sourceReadTime += std::chrono::duration_cast<std::chrono::nanoseconds>(
-                              std::chrono::steady_clock::now() - readStart)
-                              .count();
+      const auto readTime = std::chrono::steady_clock::now() - readStart;
       if (iRead > 0)
         m_sourceBytes += iRead;
+      if (sentAhead > 0)
+      {
+        // A read that had to wait has used up what was sent ahead
+        sentAhead = readTime >= SOURCE_WAIT ? 0 : sentAhead - std::max<int64_t>(iRead, 0);
+      }
+      else
+      {
+        m_sourceReadTime += std::chrono::duration_cast<std::chrono::nanoseconds>(readTime).count();
+        if (iRead > 0)
+          m_sourceTimedBytes += iRead;
+      }
     }
     if (iRead < 0)
       sourceReadFailed = true;
@@ -797,6 +820,7 @@ int CFileCache::IoControl(IOControl request, void* param)
     status->currate = m_writeRateActual;
     status->lowrate = m_writeRateLowSpeed.exchange(0); // Reset low speed condition
     status->sourceBytes = m_sourceBytes;
+    status->sourceTimedBytes = m_sourceTimedBytes;
     status->sourceReadTime = m_sourceReadTime;
     status->sourceIdle = m_sourceIdle;
     status->sourceEnd = m_sourceEnd;
