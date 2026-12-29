@@ -1621,6 +1621,41 @@ CVideoInfoScanner::~CVideoInfoScanner()
       tag->GetAssetInfo().SetTitle(editionFromFilename);
   }
 
+  // A movie refreshed in place stays on its file. What an nfo holds of another playlist of the disc
+  // isn't that file's. Nor is what it holds without a playlist, where that is the disc's own file
+  // and the library has something else on that.
+  void StayOnFile(CFileItem& item, bool isDiscStored)
+  {
+    if (const int playlist{item.GetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
+        (playlist > -1 || isDiscStored) &&
+        playlist != URIUtils::GetBlurayPlaylistFromPath(item.GetDynPath()))
+    {
+      CVideoInfoTag& tag{*item.GetVideoInfoTag()};
+      tag.m_streamDetails.Reset();
+      tag.m_contentGeometry.Set({});
+      tag.ResetPlayCount();
+      tag.m_lastPlayed.Reset();
+      tag.m_dateAdded.Reset();
+      tag.SetResumePoint(CBookmark());
+      tag.GetAssetInfo().SetTitle({});
+    }
+    item.ClearProperty(ITEM::PROPERTY::BLURAY_PLAYLIST);
+  }
+
+  // Puts an entry of the nfo of a movie refreshed in place on the file it is about: a playlist of
+  // the disc that the movie's file is on, or without one that file, unless it is a playlist, as the
+  // entry is the disc's then.
+  // Returns false if it is about neither.
+  bool PlaceDiscEntry(CFileItem& item, const std::string& file, int playlist)
+  {
+    const bool isPlaylist{URIUtils::IsBlurayPath(file)};
+    if (playlist < 0 ? isPlaylist
+                     : !isPlaylist && !URIUtils::IsDiscImage(file) && !URIUtils::IsBDFile(file))
+      return false;
+    item.SetDynPath(playlist < 0 ? file : URIUtils::GetBlurayPlaylistPath(file, playlist));
+    return true;
+  }
+
   // Whether a path points at a disc in any of the forms one takes - an image, a BDMV/VIDEO_TS
   // structure or a bluray:// playlist.
   bool IsDisc(const std::string& path)
@@ -1697,8 +1732,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // A movie already in the library keeps its details.
     // This means adding a version to an existing nfo is not processed but
     // this doesn't cause a hash change anyway. A refresh will re-read.
-    if (m_database.HasMovieInfo(pItem->GetDynPath()))
+    if (m_movieInPlace < 0 && m_database.HasMovieInfo(pItem->GetDynPath()))
       return InfoRet::HAVE_ALREADY;
+
+    // For a movie refreshed in place on a playlist: whether the library has the disc itself too
+    const bool isDiscStored{
+        m_movieInPlace > 0 && URIUtils::IsBlurayPath(pItem->GetDynPath()) &&
+        m_database.GetVideoVersionInfo(URIUtils::GetDiscFile(pItem->GetDynPath())).IsAsset()};
 
     if (m_handle)
       m_handle->SetText(pItem->GetMovieName(bDirNames));
@@ -1724,18 +1764,22 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
 
     // Handle sets, filename-derived edition, bluray playlist(s) (if any) and add to the library
-    const auto HandleMovieSetAndVersions = [this, pItem, &info2, bDirNames, useLocal,
+    const auto HandleMovieSetAndVersions = [this, pItem, &info2, bDirNames, useLocal, isDiscStored,
                                             &editionFromFilename]() -> InfoRet
     {
       if (UpdateSetInTag(*pItem->GetVideoInfoTag()) && !AddSet(pItem->GetVideoInfoTag()->m_set))
         return InfoRet::INFO_ERROR;
 
-      ApplyEdition(pItem, editionFromFilename);
-
       // Determine bluray playlist(s) (if possible)
       // Also populates streamdetails if playlist(s) found
       CFileItemList blurayItems;
-      ResolveBlurayPlaylist(pItem, blurayItems);
+      if (m_movieInPlace < 0)
+      {
+        ApplyEdition(pItem, editionFromFilename);
+        ResolveBlurayPlaylist(pItem, blurayItems);
+      }
+      else
+        StayOnFile(*pItem, isDiscStored);
       if (!blurayItems.IsEmpty())
         return AddBlurayPlaylistVersions(blurayItems, info2, bDirNames, useLocal);
 
@@ -1782,6 +1826,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
       int movieId{-1};
       bool mergedIntoExistingMovie{false};
       item.SetProperty("from_nfo", true);
+      if (m_movieInPlace > 0)
+        StayOnFile(item, isDiscStored);
 
       // Only an export's nfo adding the movie is the record of its extras; a refresh reads it again
       const bool restoring{!m_deferMovieExtras &&
@@ -1798,7 +1844,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         ResolveBlurayStack(&item, false);
 
       CVideoInfoTag* tag{item.GetVideoInfoTag()};
-      if (tag->HasVideoVersions())
+      if (m_movieInPlace < 0 && tag->HasVideoVersions())
       {
         // See if movie already in library
         CFileItemList items;
@@ -1826,7 +1872,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
       // Existing movie cannot be found or is not version - add it
       if (movieId < 0)
       {
-        ApplyEdition(&item, editionFromFilename);
+        if (m_movieInPlace < 0)
+          ApplyEdition(&item, editionFromFilename);
 
         movieId = static_cast<int>(AddVideo(&item, info2, bDirNames, true));
         if (movieId < 0)
@@ -1842,8 +1889,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
       if (tag->IsDefaultVideoVersion())
         defaultVersionFileId = tag->m_iFileId; // Updated in AddMovie()
 
+      // The item is on the file of the last entry below
+      const std::string movieFile{item.GetDynPath()};
+
       // The files of the movie and of the entries placed on its stack
-      std::set<std::string> stackEntryFiles{item.GetDynPath()};
+      std::set<std::string> stackEntryFiles{movieFile};
 
       // Look for versions and extras (ie. subsequent <movie> entries in the .nfo file), each
       // marked by its <videoassettype>. Reuse the loader.
@@ -1886,6 +1936,28 @@ CVideoInfoScanner::~CVideoInfoScanner()
           continue;
         }
 
+        // While a movie is refreshed in place, each movie on the disc keeps its files: another's
+        // aren't taken as a version, and this one's own isn't made an extra, or it would have no
+        // version
+        if (m_movieInPlace > 0)
+        {
+          if (stackPath.empty() && !PlaceDiscEntry(item, movieFile, loader->GetBlurayPlaylist()))
+            continue;
+          if (const VideoAssetInfo asset{m_database.GetVideoVersionInfo(item.GetDynPath())};
+              asset.IsAsset())
+          {
+            // The entry of a stack is never on the movie's own file, though a stack of the discs
+            // themselves is found by it
+            if (asset.m_idMedia != movieId ||
+                (stackPath.empty() && tag->GetAssetInfo().GetType() == VideoAssetType::EXTRA &&
+                 m_database.IsDefaultVideoVersion(asset.m_idFile)))
+              continue;
+            // Without a title it would lose the name it has
+            if (tag->GetAssetInfo().GetTitle().empty())
+              tag->GetAssetInfo().SetTitle(asset.m_assetTypeName);
+          }
+        }
+
         // Keep properties only if advancedsettings.xml says so
         if (!m_advancedSettings->m_bVideoLibraryImportWatchedState)
           tag->ResetPlayCount();
@@ -1904,8 +1976,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
           defaultVersionFileId = tag->m_iFileId; // Updated in AddVideoAsset()
       }
 
-      // Set default version
-      if (defaultVersionFileId > -1)
+      // Set default version, which a movie refreshed in place keeps
+      if (defaultVersionFileId > -1 && m_movieInPlace < 0)
         m_database.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId,
                                           defaultVersionFileId);
 
@@ -2493,6 +2565,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
       pItem->SetDynPath(path);
     }
 
+    // The edition that an nfo gives a movie refreshed in place. Reading the playlist below calls
+    // one without it the standard edition.
+    const std::string editionInPlace{
+        m_movieInPlace > 0 ? pItem->GetVideoInfoTag()->GetAssetInfo().GetTitle() : std::string{}};
+
     // A bluray:// path means a playlist has been chosen, so get details here (if not present)
     // An episode is matched against the disc, as its playlist may hold other episodes too
     if (!libraryImport && URIUtils::IsBlurayPath(path) &&
@@ -2693,7 +2770,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       // Deal with 'Disc n' subdirectories
       // Unless dealing with a full nfo or a library import, in which case the title and set are
       // taken from there already. Only occurs on first addition of the movie.
-      const bool newMovie{m_database.GetMovieId(path) < 0};
+      const bool newMovie{m_movieInPlace > 0 || m_database.GetMovieId(path) < 0};
       if (newMovie && !libraryImport && !pItem->GetProperty("from_nfo").asBoolean(false) &&
           !pItem->IsStack())
       {
@@ -2724,7 +2801,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
         }
       }
 
-      lResult = m_database.SetDetailsForMovie(movieDetails, art);
+      if (m_movieInPlace < 0 || m_database.DeleteDetailsForMovie(m_movieInPlace))
+        lResult = m_database.SetDetailsForMovie(movieDetails, art, m_movieInPlace);
+      // Its edition is stored along with a movie only when that is added
+      if (const int idEdition{lResult > 0 ? m_database.AddOrValidateVideoVersionType(
+                                                editionInPlace, VideoAssetType::VERSION)
+                                          : -1};
+          idEdition > 0)
+        m_database.SetVideoVersion(m_database.GetFileIdByMovie(m_movieInPlace), idEdition);
       movieDetails.m_iDbId = lResult;
       movieDetails.SetMediaType(MEDIA::TYPE::MOVIE);
 
