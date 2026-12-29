@@ -102,7 +102,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
   #     rather than silently aborting.
   #
   # Release mode: Emscripten/CMake defaults, which disable assertions in
-  # optimized builds.
+  # optimized builds, but compiled for size.
   # ---------------------------------------------------------------------------
   if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_compile_options(-g -O0)
@@ -115,6 +115,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
       "SHELL:--source-map-base=http://localhost:8080/"
     )
     message(STATUS "WASM: Debug build — SAFE_HEAP + DWARF symbols + source maps enabled")
+  elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
+    # Not for linking: emcc -Os removes symbols that only binary add-ons import.
+    add_compile_options(-Os)
   endif()
 
   if(ENABLE_WASM_PROFILING)
