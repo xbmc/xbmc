@@ -25500,7 +25500,7 @@ msgctxt "#39221"
 msgid "Play videos through the browser's own video player when it supports the format. It can decode in hardware and show HDR on an HDR display, but Kodi's video settings do not apply to it."
 msgstr ""
 
-#empty strings from id 39222 to 39899
+#empty strings from id 39222 to 39699
 
 #: system/settings/settings.xml
 msgctxt "#39700"
@@ -25649,7 +25649,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#39733"
-msgid "Size of the CPU and frame time graphics."
+msgid "Size of the CPU, frame time, A/V sync and network graphics."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25659,7 +25659,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#39735"
-msgid "Corner of the CPU and frame time graphics. In the text's corner they move to the other side."
+msgid "Corner of the CPU, frame time, A/V sync and network graphics. In the text's corner they move to the other side."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25759,7 +25759,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#39764"
-msgid "Height of the frame size graph in percent of the video height, or Fit below the text to fill the space below the debug text."
+msgid "Height of the frame size graph in percent of the screen height, or Fit below the text to fill the space below the debug text."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25769,7 +25769,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#39766"
-msgid "Colour I, P and B frames. Parses every frame while the graph is shown."
+msgid "Colour I, P and B frames. While the frame size graph is switched on, every video frame is parsed, also while the Player Debug Info is closed."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25836,7 +25836,7 @@ msgstr ""
 #. Description of setting with label #39775 "Preset"
 #: system/settings/settings.xml
 msgctxt "#39776"
-msgid "Sets the lines and graphics for a purpose. Changing one of them afterwards switches to Custom. The layout, the graph's look and the recording stay as they are."
+msgid "Sets the lines and graphics for a purpose. Presets with the frame size graph also switch on its frame types. Changing one of them afterwards switches to Custom. The layout, the rest of the graph's look and the recording stay as they are."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25966,6 +25966,8 @@ msgstr ""
 msgctxt "#39799"
 msgid "Shows the names of the lines that a playback problem can be seen in with a colour: red when playback suffers now, orange when it may. The problems are those of the line Verdict, which doesn't have to be shown."
 msgstr ""
+
+#empty strings from id 39800 to 39899
 
 #. List formatting: pattern used to join a list of exactly two items, e.g. "A and B"
 #. STR_LIST_AND_TWO
