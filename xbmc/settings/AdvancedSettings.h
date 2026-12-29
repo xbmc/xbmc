@@ -16,6 +16,7 @@
 #include "utils/RegExp.h"
 #include "utils/SortUtils.h"
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -226,12 +227,13 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     bool m_DXVACheckCompatibility;
     bool m_DXVACheckCompatibilityPresent;
     int  m_videoFpsDetect;
-    bool m_videoDebugGraph;
+    // Read by the decoder threads during playback
+    std::atomic<bool> m_videoDebugGraph;
     bool m_videoDebugGraphLogScale;
     bool m_videoDebugGraphSweep;
-    bool m_videoDebugGraphFrameTypes;
+    std::atomic<bool> m_videoDebugGraphFrameTypes;
     int m_videoDebugGraphHeight; //!< percent of the video height
-    int m_videoDebugGraphAudio; //!< 0 off, 1 overlay, 2 band
+    std::atomic<int> m_videoDebugGraphAudio; //!< 0 off, 1 overlay, 2 band
     //! Record every frame to a file while the player debug overlay is shown
     bool m_videoDebugRecord;
     float m_gamesPacingMarginMs;

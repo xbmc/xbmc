@@ -1089,11 +1089,11 @@ void CRenderManager::UpdateRecording()
       "frames={} "
       "textsize={}% "
       "textpos={} graphicssize={}% graphicspos={}",
-      advancedSettings->m_videoDebugLines, advancedSettings->m_videoDebugGraph,
+      advancedSettings->m_videoDebugLines, advancedSettings->m_videoDebugGraph.load(),
       advancedSettings->m_videoDebugGraphLogScale ? "log" : "lin",
       advancedSettings->m_videoDebugGraphSweep ? "sweep" : "scroll",
-      advancedSettings->m_videoDebugGraphHeight, advancedSettings->m_videoDebugGraphFrameTypes,
-      advancedSettings->m_videoDebugGraphAudio, advancedSettings->m_videoDebugThreadsGraph,
+      advancedSettings->m_videoDebugGraphHeight, advancedSettings->m_videoDebugGraphFrameTypes.load(),
+      advancedSettings->m_videoDebugGraphAudio.load(), advancedSettings->m_videoDebugThreadsGraph,
       advancedSettings->m_videoDebugSystemGraph, advancedSettings->m_videoDebugSyncGraph,
       advancedSettings->m_videoDebugNetworkGraph, advancedSettings->m_videoDebugThreads,
       advancedSettings->m_videoDebugThreadsCores, advancedSettings->m_videoDebugSystem,

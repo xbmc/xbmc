@@ -261,6 +261,7 @@ void CVideoPlayerAudio::UpdatePlayerInfo()
   if (m_synctype == SYNC_RESAMPLE)
     info.resampleRatio = m_audioSink.GetResampleRatio();
   info.passthrough = m_pAudioCodec && m_pAudioCodec->NeedPassthrough();
+  info.channels = m_streaminfo.channels;
 
   {
     std::unique_lock lock(m_info_section);
@@ -859,7 +860,7 @@ std::string CVideoPlayerAudio::GetOutputInfo()
   if (!info.passthrough)
   {
     text += StringUtils::Format(" · from {}, {} channels", m_processInfo.GetAudioDecoderName(),
-                                GetAudioChannels());
+                                info.channels);
     const int sourceRate = m_processInfo.GetAudioSampleRate();
     if (sourceRate > 0 && sourceRate != static_cast<int>(rate))
       text += StringUtils::Format(", resampled from {:g} kHz", sourceRate / 1000.0);

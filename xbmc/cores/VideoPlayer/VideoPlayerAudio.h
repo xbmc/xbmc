@@ -131,6 +131,7 @@ protected:
     double correctedError = 0.0;
     double delay = 0.0; //!< until a packet added now is heard
     bool passthrough = false;
+    int channels = 0; //!< of the decoded audio
   };
 
   mutable CCriticalSection m_info_section;
