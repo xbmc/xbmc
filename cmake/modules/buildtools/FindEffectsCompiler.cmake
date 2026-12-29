@@ -6,7 +6,7 @@
 #
 #   windows::FXC - The FXC compiler
 
-if(NOT windows::FXC)
+if(NOT TARGET windows::FXC)
   find_program(FXC_EXECUTABLE fxc
               PATHS
                 "[HKEY_LOCAL_MACHINE\\SOFTWARE\\Wow6432Node\\Microsoft\\Microsoft SDKs\\Windows\\v10.0;InstallationFolder]/bin/x86"

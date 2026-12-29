@@ -64,7 +64,7 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
   if(NOT ${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
     find_package(PkgConfig ${SEARCH_QUIET})
 
-    if(PKG_CONFIG_FOUND AND NOT (WIN32 OR WINDOWSSTORE))
+    if(PKG_CONFIG_FOUND AND NOT (WIN32 OR WINDOWS_STORE))
       pkg_check_modules(brotlicommon libbrotlicommon${PC_${CMAKE_FIND_PACKAGE_NAME}_FIND_SPEC} ${SEARCH_QUIET} IMPORTED_TARGET)
       if(TARGET PkgConfig::brotlicommon)
         set(brotli_VERSION ${brotlicommon_VERSION})
@@ -125,7 +125,7 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
       # We are building as a requirement, so set LIB_BUILD property to allow calling
       # modules to know we will be building, and they will want to rebuild as well.
       # Property must be set on actual TARGET and not the ALIAS
-      set_target_properties(${aliased_target} PROPERTIES LIB_BUILD ON)
+      set_target_properties(LIBRARY::brotlidec PROPERTIES LIB_BUILD ON)
     endif()
 
     ADD_MULTICONFIG_BUILDMACRO()

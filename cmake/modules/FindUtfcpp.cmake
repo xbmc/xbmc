@@ -14,7 +14,7 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
 
   macro(buildmacroUtfcpp)
     # Install headeronly lib
-    set(CMAKE_ARGS -DUMMYARGS=ON)
+    set(CMAKE_ARGS -DDUMMYARGS=ON)
 
     set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_INTERFACE_LIB TRUE)
     set(BUILD_BYPRODUCTS ${DEPENDS_PATH}/include/utf8cpp/utf8.h)
