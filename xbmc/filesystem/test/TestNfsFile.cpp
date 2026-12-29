@@ -990,6 +990,25 @@ TEST_F(TestNfsListing, AListingGivesASubfoldersTimeAsTheServerHasItNow)
   EXPECT_GT(ListedTime("Folder"), before);
 }
 
+TEST_F(TestNfsListing, WritingOverAFileReplacesItsContent)
+{
+  if (!URIUtils::IsProtocol(m_write, "nfs"))
+    GTEST_SKIP() << "KODI_TEST_NFS_WRITE_ROOT isn't NFS";
+
+  const std::string url{URIUtils::AddFileToFolder(m_write, "file.txt")};
+  for (const std::string content : {"the first content", "the second"})
+  {
+    XFILE::CFile file;
+    ASSERT_TRUE(file.OpenForWrite(url, true));
+    EXPECT_EQ(static_cast<ssize_t>(content.size()), file.Write(content.data(), content.size()));
+    file.Close();
+
+    std::vector<uint8_t> read;
+    file.LoadFile(url, read);
+    EXPECT_EQ(content, std::string(read.begin(), read.end()));
+  }
+}
+
 namespace
 {
 //! Each 8 bytes of a test file hold their own offset

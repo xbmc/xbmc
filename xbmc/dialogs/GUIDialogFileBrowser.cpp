@@ -223,7 +223,7 @@ bool CGUIDialogFileBrowser::OnMessage(CGUIMessage& message)
           else
             strPath = (*m_vecItems)[iItem]->GetPath();
 
-          std::string strTest = URIUtils::AddFileToFolder(strPath, "1");
+          std::string strTest = URIUtils::AddFileToFolder(strPath, StringUtils::CreateUUID());
           CFile file;
           if (file.OpenForWrite(strTest,true))
           {
