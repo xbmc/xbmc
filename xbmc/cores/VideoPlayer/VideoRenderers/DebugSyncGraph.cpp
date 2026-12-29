@@ -134,6 +134,13 @@ void CDebugSyncGraph::Draw(CDebugPlot::Canvas& canvas,
       return CDebugPlot::COLOR_HIGH;
     return error > 0.5f ? CDebugPlot::COLOR_MEDIUM : CDebugPlot::COLOR_LOW;
   };
+  if (hasLimit && latest != history.rend())
+  {
+    const float used = std::abs(*latest->errorMs) / limitMs;
+    canvas.Bar(used, StringUtils::Format("{:.0f}%", std::min(used * 100, 999.0f)),
+               color(share(*latest->errorMs)));
+  }
+
   for (size_t i = 0; i < history.size(); ++i)
   {
     if (!history[i].errorMs)

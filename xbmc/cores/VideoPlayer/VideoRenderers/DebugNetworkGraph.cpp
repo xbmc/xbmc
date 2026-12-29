@@ -133,4 +133,26 @@ void CDebugNetworkGraph::Draw(CDebugPlot::Canvas& canvas,
   for (size_t i = 0; i < history.size(); ++i)
     canvas.Curve(i, history.size(), i > 0, i > 0 ? std::min(history[i - 1].rate / top, 1.0f) : 0.0f,
                  std::min(history[i].rate / top, 1.0f), color);
+
+  // How many times faster the source is than the file needs, up to the top of the plot
+  if (fileRate > 0.0f &&
+      std::ranges::any_of(history, [](const Sample& s) { return s.rate > 0.0f; }))
+  {
+    const float factor = rate / fileRate;
+    canvas.Bar(factor / RANGE,
+               StringUtils::Format("x{:.{}f}", std::min(factor, 999.0f), factor < 9.95f ? 1 : 0),
+               color(rate / top));
+  }
+
+  // The slowest second. It is 0 before the first measurement and while the source is stalled.
+  size_t slowest = history.size();
+  for (size_t i = 0; i < history.size(); ++i)
+  {
+    if (history[i].rate > 0.0f &&
+        (slowest == history.size() || history[i].rate < history[slowest].rate))
+      slowest = i;
+  }
+  if (slowest < history.size())
+    canvas.Value(slowest, history.size(), std::min(history[slowest].rate / top, 1.0f),
+                 StringUtils::Format("{:.0f}", history[slowest].rate));
 }

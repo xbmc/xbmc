@@ -27,7 +27,7 @@ constexpr float MARGIN = 8.0f;
 constexpr float PADDING = 12.0f;
 constexpr float PLOT_WIDTH = 300.0f;
 constexpr float PLOT_HEIGHT = 96.0f;
-constexpr float TOTAL_WIDTH = 30.0f;
+constexpr float TOTAL_WIDTH = 48.0f;
 constexpr float FONT = 2.0f;
 // The text doesn't get smaller than one pixel per dot, so a smaller plot has no room for it
 constexpr float MIN_SCALE = 0.15f;
@@ -212,6 +212,40 @@ void CDebugPlot::Canvas::Curve(size_t index,
     Fill(x, std::min(previousY, y), x + 1, std::max(previousY, y) + m_line, color(share));
     previousY = y;
   }
+}
+
+void CDebugPlot::Canvas::Bar(float share, const std::string& text, uint32_t color)
+{
+  const int left = m_plotX + m_plotWidth + m_padding;
+  const int right = left + Px(TOTAL_WIDTH);
+  const int barTop = m_top + m_textHeight + m_font;
+  const int height = static_cast<int>(
+      std::lround(static_cast<float>(m_bottom - barTop) * std::clamp(share, 0.0f, 1.0f)));
+  const int top = m_bottom - std::max(height, m_line);
+  Fill(left, barTop, right, m_bottom, COLOR_TRACK);
+  Fill(left, top, right, m_bottom, color);
+  // Outlined like the totals of the graphics above
+  Fill(left, top, right, top + m_line, COLOR_TEXT);
+  Fill(left, m_bottom - m_line, right, m_bottom, COLOR_TEXT);
+  Fill(left, top, left + m_line, m_bottom, COLOR_TEXT);
+  Fill(right - m_line, top, right, m_bottom, COLOR_TEXT);
+  Text((left + right - TextWidth(text)) / 2, top - m_textHeight - m_font, text);
+}
+
+void CDebugPlot::Canvas::Value(size_t index, size_t count, float share, const std::string& text)
+{
+  const int x = X(index, count);
+  const int y = Y(share);
+  Fill(x - m_line, y - m_line, x + 2 * m_line, y + 2 * m_line, COLOR_TEXT);
+
+  const int width = TextWidth(text);
+  const int left =
+      std::clamp(x - width / 2, m_plotX + m_font, m_plotX + m_plotWidth - width - m_font);
+  const int above = y - 2 * m_line - m_textHeight - m_font;
+  const int top = above >= m_top ? above : y + 3 * m_line + m_font;
+  Fill(left - m_font, top - m_font, left + width + m_font, top + m_textHeight + m_font,
+       COLOR_BACKDROP);
+  Text(left, top, text);
 }
 
 void CDebugPlot::Canvas::Area(size_t index, size_t count, float from, float to, uint32_t color)

@@ -58,6 +58,10 @@ public:
                float from,
                float to,
                const std::function<uint32_t(float)>& color);
+    //! A dot on the curve at a sample with its value above it, or below without room there
+    void Value(size_t index, size_t count, float share, const std::string& text);
+    //! A bar beside the plot, filled up to share, with a value above the filled part
+    void Bar(float share, const std::string& text, uint32_t color);
     //! The area below that curve
     void Area(size_t index, size_t count, float from, float to, uint32_t color);
 

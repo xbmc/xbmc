@@ -65,8 +65,9 @@ constexpr float ROW_HEIGHT = 44.0f;
 constexpr float ROW_GAP = 8.0f;
 constexpr float PLOT_WIDTH = 300.0f;
 constexpr float TOTAL_GAP = 26.0f; //!< between the last core's bar and the total's in bars mode
-constexpr float TOTAL_WIDTH = 30.0f; //!< of the total's bar in history mode
-constexpr float MEMORY_WIDTH = 48.0f; //!< of the memory's bar, also the total's in the same column
+//! Of the memory's bar and, in history mode, the total's. The graphics below have the same column,
+//! so their seconds line up.
+constexpr float TOTAL_WIDTH = 48.0f;
 constexpr float MEMORY_HEIGHT = 80.0f; //!< in history mode
 constexpr float LATE_WIDTH = 4.0f; //!< of the mark for late frames
 constexpr float LATE_HEIGHT = 6.0f;
@@ -309,13 +310,13 @@ CSize CDebugCoreUsage::Prepare(const CRect& view, Graph graph, float size)
   if (graph == Graph::BARS)
   {
     width = 2 * PADDING + (cores + 1) * BAR_WIDTH + (cores - 1) * BAR_GAP + TOTAL_GAP +
-            (memory ? TOTAL_GAP + MEMORY_WIDTH : 0.0f);
+            (memory ? TOTAL_GAP + TOTAL_WIDTH : 0.0f);
     height = 2 * PADDING + 2 * (TEXT_HEIGHT + 6) + BAR_HEIGHT +
              (HasClocks(m_history) ? TEXT_HEIGHT + 4 : 0.0f);
   }
   else
   {
-    width = 4 * PADDING + LABEL_WIDTH + PLOT_WIDTH + (memory ? MEMORY_WIDTH : TOTAL_WIDTH);
+    width = 4 * PADDING + LABEL_WIDTH + PLOT_WIDTH + TOTAL_WIDTH;
     height = 2 * PADDING + cores * ROW_HEIGHT + (cores - 1) * ROW_GAP +
              (memory ? PADDING + MEMORY_HEIGHT : 0.0f) +
              (m_heat.empty() ? 0.0f : ROW_GAP + TEXT_HEIGHT);
@@ -511,7 +512,7 @@ void CDebugCoreUsage::Draw(Graph graph, float scale)
     const float all = now.kodi + now.other + now.free;
     const auto toY = [&](float size)
     { return bottom - static_cast<int>(std::lround((bottom - top) * size / all)); };
-    const int right = x + px(MEMORY_WIDTH);
+    const int right = x + px(TOTAL_WIDTH);
     const int kodiTop = toY(now.kodi);
     const int otherTop = toY(now.kodi + now.other);
     fill(x, top, right, bottom, COLOR_TRACK);
@@ -530,7 +531,9 @@ void CDebugCoreUsage::Draw(Graph graph, float scale)
     const auto value = [&](float size, int y, int from, int to, uint32_t color, uint32_t outside)
     {
       const std::string str =
-          StringUtils::Format("{:.{}f}", static_cast<double>(size), size < 99.95f ? 1 : 0);
+          size < 0.095f
+              ? StringUtils::Format("{:.0f}M", static_cast<double>(size) * 1024)
+              : StringUtils::Format("{:.{}f}", static_cast<double>(size), size < 99.95f ? 1 : 0);
       const int textX = (x + right - textWidth(str)) / 2;
       const bool inside = y >= from && y + textHeight <= to;
       if (!inside)
@@ -610,14 +613,14 @@ void CDebugCoreUsage::Draw(Graph graph, float scale)
     {
       const int memoryX = px(coresRight + 2 * TOTAL_GAP + BAR_WIDTH);
       memoryBar(memoryX, barTop, barBottom);
-      text(memoryX + (px(MEMORY_WIDTH) - textWidth("RAM")) / 2, barBottom + px(6.0f), "RAM");
+      text(memoryX + (px(TOTAL_WIDTH) - textWidth("RAM")) / 2, barBottom + px(6.0f), "RAM");
     }
     return;
   }
 
   const int plotX = padding + px(LABEL_WIDTH) + padding;
   const bool memory = !m_drawMemory.empty();
-  const int totalWidth = px(memory ? MEMORY_WIDTH : TOTAL_WIDTH);
+  const int totalWidth = px(TOTAL_WIDTH);
   const int plotWidth = w - plotX - padding - totalWidth - padding;
   // A red mark at the bottom of the curves in each second with late frames
   const auto lateMarks = [&](int bottom)

@@ -71,25 +71,23 @@ constexpr float PADDING = 12.0f;
 // Laid out like the CPU cores history above it, two rows high
 constexpr float PLOT_WIDTH = 300.0f;
 constexpr float PLOT_HEIGHT = 96.0f;
-constexpr float TOTAL_WIDTH = 30.0f;
+constexpr float TOTAL_WIDTH = 48.0f;
 
-//! 5x7 pixel digits and '.', one row per entry, bit 4 is the left column
-constexpr std::string_view GLYPH_CHARS = "0123456789.%";
+//! 5x7 pixel digits, '.', '%' and the letters of the heading, one row per entry, bit 4 is the left column
+constexpr std::string_view GLYPH_CHARS = "0123456789.%maxslte";
 constexpr int GLYPH_WIDTH = 5;
 constexpr int GLYPH_HEIGHT = 7;
-constexpr std::array<std::array<uint8_t, GLYPH_HEIGHT>, 12> GLYPHS = {{
-    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},
-    {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
-    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},
-    {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
-    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
-    {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
-    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},
-    {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
-    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},
-    {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C},
-    {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03},
+constexpr std::array<std::array<uint8_t, GLYPH_HEIGHT>, 19> GLYPHS = {{
+    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
+    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
+    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
+    {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}, {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03},
+    {0x00, 0x00, 0x1A, 0x15, 0x15, 0x15, 0x15}, {0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F},
+    {0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11}, {0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E},
+    {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}, {0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06},
+    {0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E},
 }};
 constexpr float FONT = 2.0f;
 // The text doesn't get smaller than one pixel per dot, so a smaller graphic has no room for it
@@ -585,7 +583,7 @@ CSize CDebugSystemInfo::Prepare(const CRect& view, float size, float maxScale, f
     return {};
 
   const float width = 4 * PADDING + LABEL_WIDTH + PLOT_WIDTH + TOTAL_WIDTH;
-  const float height = 2 * PADDING + PLOT_HEIGHT;
+  const float height = 2.5f * PADDING + GLYPH_HEIGHT * FONT + PLOT_HEIGHT;
   const float scale =
       std::min({maxScale > 0.0f ? maxScale : std::max(view.Height() / 1080.0f, 0.5f) * size,
                 (view.Width() - 2 * MARGIN) / width, maxHeight / height});
@@ -751,7 +749,7 @@ void CDebugSystemInfo::Draw(float scale)
   };
   const auto textWidth = [&](const std::string& text)
   { return static_cast<int>(text.size()) * (GLYPH_WIDTH + 1) * font - font; };
-  const auto text = [&](int x, int y, const std::string& str)
+  const auto text = [&](int x, int y, const std::string& str, uint32_t color = COLOR_TEXT)
   {
     for (const char c : str)
     {
@@ -762,7 +760,7 @@ void CDebugSystemInfo::Draw(float scale)
           for (int col = 0; col < GLYPH_WIDTH; ++col)
             if (GLYPHS[glyph][row] & (0x10 >> col))
               fill(x + col * font, y + row * font, x + (col + 1) * font, y + (row + 1) * font,
-                   COLOR_TEXT);
+                   color);
       }
       x += (GLYPH_WIDTH + 1) * font;
     }
@@ -790,8 +788,26 @@ void CDebugSystemInfo::Draw(float scale)
   const int plotX = padding + px(LABEL_WIDTH) + padding;
   const int totalWidth = px(TOTAL_WIDTH);
   const int plotWidth = w - plotX - padding - totalWidth - padding;
-  const int top = padding;
+  const int top = padding + textHeight + padding / 2;
   const int bottom = h - padding;
+
+  // The slowest frame and the late frames of the last minute
+  float slowestMs = 0.0f;
+  uint32_t slowestColor = COLOR_TEXT;
+  int late = 0;
+  for (const Sample& sample : m_drawHistory)
+  {
+    late += sample.late;
+    if (sample.maxMs > slowestMs)
+    {
+      slowestMs = sample.maxMs;
+      slowestColor = BudgetColor(sample.maxMs, sample.budgetMs);
+    }
+  }
+  text(padding, padding, StringUtils::Format("max {:.0f} ms", slowestMs), slowestColor);
+  const std::string lateText = StringUtils::Format("late {}", late);
+  text(w - padding - textWidth(lateText), padding, lateText, late > 0 ? COLOR_HIGH : COLOR_TEXT);
+
   fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
 
   // The scale ends at twice the frame budget, so the budget is in the middle
@@ -880,7 +896,7 @@ void CDebugSystemInfo::Draw(float scale)
   // How busy the last second was, like the CPU total: the GPU where it can be timed, otherwise
   // the render thread
   const int x = plotX + plotWidth + padding;
-  const int barTop = padding + textHeight + font;
+  const int barTop = top + textHeight + font;
   const Sample& last = m_drawHistory.back();
   const float percent = last.gpuPercent >= 0.0f ? last.gpuPercent : last.busyPercent;
   if (percent < 0.0f)
@@ -892,6 +908,6 @@ void CDebugSystemInfo::Draw(float scale)
   fill(x, currentTop, x + totalWidth, bottom, BudgetColor(percent, 100.0f));
   outline(x, currentTop, x + totalWidth, bottom);
   const std::string value = StringUtils::Format("{:.0f}%", percent);
-  text(x + (totalWidth - textWidth(value)) / 2,
-       std::max(currentTop - textHeight - font, padding / 2), value);
+  text(x + (totalWidth - textWidth(value)) / 2, std::max(currentTop - textHeight - font, top),
+       value);
 }
