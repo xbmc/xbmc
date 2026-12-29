@@ -54,9 +54,16 @@ constexpr std::string_view ASS_RESET = "{\\c}";
 constexpr size_t SHOWN = 2;
 
 constexpr std::array<std::string_view, static_cast<size_t>(CDebugVerdict::Kind::COUNT)> NAMES = {
-    "source stalled",          "buffering",          "network too slow or tight",
-    "decoder too slow",        "late frames",        "refresh rate not matched",
-    "pictures shown unevenly", "A/V sync corrected", "device hot"};
+    "source stalled",
+    "buffering",
+    "network too slow or tight",
+    "decoder too slow",
+    "late frames",
+    "refresh rate not matched",
+    "pictures shown unevenly",
+    "A/V sync corrected",
+    "device hot",
+    "memory low"};
 } // namespace
 
 void CDebugVerdict::CRise::Add(int value)
@@ -98,6 +105,7 @@ std::string_view CDebugVerdict::GetLine(Kind kind)
     case Kind::AV_SYNC:
       return "audio";
     case Kind::HEAT:
+    case Kind::MEMORY:
       return "system";
     default:
       return {};
@@ -177,6 +185,12 @@ void CDebugVerdict::Update(const Input& input, Clock::time_point now)
 
   if (input.thermalStatus >= THERMAL_WARM)
     Report(Kind::HEAT, input.thermalStatus >= THERMAL_HOT, "Device is hot and slows down");
+
+  constexpr float GB = 1024.0f * 1024.0f * 1024.0f;
+  if (input.freeMemory > 0 && static_cast<float>(input.freeMemory) / GB <
+                                  LowMemory(static_cast<float>(input.totalMemory) / GB))
+    Report(Kind::MEMORY, false,
+           StringUtils::Format("Memory low: {} MB free", input.freeMemory / (1024 * 1024)));
 
   std::ranges::stable_sort(m_problems, [](const Problem& a, const Problem& b)
                            { return a.severe != b.severe ? a.severe : a.kind < b.kind; });

@@ -230,10 +230,15 @@ void CDebugSystemInfo::Read()
                                              static_cast<uint64_t>(sysconf(_SC_PAGESIZE))
                                        : 0;
   m_read.availableBytes = 0;
+  m_read.totalBytes = 0;
   std::ifstream meminfo("/proc/meminfo");
   for (std::string line; std::getline(meminfo, line);)
   {
-    if (StringUtils::StartsWith(line, "MemAvailable:"))
+    if (StringUtils::StartsWith(line, "MemTotal:"))
+    {
+      m_read.totalBytes = std::strtoull(line.c_str() + 9, nullptr, 10) * 1024;
+    }
+    else if (StringUtils::StartsWith(line, "MemAvailable:"))
     {
       m_read.availableBytes = std::strtoull(line.c_str() + 13, nullptr, 10) * 1024;
       break;

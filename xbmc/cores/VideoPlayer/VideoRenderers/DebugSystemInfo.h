@@ -63,6 +63,9 @@ public:
   float GetSlowestFrame() const { return m_current.maxMs; }
   //! Android's thermal status, negative if not known
   int GetThermalStatus() const { return m_readings.thermalStatus; }
+  //! In bytes, 0 if not known
+  uint64_t GetFreeMemory() const { return m_readings.availableBytes; }
+  uint64_t GetTotalMemory() const { return m_readings.totalBytes; }
   //! The overlay's own time per frame on the render thread, i.e. what it adds to the frame times,
   //! empty if not known yet
   std::string GetOverlaySummary() const;
@@ -125,6 +128,7 @@ private:
     std::vector<int> clockKHz; //!< per cluster
     uint64_t kodiBytes{0};
     uint64_t availableBytes{0};
+    uint64_t totalBytes{0};
     int gpuMHz{-1};
     int thermalStatus{-1};
     float thermalHeadroom{-1.0f};

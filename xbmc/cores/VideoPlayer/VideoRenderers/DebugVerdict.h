@@ -10,9 +10,11 @@
 
 #include "DebugInfo.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <optional>
 #include <string>
@@ -40,6 +42,7 @@ public:
     UNEVEN,
     AV_SYNC,
     HEAT,
+    MEMORY,
     COUNT
   };
   struct Problem
@@ -56,6 +59,8 @@ public:
     DEBUG_INFO_AUDIO_SYNC audioSync;
     int lateFrames{0}; //!< since the overlay was opened
     int thermalStatus{-1}; //!< Android's, negative if not known
+    uint64_t freeMemory{0}; //!< in bytes, 0 if not known, as is the total
+    uint64_t totalMemory{0};
   };
 
   //! Judge again once a second
@@ -64,6 +69,8 @@ public:
   //! "checking" after a start, a seek or a refresh rate change. Empty before the first Update().
   std::string GetSummary() const;
   const std::vector<Problem>& GetProblems() const { return m_problems; }
+  //! How much free memory is low for a total in GB
+  static float LowMemory(float total) { return std::min(total * 0.05f, 0.5f); }
   static std::string_view GetName(Kind kind);
   //! The overlay's line that shows more about a problem, by its name there
   static std::string_view GetLine(Kind kind);

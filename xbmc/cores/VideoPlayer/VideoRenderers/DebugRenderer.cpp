@@ -402,7 +402,8 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   if (judge)
   {
     m_verdict.Update({info.networkState, info.cadenceState, info.decoderState, info.audioSync,
-                      m_systemInfo.GetLateFrames(), m_systemInfo.GetThermalStatus()});
+                      m_systemInfo.GetLateFrames(), m_systemInfo.GetThermalStatus(),
+                      m_systemInfo.GetFreeMemory(), m_systemInfo.GetTotalMemory()});
     if (const std::string verdict = m_verdict.GetSummary(); !verdict.empty())
       set("verdict", "Verdict: " + verdict);
   }
