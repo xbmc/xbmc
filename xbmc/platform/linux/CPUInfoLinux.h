@@ -12,6 +12,7 @@
 
 #include "platform/posix/CPUInfoPosix.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -30,4 +31,5 @@ public:
 private:
   std::string m_freqPath;
   std::string m_tempPath;
+  std::map<int, CoreInfo> m_knownCores; //!< by number, also those that went offline
 };
