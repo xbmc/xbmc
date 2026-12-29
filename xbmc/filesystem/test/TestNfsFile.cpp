@@ -13,6 +13,7 @@
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/IDirectory.h"
+#include "filesystem/NFSDirectory.h"
 #include "filesystem/NFSFile.h"
 #include "network/DNSNameCache.h"
 #include "settings/Settings.h"
@@ -26,8 +27,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <errno.h>
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -41,6 +44,11 @@
 #include <sys/socket.h>
 
 #include "PlatformDefs.h"
+
+#ifndef TARGET_WINDOWS
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 using ::testing::Test;
 using ::testing::WithParamInterface;
@@ -459,6 +467,277 @@ TEST(TestNfsRestart, AnOpenGetsANewContextOnceTheServerHasLostTheClients)
   closesocket(listener);
   CServiceBroker::UnregisterDNSNameCache();
 }
+
+#if defined(LIBNFS_FEATURE_NFS4_2) && !defined(TARGET_WINDOWS)
+class TestNfsMount : public Test
+{
+protected:
+  // NFSv4 errors, by their numbers in RFC 7530 and RFC 8881
+  static constexpr uint32_t IO_ERROR{5};
+  static constexpr uint32_t ACCESS_DENIED{13};
+  static constexpr uint32_t DELAY{10008};
+  static constexpr uint32_t MINOR_VERS_MISMATCH{10021};
+  static constexpr uint32_t BAD_SESSION{10052};
+  static constexpr uint32_t RETRY_UNCACHED_REP{10068};
+  static constexpr uint32_t OP_NOT_IN_SESSION{10071};
+
+  void SetUp() override { CServiceBroker::RegisterDNSNameCache(std::make_shared<CDNSNameCache>()); }
+
+  void TearDown() override { CServiceBroker::UnregisterDNSNameCache(); }
+
+  // Runs use with a server on libnfs's fixed port that answers every NFSv4 call with error, and
+  // gives the minor versions that it was called with. If mountable is set, mounts with that minor
+  // version succeed and aren't in the list, and the others are refused.
+  void Serve(uint32_t error,
+             std::optional<uint32_t> mountable,
+             const std::function<void()>& use,
+             std::vector<uint32_t>& minorVersions);
+
+  void Mount(uint32_t error, std::vector<uint32_t>& minorVersions)
+  {
+    std::string path;
+    Serve(
+        error, {}, [&] { EXPECT_FALSE(gNfsConnection.GetContext(CURL("nfs://127.0.0.2/"), path)); },
+        minorVersions);
+  }
+};
+
+void TestNfsMount::Serve(uint32_t error,
+                         std::optional<uint32_t> mountable,
+                         const std::function<void()>& use,
+                         std::vector<uint32_t>& minorVersions)
+{
+  struct nfs_context* const context{nfs_init_context()};
+  ASSERT_NE(nullptr, context);
+  const bool supported{nfs_set_version(context, NFS_V4_2) == 0};
+  nfs_destroy_context(context);
+  if (!supported)
+    GTEST_SKIP() << "libnfs was built without NFSv4.2";
+
+  const int listener{socket(AF_INET, SOCK_STREAM, 0)};
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK + 1);
+  address.sin_port = htons(2049);
+  if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+      listen(listener, 8) != 0)
+  {
+    close(listener);
+    GTEST_SKIP() << "127.0.0.2:2049 isn't available";
+  }
+
+  // The results of a mount's calls, each as its operation, NFS4_OK and the fields after it
+  const std::vector<uint32_t> getFh{10, 0, 4, 1};
+  const std::vector<uint32_t> getAttr{9, 0, 1}; // completed for the attributes asked for
+  const std::map<uint32_t, std::vector<std::vector<uint32_t>>> mounts{
+      {0, {{35, 0, 0, 1, 0, 1}, {36, 0}, getFh, getAttr}},
+      {2,
+       {{42, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0},
+        {43, 0, 0, 0, 0, 1, 1, 0, 0, 65536, 65536, 0, 16, 8, 0, 0, 65536, 65536, 0, 16, 8, 0},
+        {58, 0},
+        getFh,
+        getAttr}}};
+
+  std::atomic<bool> stop{false};
+  std::thread server(
+      [&]
+      {
+        std::vector<pollfd> sockets{{listener, POLLIN, 0}};
+        std::vector<size_t> mountCalls{0}; // answered so far, by socket
+        while (!stop)
+        {
+          if (poll(sockets.data(), sockets.size(), 50) <= 0)
+            continue;
+          if (sockets[0].revents)
+          {
+            sockets.push_back({accept(listener, nullptr, nullptr), POLLIN, 0});
+            mountCalls.push_back(0);
+          }
+          for (size_t i = 1; i < sockets.size(); ++i)
+          {
+            if (!sockets[i].revents)
+              continue;
+            uint32_t marker{};
+            std::vector<uint32_t> call;
+            if (recv(sockets[i].fd, &marker, sizeof(marker), MSG_WAITALL) == sizeof(marker))
+              call.resize((ntohl(marker) & 0x7fffffff) / 4);
+            if (call.empty() || recv(sockets[i].fd, call.data(), call.size() * 4, MSG_WAITALL) !=
+                                    static_cast<ssize_t>(call.size() * 4))
+            {
+              close(sockets[i].fd);
+              sockets[i].fd = -1; // skipped by poll()
+              continue;
+            }
+            // Accepts the NULL call libnfs starts with. The answer to a COMPOUND goes on with its
+            // status, an empty tag and its results.
+            std::vector<uint32_t> reply{0, ntohl(call[0]), 1, 0, 0, 0, 0};
+            if (call[5] != 0)
+            {
+              // the minor version is after the credential, the verifier and the tag
+              size_t pos{6};
+              pos += 2 + ntohl(call[pos + 1]) / 4;
+              pos += 2 + ntohl(call[pos + 1]) / 4;
+              pos += 1 + ntohl(call[pos]) / 4;
+              const uint32_t minorVersion{ntohl(call[pos])};
+              if (minorVersion == mountable && mountCalls[i] < mounts.at(minorVersion).size())
+              {
+                std::vector<uint32_t> result{mounts.at(minorVersion)[mountCalls[i]++]};
+                if (result == getAttr)
+                {
+                  // the read and write limits, and since libnfs 8.1 the lease time
+                  const uint32_t attributes{ntohl(call.back())};
+                  if (attributes & (1 << 10))
+                    result.insert(result.end(), {attributes, 20, 90, 0, 32768, 0, 32768});
+                  else
+                    result.insert(result.end(), {attributes, 16, 0, 32768, 0, 32768});
+                }
+                reply.insert(reply.end(), {0, 0, 1});
+                reply.insert(reply.end(), result.begin(), result.end());
+              }
+              else
+              {
+                const bool refused{mountable && minorVersion != mountable};
+                reply.insert(reply.end(), {refused ? MINOR_VERS_MISMATCH : error, 0, 0});
+                minorVersions.push_back(minorVersion);
+              }
+            }
+            reply[0] = 0x80000000 | static_cast<uint32_t>((reply.size() - 1) * 4);
+            for (uint32_t& word : reply)
+              word = htonl(word);
+            send(sockets[i].fd, reply.data(), reply.size() * 4, 0);
+          }
+        }
+        for (const pollfd& entry : sockets)
+          close(entry.fd);
+      });
+
+  use();
+  gNfsConnection.Deinit();
+  stop = true;
+  server.join();
+}
+
+TEST_F(TestNfsMount, ARefusedMinorVersionIsFollowedByTheOther)
+{
+  std::vector<uint32_t> minorVersions;
+  Mount(MINOR_VERS_MISMATCH, minorVersions);
+  if (IsSkipped())
+    return;
+  EXPECT_EQ((std::vector<uint32_t>{0, 2}), minorVersions);
+}
+
+TEST_F(TestNfsMount, AnotherErrorIsNot)
+{
+  std::vector<uint32_t> minorVersions;
+  Mount(ACCESS_DENIED, minorVersions);
+  if (IsSkipped())
+    return;
+  EXPECT_EQ((std::vector<uint32_t>{0}), minorVersions);
+}
+
+TEST_F(TestNfsMount, ACallIsRepeatedOnlyIfItCanRunTwice)
+{
+  const CURL url("nfs://127.0.0.2/folder/file");
+  const std::vector<std::pair<std::function<void()>, size_t>> calls{
+      {[&] { XFILE::CNFSFile().Exists(url); }, 2},
+      {[&] { XFILE::CNFSFile().OpenForWrite(url, false); }, 2},
+      {[&] { XFILE::CNFSFile().OpenForWrite(url, true); }, 1},
+      {[&] { XFILE::CNFSFile().Delete(url); }, 1},
+      {[&] { XFILE::CNFSDirectory().Remove(url); }, 1},
+      {[&] { XFILE::CNFSFile().Rename(url, CURL("nfs://127.0.0.2/folder/other")); }, 1}};
+  for (const uint32_t error : {RETRY_UNCACHED_REP, DELAY})
+  {
+    for (size_t i = 0; i < calls.size(); ++i)
+    {
+      SCOPED_TRACE(testing::Message() << "error " << error << ", call " << i);
+      std::vector<uint32_t> minorVersions;
+      Serve(error, 2, calls[i].first, minorVersions);
+      if (IsSkipped())
+        return;
+      std::vector<uint32_t> expected(1 + calls[i].second, 2);
+      expected[0] = 0; // the first mount
+      EXPECT_EQ(expected, minorVersions);
+    }
+  }
+}
+
+TEST_F(TestNfsMount, ADelayedCreateIsTriedAgainOverNFSv40)
+{
+  std::vector<uint32_t> minorVersions;
+  Serve(
+      DELAY, 0, [] { XFILE::CNFSFile().OpenForWrite(CURL("nfs://127.0.0.2/folder/file"), true); },
+      minorVersions);
+  if (IsSkipped())
+    return;
+  EXPECT_EQ((std::vector<uint32_t>{0, 0}), minorVersions);
+}
+
+TEST_F(TestNfsMount, AnErrorsNameInThePathIsNotTheError)
+{
+  std::vector<uint32_t> minorVersions;
+  Serve(
+      IO_ERROR, 2, []
+      { XFILE::CNFSFile().OpenForWrite(CURL("nfs://127.0.0.2/folder/NFS4ERR_DELAY/file"), false); },
+      minorVersions);
+  if (IsSkipped())
+    return;
+  EXPECT_EQ((std::vector<uint32_t>{0, 2, 0, 2}), minorVersions); // on a new context
+
+  minorVersions.clear();
+  Serve(
+      IO_ERROR, 2, []
+      { XFILE::CNFSFile().Delete(CURL("nfs://127.0.0.2/folder/NFS4ERR_OP_NOT_IN_SESSION/file")); },
+      minorVersions);
+  EXPECT_EQ((std::vector<uint32_t>{0, 2}), minorVersions); // not repeated
+}
+
+// libnfs gives the same result for a connection lost after the server ran the call
+TEST_F(TestNfsMount, ADeleteThatMayHaveRunIsNotRepeated)
+{
+  std::vector<uint32_t> minorVersions;
+  Serve(
+      IO_ERROR, 0, [] { XFILE::CNFSFile().Delete(CURL("nfs://127.0.0.2/folder/file")); },
+      minorVersions);
+  if (IsSkipped())
+    return;
+  EXPECT_EQ((std::vector<uint32_t>{0}), minorVersions);
+}
+
+TEST_F(TestNfsMount, ALostSessionIsReplacedWithAllOfTheExport)
+{
+  const CURL url("nfs://127.0.0.2/folder/file");
+  const auto use = [&]
+  {
+    std::string path;
+    {
+      const CNfsContextLease first = gNfsConnection.GetContext(url, path);
+      const CNfsContextLease second = gNfsConnection.GetContext(url, path);
+    }
+    XFILE::CNFSFile().Exists(url);
+  };
+  for (const uint32_t error : {BAD_SESSION, OP_NOT_IN_SESSION})
+  {
+    SCOPED_TRACE(error);
+    std::vector<uint32_t> minorVersions;
+    Serve(error, 2, use, minorVersions);
+    if (IsSkipped())
+      return;
+    // two mounts, the call, a new mount and the call again; each mount tries NFSv4.0 first
+    EXPECT_EQ((std::vector<uint32_t>{0, 0, 2, 0, 2}), minorVersions);
+  }
+}
+
+TEST_F(TestNfsMount, ANewContextFollowsWhenNFSv40IsTurnedOff)
+{
+  std::vector<uint32_t> minorVersions;
+  Serve(
+      MINOR_VERS_MISMATCH, 0, [] { XFILE::CNFSFile().Delete(CURL("nfs://127.0.0.2/folder/file")); },
+      minorVersions);
+  if (IsSkipped())
+    return;
+  EXPECT_EQ((std::vector<uint32_t>{0, 0}), minorVersions);
+}
+#endif
 
 /*!
  A folder on an NFS export, listed through NFS and written through another protocol that reaches the

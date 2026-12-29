@@ -21,6 +21,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -179,6 +180,16 @@ public:
   void RetireContext(const CNfsContext& context);
   // the same for every context, as a server that restarts drops the clients of all of them
   void RetireAllContexts();
+  // Runs call on context, which lock holds. If the server has dropped the context's NFSv4 client or
+  // session, runs it once more on a new context for url, which context and lock then hold. Over
+  // NFSv4.2, a call whose answer was lost with the connection has run on the server, but fails. It is
+  // run again too, unless canRunTwice is false, as for a delete: that would fail, or hit a new file of
+  // the same name.
+  int Call(const CURL& url,
+           CNfsContextLease& context,
+           std::unique_lock<CNfsContext>& lock,
+           const std::function<int(struct nfs_context*)>& call,
+           bool canRunTwice = true);
   std::list<std::string> GetExportList(const CURL &url);
   //this functions splits the url into the exportpath (feed to mount) and the rest of the path
   //relative to the mounted export
