@@ -113,6 +113,8 @@ public:
     std::atomic<uint32_t> m_writeRate{0};
     std::atomic<uint32_t> m_writeRateActual{0};
     std::atomic<uint32_t> m_writeRateLowSpeed{0};
+    std::atomic<uint64_t> m_sourceBytes{0};
+    std::atomic<uint64_t> m_sourceReadTime{0}; //!< in nanoseconds
     int64_t m_forwardCacheSize = 0;
     int64_t m_maxForward = 0;
     bool m_bFilling = false;

@@ -246,6 +246,8 @@ bool CFileCache::Open(const CURL& url)
   m_writeRate = 1024 * 1024;
   m_writeRateActual = 0;
   m_writeRateLowSpeed = 0;
+  m_sourceBytes = 0;
+  m_sourceReadTime = 0;
   m_bFilling = true;
   m_sourcePositionValid = true;
   m_seekEvent.Reset();
@@ -418,7 +420,15 @@ void CFileCache::Process()
 
     ssize_t iRead = 0;
     if (maxSourceRead > 0)
+    {
+      const auto readStart = std::chrono::steady_clock::now();
       iRead = m_source->Read(buffer.get(), maxSourceRead);
+      m_sourceReadTime += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                              std::chrono::steady_clock::now() - readStart)
+                              .count();
+      if (iRead > 0)
+        m_sourceBytes += iRead;
+    }
     if (iRead < 0)
       sourceReadFailed = true;
     else if (iRead > 0)
@@ -778,6 +788,8 @@ int CFileCache::IoControl(IOControl request, void* param)
     status->maxrate = m_writeRate;
     status->currate = m_writeRateActual;
     status->lowrate = m_writeRateLowSpeed.exchange(0); // Reset low speed condition
+    status->sourceBytes = m_sourceBytes;
+    status->sourceReadTime = m_sourceReadTime;
     return 0;
   }
 
