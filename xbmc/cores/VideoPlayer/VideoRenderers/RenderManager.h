@@ -274,6 +274,7 @@ protected:
   CDebugCadence m_debugCadence;
   CDebugNetwork m_debugNetwork;
   std::chrono::steady_clock::time_point m_nextRecordSecond;
+  int m_recordTrickSeeks{0}; //!< DEBUG_INFO_PLAYER::trickSeeks a second ago
   std::string m_recordSettings; //!< the settings as last recorded
   bool m_recordNewPicture{false}; //!< a new picture was picked since the last recorded frame
   double m_recordLateMs{0.0}; //!< how late the last picked picture was

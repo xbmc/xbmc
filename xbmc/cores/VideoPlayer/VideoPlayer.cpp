@@ -1480,6 +1480,8 @@ void CVideoPlayer::Prepare()
   m_debugSeekStart.reset();
   m_debugSeekTime = -1;
   m_debugSeeks = 0;
+  m_debugSeeking = false;
+  m_debugTrickSeeks = 0;
   {
     std::unique_lock lock(m_StateSection);
     m_debugMediaPath = m_item.GetDynPath();
@@ -2493,6 +2495,7 @@ void CVideoPlayer::HandlePlaySpeed()
                                            std::chrono::steady_clock::now() - *m_debugSeekStart)
                                            .count());
     ++m_debugSeeks;
+    m_debugSeeking = false;
     m_debugSeekStart.reset();
   }
 
@@ -3392,7 +3395,10 @@ void CVideoPlayer::HandleMessages()
         m_processInfo->SeekFinished(0);
         SetCaching(CACHESTATE_FLUSH);
         m_debugSeekStart = std::chrono::steady_clock::now();
+        m_debugSeeking = true;
       }
+      else
+        ++m_debugTrickSeeks;
 
       double start = DVD_NOPTS_VALUE;
 
@@ -3502,6 +3508,7 @@ void CVideoPlayer::HandleMessages()
       m_processInfo->SeekFinished(0);
       SetCaching(CACHESTATE_FLUSH);
       m_debugSeekStart = std::chrono::steady_clock::now();
+      m_debugSeeking = true;
 
       CDVDMsgPlayerSeekChapter& msg(*std::static_pointer_cast<CDVDMsgPlayerSeekChapter>(pMsg));
       double start = DVD_NOPTS_VALUE;
@@ -6643,6 +6650,8 @@ void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
   GetGeneralInfo(info.player);
   info.seeks = m_debugSeeks;
   info.seekMs = m_debugSeekTime;
+  info.seeking = m_debugSeeking;
+  info.trickSeeks = m_debugTrickSeeks;
   {
     std::unique_lock lock(m_StateSection);
     info.cacheBytes = m_State.cache_bytes;

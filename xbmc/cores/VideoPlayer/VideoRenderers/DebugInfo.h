@@ -85,6 +85,8 @@ struct DEBUG_INFO_PLAYER
   std::chrono::nanoseconds sourceReadTime{0}; //!< spent in those reads
   double fileRate{0.0}; //!< the file's average in bytes per second, 0 if not known
   int seeks{0}; //!< finished ones
+  bool seeking{false}; //!< one is running
+  int trickSeeks{0}; //!< the seeks that fast forward and rewind consist of
   int seekMs{-1}; //!< how long the last one took, negative before the first
   bool sourceIdle{false}; //!< nothing is read on purpose, e.g. as the cache is full
   bool sourceEnd{false}; //!< the file was read to its end

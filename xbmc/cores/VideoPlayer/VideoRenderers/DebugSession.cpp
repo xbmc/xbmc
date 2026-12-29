@@ -37,7 +37,7 @@ void CDebugSession::Add(const Second& second)
   m_corrections.Add(second.corrections);
   m_seeks.Add(second.seeks);
 
-  if (m_seconds == 0 || m_seeks.total != seeks)
+  if (m_seconds == 0 || m_seeks.total != seeks || second.seeking)
     m_filling = FILL_SECONDS;
   if (m_seeks.total != seeks)
     m_longestSeekMs = std::max(m_longestSeekMs, second.seekMs);
@@ -46,7 +46,8 @@ void CDebugSession::Add(const Second& second)
   m_slowestFrameMs = std::max(m_slowestFrameMs, second.slowestFrameMs);
   if (second.cached)
   {
-    if (m_filling == 0 && (!m_lowestLevel || second.cacheLevel < *m_lowestLevel))
+    if (m_filling == 0 && !second.sourceEnd &&
+        (!m_lowestLevel || second.cacheLevel < *m_lowestLevel))
     {
       m_lowestLevel = second.cacheLevel;
       m_lowestTime = second.cacheTime;
