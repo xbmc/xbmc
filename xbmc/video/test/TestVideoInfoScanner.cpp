@@ -289,6 +289,14 @@ class TestDatabase : public CVideoDatabase
 {
 public:
   using CDatabase::GetSchemaVersion;
+
+  bool CommitTransaction() override
+  {
+    return CVideoDatabase::CommitTransaction() && !std::exchange(m_losesAnswer, false);
+  }
+
+  //! The next commit is made but seems to fail, as when MySQL loses the connection meanwhile
+  bool m_losesAnswer{false};
 };
 
 //! A refresh without its GUI, of the test's database
@@ -2318,6 +2326,80 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfADiscThatIsNoLongerThe
   EXPECT_EQ(3, tag.GetPlayCount());
 }
 #endif
+
+#ifdef HAVE_LIBBLURAY
+// A movie that can't be removed with the disc's versions is left as it was, whether the database
+// fails to remove the movie or a version, or to read which versions it has or the file of one
+TEST_F(TestVideoInfoScanner, ARefreshThatCannotRemoveTheMovieKeepsItsVersionsAndExtras)
+{
+  const Strings strings;
+  ASSERT_TRUE(strings.loaded);
+  UseTestScraper();
+  FilmFound();
+  const std::string disc{BlurayRipOfPlaylist(Folder(m_root, "Film (2010)"), 800)};
+  const int idFilm{AddFilm(URIUtils::GetBlurayPlaylistPath(disc, 800))};
+  ASSERT_GT(idFilm, 0);
+  CFileItem version{URIUtils::GetBlurayPlaylistPath(disc, 801), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CFileItem extra{URIUtils::GetBlurayPlaylistPath(disc, 802), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::EXTRA, extra));
+  m_db.UpdateMovieTitle(idFilm, "Film (Disc 2)", VideoDbContentType::MOVIES);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+  const std::string idVersion{std::to_string(m_db.GetVideoVersionInfo(version.GetPath()).m_idFile)};
+  for (const auto& [failure, repair] :
+       {std::pair<std::string, std::string>{"CREATE TRIGGER keep BEFORE DELETE ON movie "
+                                            "BEGIN SELECT RAISE(ABORT, 'kept'); END",
+                                            "DROP TRIGGER keep"},
+        {"CREATE TRIGGER keep BEFORE DELETE ON videoversion WHEN old.idFile = " + idVersion +
+             " BEGIN SELECT RAISE(ABORT, 'kept'); END",
+         "DROP TRIGGER keep"},
+        {"ALTER TABLE videoversiontype RENAME TO away",
+         "ALTER TABLE away RENAME TO videoversiontype"},
+        {"ALTER TABLE bookmark RENAME TO away", "ALTER TABLE away RENAME TO bookmark"}})
+  {
+    SCOPED_TRACE(failure);
+    ASSERT_TRUE(m_db.ExecuteQuery(failure));
+    Refresh(listed);
+    ASSERT_TRUE(m_db.ExecuteQuery(repair));
+
+    ASSERT_EQ(1, CountMovies());
+    EXPECT_EQ("Film (Disc 2)", m_db.GetMovieTitle(idFilm));
+    for (const std::string& path :
+         {listed.m_strFileNameAndPath, version.GetPath(), extra.GetPath()})
+      EXPECT_EQ(idFilm, m_db.GetVideoVersionInfo(path).m_idMedia) << path;
+  }
+}
+#endif
+
+// The removal seemed to fail, but the movie is gone, and the scan can't add it again. Its version
+// goes with it, as it wouldn't be added again while it is attached to a movie that isn't there.
+TEST_F(TestVideoInfoScanner, ARefreshAsksWhetherTheMovieIsGoneWhenItsRemovalFails)
+{
+  UseTestScraper();
+  FilmFound();
+  const int idFilm{AddFilm(File(Folder(m_root, "Film (2010)"), "Film.mkv"))};
+  ASSERT_GT(idFilm, 0);
+  CFileItem version{File(Folder(m_root, "Cut"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+  ASSERT_TRUE(m_db.ExecuteQuery("CREATE TRIGGER no_movie BEFORE INSERT ON movie "
+                                "BEGIN SELECT RAISE(ABORT, 'refused'); END"));
+
+  m_db.m_losesAnswer = true;
+  TestRefreshingJob refresh{std::make_shared<CFileItem>(listed), true, false};
+  EXPECT_FALSE(refresh.Work(m_db));
+
+  EXPECT_FALSE(m_db.m_losesAnswer);
+  EXPECT_TRUE(refresh.RemovedItem());
+  EXPECT_EQ(0, CountMovies());
+  EXPECT_FALSE(m_db.GetVideoVersionInfo(version.GetPath()).IsAsset());
+}
 
 // The movie refreshed is as it was listed, as by the information dialog, which a scan may have
 // added extras to since. The database is asked which assets it has.
