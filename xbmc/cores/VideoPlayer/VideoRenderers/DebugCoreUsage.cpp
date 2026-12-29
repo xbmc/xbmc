@@ -173,13 +173,13 @@ void CDebugCoreUsage::Read()
     m_cpuInfo = CCPUInfo::GetCPUInfo();
 
   const auto now = std::chrono::steady_clock::now();
-  const bool haveBaseline = now - m_lastRead <= MAX_SAMPLE_GAP;
+  const auto elapsed = now - m_lastRead;
   m_lastRead = now;
 
   m_readTotal = m_cpuInfo->GetUsedPercentage();
   m_readCores.clear();
-  // A reading covers the time since the one before
-  if (!haveBaseline)
+  // A reading covers the time since the one before, which may have waited for the draw thread
+  if (elapsed < MIN_SAMPLE_DISTANCE || elapsed > MAX_SAMPLE_GAP)
     return;
 
   // Not GetCPUCount(), which on Windows only counts the current processor group
