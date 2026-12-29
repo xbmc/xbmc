@@ -9,6 +9,7 @@
 #include "VideoPlayerWasm.h"
 
 #include "DVDDemuxers/DVDDemux.h"
+#include "DVDMessage.h"
 #include "MediaBackendWasm.h"
 #include "MediaPipelineWasm.h"
 #include "VideoPlayerAudioWasm.h"
@@ -72,7 +73,21 @@ void CVideoPlayerWasm::CreatePlayers()
           std::move(backend), *m_processInfo, m_renderManager, m_clock, m_messenger,
           m_overlayContainer, hasAudio,
           [this] { return m_pDemuxer ? m_pDemuxer->GetStreamLength() : 0; },
-          [this] { return m_CurrentVideo.startpts; });
+          [this] { return m_CurrentVideo.startpts; },
+          [this]
+          {
+            CDVDMsgPlayerSeek::CMode mode;
+            mode.time = static_cast<int>(GetUpdatedTime());
+            mode.backward = true;
+            mode.accurate = true;
+            mode.trickplay = true;
+            mode.sync = true;
+            // Ahead of a queued PLAYER_OPENFILE, or it would seek in the next file. A seek that
+            // the user has queued replaces it.
+            const auto seek = std::make_shared<CDVDMsgPlayerSeek>(mode);
+            m_resyncSeek = seek;
+            m_messenger.Put(seek, 2);
+          });
       m_VideoPlayerVideo =
           std::make_unique<CVideoPlayerVideoWasm>(*m_mediaPipeline, *m_processInfo);
       m_VideoPlayerAudio =
@@ -105,6 +120,23 @@ void CVideoPlayerWasm::CreatePlayers()
   m_VideoPlayerRadioRDS = std::make_unique<CDVDRadioRDSData>(*m_processInfo);
   m_VideoPlayerAudioID3 = std::make_unique<CVideoPlayerAudioID3>(*m_processInfo);
   m_players_created = true;
+}
+
+void CVideoPlayerWasm::CloseStreamPlayers(const bool waitForBuffers)
+{
+  CVideoPlayer::CloseStreamPlayers(waitForBuffers);
+  if (m_mediaPipeline)
+    m_mediaPipeline->SetPosition(0.0);
+}
+
+void CVideoPlayerWasm::FlushStreamPlayers(const bool sync, std::optional<double> seekPts)
+{
+  CVideoPlayer::FlushStreamPlayers(sync, seekPts);
+  // VideoPlayer holds the message of a seek until the seek is done, so this is another one.
+  if (m_mediaPipeline && m_resyncSeek.expired())
+    m_mediaPipeline->ForgetResync();
+  if (m_mediaPipeline && seekPts)
+    m_mediaPipeline->SetPosition(*seekPts);
 }
 
 bool CVideoPlayerWasm::CanTempo()
