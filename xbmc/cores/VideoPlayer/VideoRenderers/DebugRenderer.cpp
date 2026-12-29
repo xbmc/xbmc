@@ -290,6 +290,12 @@ void CDebugRenderer::Initialize()
     return;
   }
 
+  m_textPosition = std::clamp(CServiceBroker::GetSettingsComponent()
+                                  ->GetAdvancedSettings()
+                                  ->m_videoDebugTextPosition,
+                              0, 3);
+  m_overlayRenderer.SetTextPosition(m_textPosition);
+
   // We create only a single overlay with a fixed PTS for each rendered frame
   m_overlay = m_adapter->CreateOverlay();
   m_overlayRenderer.AddOverlay(m_overlay, 1000000., 0);
@@ -467,8 +473,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
 
   // The lines chosen for the other edge go there on the same side, each with an alignment of its
   // own, which libass stacks apart from the others
-  const int position = std::clamp(advancedSettings->m_videoDebugTextPosition, 0, 3);
-  const bool bottom = position >= 2;
+  const bool bottom = m_textPosition >= 2;
   std::vector<Line*> shown;
   std::vector<Line*> other;
   for (Line& line : lines)
@@ -512,7 +517,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
     }
   };
   add(shown, bottom, "");
-  add(other, !bottom, OTHER_EDGE[position]);
+  add(other, !bottom, OTHER_EDGE[m_textPosition]);
   SetLines(std::move(text));
 }
 
@@ -527,8 +532,13 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_VIDEO& video, DEBUG_INFO_RENDER& render)
   m_showSyncGraph = false;
   m_showNetworkGraph = false;
 
-  SetLines({video.videoSource, video.metaPrim, video.metaLight, video.shader, video.render,
-            render.renderFlags, render.videoOutput});
+  std::vector<std::string> lines = {video.videoSource, video.metaPrim,     video.metaLight,
+                                    video.shader,      video.render,       render.renderFlags,
+                                    render.videoOutput};
+  // Libass stacks bottom aligned lines upwards
+  if (m_textPosition >= 2)
+    std::ranges::reverse(lines);
+  SetLines(std::move(lines));
 }
 
 void CDebugRenderer::SetLines(std::vector<std::string> lines)
@@ -583,9 +593,12 @@ CDebugRenderer::GraphicsLayout CDebugRenderer::PrepareGraphics(const CRect& view
   const auto& advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
   const float size = static_cast<float>(advancedSettings->m_videoDebugGraphicsSize) / 100;
   // Corners as in the settings: bit 0 is the right side, bit 1 the bottom. If the text is in the
-  // same corner, the graphics move to the other side.
+  // same corner, the graphics move to the other side. So they do for the lines at the other edge,
+  // which are on the text's side.
   int corner = advancedSettings->m_videoDebugGraphicsPosition;
-  if (corner == advancedSettings->m_videoDebugTextPosition)
+  const bool otherEdge =
+      (advancedSettings->m_videoDebugLines & advancedSettings->m_videoDebugBottomLines) != 0;
+  if (corner == m_textPosition || (otherEdge && corner == (m_textPosition ^ 2)))
     corner ^= 1;
 
   GraphicsLayout layout;
@@ -764,7 +777,11 @@ void CDebugRenderer::CRenderer::Render(int idx, float depth)
       m_ready = m_layout->Take();
     // Laid out for a frame that changed since, the requested layout follows
     if (m_ready && m_ready->opts != rOpts)
+    {
+      // Libass reports no change for it if only the frame differs
+      m_textDropped |= m_ready->changed;
       m_ready.reset();
+    }
 
     // Uploading the new text waits while a graphic is drawn again in the same frame, so both don't
     // add up to one slow frame, but only a few frames, so the text stays current.
@@ -786,7 +803,7 @@ void CDebugRenderer::CRenderer::Render(int idx, float depth)
         m_text.reset();
         m_textSpare.reset();
       }
-      else if (m_ready->changed || !m_text)
+      else if (m_ready->changed || m_textDropped || !m_text)
       {
 #if defined(HAS_GLES)
         // Takes over the textures of the text before the shown one, as the GPU may still draw
@@ -800,6 +817,7 @@ void CDebugRenderer::CRenderer::Render(int idx, float depth)
 #endif
       }
       m_layoutTime = m_ready->time;
+      m_textDropped = false;
       m_ready.reset();
     }
 
@@ -826,6 +844,7 @@ void CDebugRenderer::CRenderer::ResetText()
   m_adapter.reset();
   m_pendingLines.clear();
   m_textChanged = true;
+  m_textDropped = false;
   m_textBottom = 0.0f;
   m_textLowerTop = 1.0f;
 }
@@ -853,6 +872,5 @@ void CDebugRenderer::CRenderer::CreateSubtitlesStyle()
   }
   static constexpr std::array<FontAlign, 4> alignments = {
       FontAlign::TOP_LEFT, FontAlign::TOP_RIGHT, FontAlign::SUB_LEFT, FontAlign::SUB_RIGHT};
-  m_debugOverlayStyle->alignment =
-      alignments[std::clamp(advancedSettings->m_videoDebugTextPosition, 0, 3)];
+  m_debugOverlayStyle->alignment = alignments[m_textPosition];
 }

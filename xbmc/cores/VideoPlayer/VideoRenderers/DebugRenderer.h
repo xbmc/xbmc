@@ -82,6 +82,8 @@ protected:
     void SetGraphicsRedrawn(bool redrawn) { m_graphicsRedrawn = redrawn; }
     //! Free the laid out text, e.g. when the overlay is closed
     void ResetText();
+    //! The corner of the text for the next style, see CDebugRenderer::m_textPosition
+    void SetTextPosition(int position) { m_textPosition = position; }
     //! How far down the shown text reaches, as a share of the frame's height, 0 without text
     float TextBottom() const { return m_textBottom; }
     //! Where the text at the bottom starts, as a share of the frame's height, 1 without
@@ -107,6 +109,8 @@ protected:
     std::vector<std::string> m_pendingLines;
     std::optional<std::chrono::nanoseconds> m_layoutTime;
     bool m_textChanged{true};
+    bool m_textDropped{false}; //!< a finished layout with a new text was not shown
+    int m_textPosition{0};
     bool m_graphicsRedrawn{false};
     unsigned int m_textWaited{0}; //!< frames the new text has waited for a frame without graphics
     float m_textBottom{0.0f};
@@ -172,4 +176,6 @@ private:
   std::atomic_bool m_isInitialized{false};
   std::shared_ptr<CDVDOverlay> m_overlay;
   std::vector<std::string> m_lines;
+  //! The corner of the text, 0 to 3 as in the setting, which applies when the overlay is opened
+  int m_textPosition{0};
 };
