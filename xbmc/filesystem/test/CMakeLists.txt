@@ -44,7 +44,8 @@ endif()
 if(TARGET ${APP_NAME_LC}::MicroHttpd)
   list(APPEND SOURCES TestHTTPDirectory.cpp
                       TestCurlFileSeek.cpp
-                      TestCurlHttpClientNetwork.cpp)
+                      TestCurlHttpClientNetwork.cpp
+                      TestZipManagerReplacedZip.cpp)
 endif()
 
 if(TARGET ${APP_NAME_LC}::NFS)

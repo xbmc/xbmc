@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "threads/CriticalSection.h"
+
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -80,6 +82,9 @@ public:
   static void ParseZip64ExtraField(const char* buf, uint16_t length, SZipEntry& info);
 
 private:
+  // Guards the lists below. Not held while a zip is read, as that can block and
+  // comes back here for a zip inside another.
+  CCriticalSection m_lock;
   std::map<std::string,std::vector<SZipEntry> > mZipMap;
   std::map<std::string, int64_t> mZipDate;
 
