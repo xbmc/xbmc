@@ -841,9 +841,12 @@ macro(SEARCH_EXISTING_PACKAGES)
 
     if(PKG_CONFIG_FOUND)
       foreach(_pc_search_name ${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME_PC})
-        pkg_check_modules(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} ${_pc_search_name}${PC_${CMAKE_FIND_PACKAGE_NAME}_FIND_SPEC} ${SEARCH_QUIET} IMPORTED_TARGET)
+        pkg_check_modules(PC_${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} ${_pc_search_name}${PC_${CMAKE_FIND_PACKAGE_NAME}_FIND_SPEC} ${SEARCH_QUIET} IMPORTED_TARGET)
 
-        if(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
+        if(PC_${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
+          # Set common search name variable that a find_package call returns
+          set(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND 1)
+          set(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_VERSION ${PC_${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_VERSION})
           break()
         endif()
       endforeach()

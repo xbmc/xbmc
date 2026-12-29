@@ -71,7 +71,7 @@ if(NOT TARGET LIBRARY::${CMAKE_FIND_PACKAGE_NAME})
     )
   elseif(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
     foreach(_zstd_target zstd::libzstd zstd::libzstd_shared zstd::libzstd_static
-                         PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
+                         PkgConfig::PC_${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
       if(TARGET ${_zstd_target})
         get_target_property(_zstd_aliased_target ${_zstd_target} ALIASED_TARGET)
         if(_zstd_aliased_target)
