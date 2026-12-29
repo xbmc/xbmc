@@ -56,11 +56,12 @@ std::optional<FileIdentity> MeasurableIdentity(const CFileItem& item)
 std::optional<ContentGeometryRecord> MeasureContentGeometry(const CFileItem& item,
                                                             const FileIdentity& identity,
                                                             SamplingDepth depth,
-                                                            const std::function<bool()>& cancelled)
+                                                            const std::function<bool()>& cancelled,
+                                                            unsigned int fileFlags)
 {
   const SampledGeometry scan{CVideoFileGeometry::ExtractContentGeometry(
       item, ContentGeometrySamplingFromSettings(depth), ContentGeometryCombiningFromSettings(),
-      cancelled)};
+      cancelled, fileFlags)};
   // Asked as well as read: an open that failed after the cancel returns without consulting it.
   if (scan.cancelled || (cancelled && cancelled()))
     return std::nullopt;

@@ -15,6 +15,7 @@
 #include "addons/AddonVersion.h"
 #include "addons/Repository.h"
 #include "addons/Scraper.h"
+#include "addons/ScraperCalls.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "addons/addoninfo/AddonInfoBuilder.h"
 #include "addons/addoninfo/AddonType.h"
@@ -42,8 +43,10 @@
 #include "video/VideoInfoTag.h"
 
 #include <chrono>
+#include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -299,6 +302,34 @@ TEST_F(TestPythonScraper, AnArtworkRequestIsGivenTheUniqueIDs)
   ASSERT_TRUE(CJSONVariantParser::Parse(requests[0].GetOption("uniqueIDs"), ids));
   EXPECT_EQ("112162", ids["tmdb"].asString());
   EXPECT_EQ("381020", ids["tvdb"].asString());
+}
+
+// A search made on a scan's thread takes its turn at the scan's gate, and one made on another
+// thread goes ahead
+TEST_F(TestPythonScraper, ASearchOnAScansThreadTakesItsTurnAtTheScansGate)
+{
+  CScraperCalls calls;
+  const CScraperCalls::CScope gate{calls};
+  std::optional<CScraperCalls::CTurn> made{std::in_place};
+  auto ungated{std::async(std::launch::async,
+                          [this] { static_cast<void>(m_scraper->FindMovie("Elsewhere", 2001)); })};
+  const bool ahead{ungated.wait_for(TIMEOUT) == std::future_status::ready};
+  auto gated{std::async(std::launch::async,
+                        [this, &calls]
+                        {
+                          const CScraperCalls::CScope gate{calls};
+                          static_cast<void>(m_scraper->FindMovie("In the scan", 2001));
+                        })};
+
+  const bool waited{gated.wait_for(200ms) == std::future_status::timeout};
+  made.reset();
+  const bool placed{gated.wait_for(TIMEOUT) == std::future_status::ready};
+  // Lets it through, should it still be waiting, so that the test ends
+  calls.CancelAll();
+  gated.wait();
+  EXPECT_TRUE(ahead);
+  EXPECT_TRUE(waited);
+  EXPECT_TRUE(placed);
 }
 
 TEST(TestScraper, LocalInformationOnlyLooksNothingUp)
