@@ -204,10 +204,11 @@ void CDebugRecorder::AddNote(const std::string& note)
 void CDebugRecorder::Dump(bool close)
 {
   m_lastDump = std::chrono::steady_clock::now();
+  std::vector<Entry> entries = std::exchange(m_current.entries, {});
   Batch batch = m_current;
+  batch.entries = std::move(entries);
   batch.close = close;
   m_writer->Add(std::move(batch));
-  m_current.entries.clear();
 }
 
 CDebugRecorder::CWriter::CWriter() : CThread("DebugRecorder")
