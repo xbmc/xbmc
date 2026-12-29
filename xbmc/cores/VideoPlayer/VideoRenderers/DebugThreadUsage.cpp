@@ -23,7 +23,7 @@ constexpr auto UPDATE_INTERVAL = std::chrono::seconds(1);
 // Longer gaps mean the overlay was hidden, so the old sample would average over that time
 constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
 // Read at whole seconds, and the Cores line a third of a second later, so that both don't read
-// every thread's stat file in the same frame
+// every thread's stat file at once
 constexpr auto UPDATE_PHASE = std::chrono::milliseconds(0);
 
 struct ThreadGroup

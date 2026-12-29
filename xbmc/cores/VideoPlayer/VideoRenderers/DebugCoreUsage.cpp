@@ -20,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -28,6 +29,8 @@ constexpr auto SAMPLE_INTERVAL = std::chrono::seconds(1);
 constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
 // A third of a second after the Threads line, see DebugThreadUsage.cpp
 constexpr auto SAMPLE_PHASE = std::chrono::milliseconds(333);
+// CCPUInfo repeats its last values within half a second, and the draw thread may be busy for a while
+constexpr auto MIN_SAMPLE_DISTANCE = std::chrono::milliseconds(750);
 constexpr size_t HISTORY_SAMPLES = 60;
 
 constexpr uint32_t COLOR_BACKDROP = 0xAA000000;
@@ -112,45 +115,76 @@ CDebugCoreUsage::CDebugCoreUsage(CDebugDrawThread& drawThread) : m_drawThread(dr
 
 CDebugCoreUsage::~CDebugCoreUsage()
 {
+  m_readJob.Wait();
   m_job.Wait();
 }
 
 void CDebugCoreUsage::Update()
 {
-  const auto now = std::chrono::steady_clock::now();
-  if (now < m_nextSample)
-    return;
-
   const auto cpuInfo = CServiceBroker::GetCPUInfo();
   if (!cpuInfo || !cpuInfo->SupportsCoreUsage())
     return;
 
-  if (now - m_lastSample > MAX_SAMPLE_GAP)
+  const auto now = std::chrono::steady_clock::now();
+  if (now - m_lastUpdate > MAX_SAMPLE_GAP)
   {
-    // The first reading covers the time since the one before, so it only starts a full second
+    // Also drop a reading from before the overlay was hidden
     m_history.clear();
-    cpuInfo->GetUsedPercentage();
-    m_lastSample = now;
-    m_nextSample = now + SAMPLE_INTERVAL;
-    return;
+    m_outdated = m_readJob.Busy();
+    m_readJob.TakeDone();
+    m_nextSample = now;
   }
-  m_lastSample = now;
-  m_nextSample = now - (now.time_since_epoch() - SAMPLE_PHASE) % SAMPLE_INTERVAL + SAMPLE_INTERVAL;
-  if (2 * (m_nextSample - now) < SAMPLE_INTERVAL)
-    m_nextSample += SAMPLE_INTERVAL;
+  m_lastUpdate = now;
 
-  m_total = cpuInfo->GetUsedPercentage();
-  // Not GetCPUCount(), which on Windows only counts the current processor group
-  const auto& cores = cpuInfo->GetCores();
-  m_history.resize(cores.size());
-  for (size_t core = 0; core < cores.size(); ++core)
+  if (m_readJob.TakeDone() && !std::exchange(m_outdated, false) && !m_readCores.empty())
   {
-    auto& samples = m_history[core];
-    samples.push_back(static_cast<float>(cores[core].m_usagePercent));
-    if (samples.size() > HISTORY_SAMPLES)
-      samples.erase(samples.begin());
+    m_total = m_readTotal;
+    m_history.resize(m_readCores.size());
+    for (size_t core = 0; core < m_readCores.size(); ++core)
+    {
+      auto& samples = m_history[core];
+      samples.push_back(m_readCores[core]);
+      if (samples.size() > HISTORY_SAMPLES)
+        samples.erase(samples.begin());
+    }
+    m_changed = true;
   }
-  m_changed = true;
+
+  if (now < m_nextSample || m_readJob.Busy())
+    return;
+
+  if (m_history.empty())
+  {
+    m_nextSample = now + SAMPLE_INTERVAL;
+  }
+  else
+  {
+    m_nextSample =
+        now - (now.time_since_epoch() - SAMPLE_PHASE) % SAMPLE_INTERVAL + SAMPLE_INTERVAL;
+    if (m_nextSample - now < MIN_SAMPLE_DISTANCE)
+      m_nextSample += SAMPLE_INTERVAL;
+  }
+  m_readJob.Start(m_drawThread, [this] { Read(); });
+}
+
+void CDebugCoreUsage::Read()
+{
+  if (!m_cpuInfo)
+    m_cpuInfo = CCPUInfo::GetCPUInfo();
+
+  const auto now = std::chrono::steady_clock::now();
+  const bool haveBaseline = now - m_lastRead <= MAX_SAMPLE_GAP;
+  m_lastRead = now;
+
+  m_readTotal = m_cpuInfo->GetUsedPercentage();
+  m_readCores.clear();
+  // A reading covers the time since the one before
+  if (!haveBaseline)
+    return;
+
+  // Not GetCPUCount(), which on Windows only counts the current processor group
+  for (const auto& core : m_cpuInfo->GetCores())
+    m_readCores.push_back(static_cast<float>(core.m_usagePercent));
 }
 
 std::string CDebugCoreUsage::GetSummary() const
@@ -257,10 +291,15 @@ void CDebugCoreUsage::RenderAt(const CPoint& position) const
 
 void CDebugCoreUsage::Reset()
 {
+  m_readJob.Wait();
+  m_readJob.TakeDone();
+  m_outdated = false;
+  m_cpuInfo.reset();
+  m_lastRead = {};
+  m_lastUpdate = {};
+  m_history = {};
   m_job.Wait();
   m_job.TakeDone();
-  m_lastSample = {};
-  m_history = {};
   m_pixels = std::vector<uint32_t>();
   m_textures = {};
   m_front = 0;

@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+class CCPUInfo;
 class CTexture;
 
 /*!
@@ -41,7 +42,8 @@ public:
   explicit CDebugCoreUsage(CDebugDrawThread& drawThread);
   ~CDebugCoreUsage();
 
-  //! Take a sample if the last one is a second old. Call while the overlay is shown.
+  //! Once a second, read the usage on the draw thread, as this takes milliseconds on slow devices,
+  //! and take over the last finished reading. Call in every frame while the overlay is shown.
   void Update();
   //! e.g. "#0 78%  #1 64%  (total 71%)", empty if not available
   std::string GetSummary() const;
@@ -62,6 +64,8 @@ public:
   void Reset();
 
 private:
+  //! Runs on the draw thread, into the m_read* members
+  void Read();
   //! Runs on the draw thread, from the m_draw* copies into m_pixels
   void Draw(Graph graph, float scale);
 
@@ -73,7 +77,16 @@ private:
   unsigned int m_drawWidth{0};
   unsigned int m_drawHeight{0};
 
-  std::chrono::steady_clock::time_point m_lastSample;
+  CDebugDrawJob m_readJob;
+  bool m_outdated{false}; //!< the running reading is from before a break
+  // Owned by the running reading
+  //! Not the shared one, which isn't thread-safe and is also read by the GUI
+  std::shared_ptr<CCPUInfo> m_cpuInfo;
+  std::chrono::steady_clock::time_point m_lastRead;
+  std::vector<float> m_readCores;
+  int m_readTotal{0};
+
+  std::chrono::steady_clock::time_point m_lastUpdate;
   std::chrono::steady_clock::time_point m_nextSample;
   //! Per core, oldest first, at most one minute
   std::vector<std::vector<float>> m_history;
