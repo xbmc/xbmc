@@ -228,7 +228,12 @@ public:
 
   bool FromString(const std::vector<std::string> &value);
 
-  const SettingList& GetValue() const { return m_values; }
+  //! Returns a copy, as another thread can change the values at any time
+  SettingList GetValue() const
+  {
+    std::shared_lock lock(m_critical);
+    return m_values;
+  }
   bool SetValue(const SettingList &values);
   const SettingList& GetDefault() const { return m_defaults; }
   void SetDefault(const SettingList &values);

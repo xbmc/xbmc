@@ -501,19 +501,20 @@ bool CSettingList::FromString(const std::string &value)
 
 std::string CSettingList::ToString() const
 {
-  return toString(m_values);
+  return toString(GetValue());
 }
 
 bool CSettingList::Equals(const std::string &value) const
 {
   SettingList values;
-  if (!fromString(value, values) || values.size() != m_values.size())
+  const SettingList currentValues = GetValue();
+  if (!fromString(value, values) || values.size() != currentValues.size())
     return false;
 
   bool ret = true;
   for (size_t index = 0; index < values.size(); index++)
   {
-    if (!m_values[index]->Equals(values[index]->ToString()))
+    if (!currentValues[index]->Equals(values[index]->ToString()))
     {
       ret = false;
       break;
@@ -532,10 +533,11 @@ bool CSettingList::CheckValidity(const std::string &value) const
 void CSettingList::Reset()
 {
   std::unique_lock writer(m_writeSection);
-  std::unique_lock lock(m_critical);
   SettingList values;
-  for (const auto& it : m_defaults)
-    values.push_back(it->Clone(it->GetId()));
+  {
+    std::shared_lock lock(m_critical);
+    copy(m_defaults, values);
+  }
 
   SetValue(values);
 }
