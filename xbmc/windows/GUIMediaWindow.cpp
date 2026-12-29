@@ -1635,6 +1635,15 @@ bool CGUIMediaWindow::OnPlayAndQueueMedia(const CFileItemPtr& item, const std::s
     erase_if(playlist, [](const std::shared_ptr<CFileItem>& i)
              { return i->IsZIP() || i->IsRAR() || i->IsFolder(); });
 
+    // Remove .m3u8 playlists next to the chosen item, their songs would play twice
+    if (playlistId == PLAYLIST::Id::TYPE_MUSIC && !PLAYLIST::IsPlayList(*m_vecItems))
+      erase_if(playlist,
+               [&item](const std::shared_ptr<CFileItem>& i)
+               {
+                 return i->IsType(".m3u8") && PLAYLIST::IsPlayList(*i) && !i->IsPlugin() &&
+                        i->GetPath() != item->GetPath();
+               });
+
     // Chosen item
     int mediaToPlay = std::distance(
         playlist.begin(), std::find_if(playlist.begin(), playlist.end(),

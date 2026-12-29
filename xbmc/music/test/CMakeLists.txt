@@ -5,6 +5,7 @@ set(SOURCES TestGUIWindowMusicNav.cpp
             TestMusicDbPaths.cpp
             TestMusicFileItemClassify.cpp
             TestMusicInfoTag.cpp
-            TestMusicLibraryQuery.cpp)
+            TestMusicLibraryQuery.cpp
+            TestMusicUtils.cpp)
 
 core_add_test_library(music_test)

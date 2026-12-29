@@ -30,6 +30,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "jobs/JobManager.h"
 #include "media/MediaType.h"
+#include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicDatabase.h"
 #include "music/MusicDbUrl.h"
 #include "music/MusicFileItemClassify.h"
@@ -460,7 +461,7 @@ public:
   }
 
 private:
-  void GetItemsForPlaylist(const std::shared_ptr<CFileItem>& item);
+  void GetItemsForPlaylist(const std::shared_ptr<CFileItem>& item, bool isPlaylistEntry = false);
 
   const std::shared_ptr<CFileItem> m_item;
   CFileItemList& m_queuedItems;
@@ -515,7 +516,8 @@ SortDescription GetSortDescription(const CGUIViewState& state, const CFileItemLi
     return state.GetSortMethod(); // last resort
 }
 
-void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileItem>& item)
+void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileItem>& item,
+                                                    bool isPlaylistEntry /* = false */)
 {
   if (item->IsParentFolder() || !item->CanQueue() || item->IsRAR() || item->IsZIP())
     return;
@@ -575,9 +577,10 @@ void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileI
       items.Sort(sortDesc);
     }
 
+    const bool isPlaylist = PLAYLIST::IsPlayList(*item);
     for (const auto& i : items)
     {
-      GetItemsForPlaylist(i);
+      GetItemsForPlaylist(i, isPlaylist);
     }
   }
   else
@@ -600,7 +603,7 @@ void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileI
 
       for (int i = 0; i < playList->size(); ++i)
       {
-        GetItemsForPlaylist((*playList)[i]);
+        GetItemsForPlaylist((*playList)[i], true);
       }
     }
     else if (NETWORK::IsInternetStream(*item) && !MUSIC::IsMusicDb(*item))
@@ -622,6 +625,11 @@ void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileI
         m_musicDatabase.SetPropertiesForFileItem(*item);
         m_queuedItems.Add(item);
       }
+    }
+    else if (isPlaylistEntry && (URIUtils::IsUPnP(item->GetPath()) || item->IsPVR()))
+    {
+      // these paths don't tell whether it is a song
+      m_queuedItems.Add(item);
     }
   }
 }
@@ -766,7 +774,17 @@ void PlayItem(const std::shared_ptr<CFileItem>& itemIn,
   else if (PLAYLIST::IsPlayList(*item))
   {
     // Playlist without a music extension, like .m3u8
-    AddItemToPlayListAndPlay(item, nullptr, player);
+    if (g_partyModeManager.IsEnabled())
+      g_partyModeManager.Disable();
+
+    const std::unique_ptr<PLAYLIST::CPlayList> playList(PLAYLIST::CPlayListFactory::Create(*item));
+    if (!playList || !playList->Load(item->GetPath()))
+    {
+      MESSAGING::HELPERS::ShowOKDialogText(CVariant{6}, CVariant{477});
+      return;
+    }
+    g_application.ProcessAndStartPlaylist(item->GetPath(), *playList, PLAYLIST::Id::TYPE_MUSIC, 0,
+                                          player);
   }
   else
   {

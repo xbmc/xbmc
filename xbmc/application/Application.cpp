@@ -2755,7 +2755,8 @@ void CApplication::UpdateCurrentPlayArt()
 bool CApplication::ProcessAndStartPlaylist(const std::string& strPlayList,
                                            PLAYLIST::CPlayList& playlist,
                                            PLAYLIST::Id playlistId,
-                                           int track)
+                                           int track,
+                                           const std::string& player)
 {
   CLog::Log(LOGDEBUG, "CApplication::ProcessAndStartPlaylist({}, {})", strPlayList,
             static_cast<int>(playlistId));
@@ -2785,7 +2786,7 @@ bool CApplication::ProcessAndStartPlaylist(const std::string& strPlayList,
     // start playing it
     CServiceBroker::GetPlaylistPlayer().SetCurrentPlaylist(playlistId);
     CServiceBroker::GetPlaylistPlayer().Reset();
-    CServiceBroker::GetPlaylistPlayer().Play(track, "");
+    CServiceBroker::GetPlaylistPlayer().Play(track, player);
     return true;
   }
   return false;
