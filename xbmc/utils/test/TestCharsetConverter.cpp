@@ -12,6 +12,8 @@
 #include "utils/CharsetConverter.h"
 #include "utils/Utf8Utils.h"
 
+#include <memory>
+
 #include <gtest/gtest.h>
 
 #if 0
@@ -206,6 +208,45 @@ TEST_F(TestCharsetConverter, stringCharsetToUtf8)
   varstra1.clear();
   g_charsetConverter.ToUtf8("UTF-16LE", refutf16LE3, varstra1);
   EXPECT_STREQ(refstra1.c_str(), varstra1.c_str());
+}
+
+TEST_F(TestCharsetConverter, ExplicitStringCharsetDoesNotGuessUtf8)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  struct CharsetRestore
+  {
+    std::shared_ptr<CSettings> settings;
+    std::string previous;
+    ~CharsetRestore()
+    {
+      settings->SetString(CSettings::SETTING_LOCALE_CHARSET, previous);
+      g_charsetConverter.reset();
+    }
+  } restore{settings, settings->GetString(CSettings::SETTING_LOCALE_CHARSET)};
+
+  ASSERT_TRUE(settings->SetString(CSettings::SETTING_LOCALE_CHARSET, "GBK"));
+  g_charsetConverter.reset();
+
+  // These GBK bytes for a filename are also a valid (different) UTF-8 string.
+  const std::string encoded{"\xc4\xbf\xc2\xbc.txt"};
+  const std::string decoded{"\xe7\x9b\xae\xe5\xbd\x95.txt"};
+  std::string result;
+  ASSERT_TRUE(g_charsetConverter.unknownToUTF8(encoded, result, true));
+  EXPECT_EQ(encoded, result);
+  ASSERT_TRUE(g_charsetConverter.stringCharsetToUtf8(encoded, result, true));
+  EXPECT_EQ(decoded, result);
+
+  std::string roundTrip;
+  ASSERT_TRUE(g_charsetConverter.utf8ToStringCharset(result, roundTrip));
+  EXPECT_EQ(encoded, roundTrip);
+
+  // Strict conversion must not return a truncated name for an invalid sequence.
+  EXPECT_FALSE(g_charsetConverter.stringCharsetToUtf8("prefix\x81", result, true));
+  EXPECT_TRUE(result.empty());
+  EXPECT_FALSE(g_charsetConverter.stringCharsetToUtf8("\x81.txt", result, true));
+  EXPECT_TRUE(result.empty());
+  ASSERT_TRUE(g_charsetConverter.stringCharsetToUtf8("ascii.txt", result, true));
+  EXPECT_EQ("ascii.txt", result);
 }
 
 TEST_F(TestCharsetConverter, isValidUtf8_1)
