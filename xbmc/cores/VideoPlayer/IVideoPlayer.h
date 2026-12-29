@@ -9,6 +9,7 @@
 #pragma once
 
 #include "DVDClock.h"
+#include "VideoRenderers/DebugInfo.h"
 
 #include <string>
 #include <utility>
@@ -102,6 +103,12 @@ public:
   //! \brief Live content geometry state for the debug overlay; empty when a player does not
   //! sample.
   virtual std::string GetContentGeometryInfo() { return {}; }
+  //! The decoder, its threads and the time waited for it per picture, for the debug overlay
+  virtual std::string GetDecoderInfo() { return {}; }
+  //! The same as values
+  virtual DEBUG_INFO_DECODER GetDecoderState() { return {}; }
+  //! The stream's HDR format and where its HDR goes, for the debug overlay
+  virtual std::string GetHdrInfo() { return {}; }
 };
 
 class CDVDAudioCodec;
@@ -129,6 +136,10 @@ public:
   virtual bool IsPassthrough() const = 0;
   virtual float GetDynamicRangeAmplification() const = 0;
   virtual bool IsEOS() { return false; }
+  //! The audio's sync error for the debug overlay
+  virtual DEBUG_INFO_AUDIO_SYNC GetSyncInfo() const { return {}; }
+  //! What goes to the audio device, for the debug overlay
+  virtual std::string GetOutputInfo() { return {}; }
   //! The next audio this player outputs starts a playback
   virtual void OnPlaybackStart() {}
 };

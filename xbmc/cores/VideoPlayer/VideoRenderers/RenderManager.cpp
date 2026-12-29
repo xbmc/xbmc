@@ -10,11 +10,18 @@
 
 /* to use the same as player */
 #include "../VideoPlayer/DVDClock.h"
+#include "DebugFrameTime.h"
+#include "DebugInterval.h"
 #include "RenderFactory.h"
 #include "RenderFlags.h"
 #include "ServiceBroker.h"
+#include "URL.h"
 #include "application/Application.h"
+#include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "input/WindowTranslator.h"
 #include "messaging/ApplicationMessenger.h"
 #include "rendering/capture/CaptureBlit.h"
 #include "rendering/capture/CaptureMetadata.h"
@@ -24,10 +31,12 @@
 #include "settings/SettingsComponent.h"
 #include "threads/SingleLock.h"
 #include "utils/StringUtils.h"
+#include "utils/SystemInfo.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 
@@ -280,6 +289,10 @@ bool CRenderManager::Configure()
     m_presentevent.notifyAll();
     m_renderedDebugOverlay = false;
     m_renderDebug = false;
+    m_debugRecorder.Pause();
+    m_debugRenderer.SetRecording(false);
+    m_debugRenderer.Dispose();
+    m_debugFrames = {};
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
     m_overlays.Reset();
@@ -376,6 +389,9 @@ void CRenderManager::FrameMove()
     if (m_presentstep == PRESENT_FLIP)
     {
       m_presentstep = PRESENT_FRAME;
+      m_recordNewPicture = true;
+      if (m_renderDebug)
+        m_debugCadence.NewPicture(m_fps, CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS());
       m_presentevent.notifyAll();
     }
 
@@ -400,6 +416,8 @@ void CRenderManager::FrameMove()
 
   m_playerPort->UpdateGuiRender(IsGuiLayer() || !m_pRenderer->VideoBypassesFramebuffer() ||
                                 firstFrame);
+
+  m_debugRecorder.Update();
 
   // Run libass for the current PTS and cache the output for ConvertLibass
   // to use during the render pass. PrepareOverlays MarkDirty's on libass
@@ -457,7 +475,10 @@ void CRenderManager::UnInit()
   std::unique_lock lock(m_statelock);
 
   m_overlays.UnInit();
+  m_debugRecorder.Stop();
+  m_debugRenderer.SetRecording(false);
   m_debugRenderer.Dispose();
+  m_debugFrames = {};
 
   m_captureBlit.reset();
   DeleteRenderer();
@@ -664,7 +685,33 @@ RESOLUTION CRenderManager::GetResolution()
 
 void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
 {
+  // For the debug recorder: how long the call takes in the GUI pass, and how long of that it waits
+  // at its end to get the graphics context back, which exitLock releases meanwhile. Destroyed in
+  // reverse order, releaseMark notes the time just before exitLock takes the context back, and
+  // recordCall adds both once it has.
+  struct RecordCall
+  {
+    std::chrono::steady_clock::time_point start;
+    std::chrono::steady_clock::time_point released;
+    bool active;
+    ~RecordCall()
+    {
+      if (auto* record = KODI::DEBUG_FRAME_TIME::Recording(); record && active)
+      {
+        const auto now = std::chrono::steady_clock::now();
+        record->renderManager += now - start;
+        record->relock += now - released;
+      }
+    }
+  };
+  struct ReleaseMark
+  {
+    std::chrono::steady_clock::time_point& released;
+    ~ReleaseMark() { released = std::chrono::steady_clock::now(); }
+  };
+  RecordCall recordCall{std::chrono::steady_clock::now(), {}, gui};
   CSingleExit exitLock(CServiceBroker::GetWinSystem()->GetGfxContext());
+  const ReleaseMark releaseMark{recordCall.released};
 
   {
     std::unique_lock lock(m_statelock);
@@ -678,6 +725,7 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
   bool presented = false;
   if (!gui || m_pRenderer->IsGuiLayer())
   {
+    const auto videoStart = std::chrono::steady_clock::now();
     SPresent& m = m_Queue[m_presentsource];
 
     m_pRenderer->SetFrameContentRect(m.contentRect);
@@ -690,6 +738,8 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
       PresentSingle(clear, flags, alpha);
 
     presented = true;
+    if (auto* record = KODI::DEBUG_FRAME_TIME::Recording())
+      record->video += std::chrono::steady_clock::now() - videoStart;
   }
 
   // the just-presented region is video-only: OSD, GUI and subtitles come later
@@ -712,38 +762,116 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
     CRect src, dst, view;
     m_pRenderer->GetVideoRect(src, dst, view);
     m_overlays.SetVideoRect(src, dst, view);
+    const auto subtitlesStart = std::chrono::steady_clock::now();
     m_overlays.Render(m_presentsource);
+    if (auto* record = KODI::DEBUG_FRAME_TIME::Recording())
+      record->subtitles = std::chrono::steady_clock::now() - subtitlesStart;
 
     if (m_renderDebug)
     {
-      if (m_renderDebugVideo)
+      const auto debugStart = std::chrono::steady_clock::now();
+      const auto debugCpuStart = KODI::DEBUG_FRAME_TIME::ThreadCpuTime();
+      // Gathered four times a second, in step with the frame size graph, which updates at most
+      // that often. In between, the last text is drawn again.
+      if (m_debugInfoTimer.IsTimePast())
       {
-        DEBUG_INFO_VIDEO video = m_pRenderer->GetDebugInfo(m_presentsource);
-        DEBUG_INFO_RENDER render = CServiceBroker::GetWinSystem()->GetDebugInfo();
-
-        m_debugRenderer.SetInfo(video, render);
-      }
-      else
-      {
-        DEBUG_INFO_PLAYER info;
-
-        m_playerPort->GetDebugInfo(info);
-
-        double refreshrate, clockspeed;
-        int missedvblanks;
-        info.vsync = StringUtils::Format("VSyncOff: {:.1f} latency: {:.3f}  ",
-                                         m_clockSync.m_syncOffset / 1000,
-                                         DVD_TIME_TO_MSEC(m_displayLatency) / 1000.0f);
-        if (m_dvdClock.GetClockInfo(missedvblanks, clockspeed, refreshrate))
+        m_debugInfoTimer.Set(250ms);
+        UpdateRecording();
+        using KODI::DEBUG_FRAME_TIME::FrameRecord;
+        FrameRecord* record = KODI::DEBUG_FRAME_TIME::Recording();
+        auto partStart = std::chrono::steady_clock::now();
+        // Adds the time since the last part's end to \p part when recording
+        const auto timePart = [&](std::chrono::nanoseconds FrameRecord::*part)
         {
-          info.vsync += StringUtils::Format("VSync: refresh:{:.3f} missed:{} speed:{:.3f}%",
-                                            refreshrate, missedvblanks, clockspeed * 100);
-        }
+          const auto now = std::chrono::steady_clock::now();
+          if (record)
+            record->*part += now - partStart;
+          partStart = now;
+        };
+        if (m_renderDebugVideo)
+        {
+          DEBUG_INFO_VIDEO video = m_pRenderer->GetDebugInfo(m_presentsource);
+          DEBUG_INFO_RENDER render = CServiceBroker::GetWinSystem()->GetDebugInfo();
+          timePart(&FrameRecord::gatherPlayer);
 
-        m_debugRenderer.SetInfo(info);
+          m_debugRenderer.SetInfo(video, render);
+          timePart(&FrameRecord::gatherLines);
+        }
+        else
+        {
+          DEBUG_INFO_PLAYER info;
+
+          m_playerPort->GetDebugInfo(info);
+
+          // The Video Debug Info's lines, if they are shown with the player's
+          constexpr unsigned int RENDERER_LINE = 12;
+          if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoDebugLines &
+              (1u << RENDERER_LINE))
+          {
+            const DEBUG_INFO_VIDEO video = m_pRenderer->GetDebugInfo(m_presentsource);
+            const DEBUG_INFO_RENDER render = CServiceBroker::GetWinSystem()->GetDebugInfo();
+            for (const std::string& line :
+                 {video.videoSource, video.metaPrim, video.metaLight, video.shader, video.render,
+                  render.renderFlags, render.videoOutput})
+            {
+              if (!line.empty())
+                info.renderer += (info.renderer.empty() ? "" : "\n") + line;
+            }
+          }
+
+          double refreshrate, clockspeed;
+          int missedvblanks;
+          info.vsync = StringUtils::Format("VSyncOff: {:.1f} latency: {:.3f}  ",
+                                           m_clockSync.m_syncOffset / 1000,
+                                           DVD_TIME_TO_MSEC(m_displayLatency) / 1000.0f);
+          if (m_dvdClock.GetClockInfo(missedvblanks, clockspeed, refreshrate))
+          {
+            info.vsync += StringUtils::Format("VSync: refresh:{:.3f} missed:{} speed:{:.3f}%",
+                                              refreshrate, missedvblanks, clockspeed * 100);
+          }
+
+          // Fed in FrameMove(), which runs on the render thread too
+          info.cadence = m_debugCadence.GetSummary();
+          info.cadenceState = m_debugCadence.GetState();
+
+          if (info.sourceBytes > 0)
+          {
+            m_debugNetwork.Update(info.sourceBytes, info.sourceReadTime, info.cacheFull,
+                                  info.fileRate);
+            info.network = m_debugNetwork.GetSummary();
+            info.networkState = m_debugNetwork.GetState();
+          }
+          else
+            m_debugNetwork.Reset();
+
+          timePart(&FrameRecord::gatherPlayer);
+
+          if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoDebugGraph)
+            m_playerPort->GetDebugFrames(m_debugFrames);
+          timePart(&FrameRecord::gatherFrames);
+          m_debugRenderer.SetInfo(info, m_debugFrames);
+          timePart(&FrameRecord::gatherLines);
+          if (const auto now = std::chrono::steady_clock::now();
+              m_debugRecorder.IsRecording() && now >= m_nextRecordSecond)
+          {
+            m_nextRecordSecond = KODI::DEBUG_INTERVAL::Next(m_nextRecordSecond, now, 1s);
+            AddRecordedSecond(info);
+            timePart(&FrameRecord::gatherSecond);
+          }
+        }
+        if (record)
+          record->gather = std::chrono::steady_clock::now() - debugStart;
       }
 
       m_debugRenderer.Render(src, dst, view);
+      const auto debugTime = std::chrono::steady_clock::now() - debugStart;
+      m_debugRenderer.AddOverlayTime(debugTime,
+                                     KODI::DEBUG_FRAME_TIME::ThreadCpuTime() - debugCpuStart);
+      if (auto* record = KODI::DEBUG_FRAME_TIME::Recording())
+      {
+        record->overlay = debugTime;
+        m_debugRenderer.FillRecord(*record);
+      }
 
       m_debugTimer.Set(1000ms);
       m_renderedDebugOverlay = true;
@@ -754,6 +882,20 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
 
   {
     std::unique_lock lock(m_presentlock);
+
+    if (auto* record = KODI::DEBUG_FRAME_TIME::Recording(); record && gui)
+    {
+      record->newPicture = std::exchange(m_recordNewPicture, false);
+      record->pts = m.pts / DVD_TIME_BASE;
+      record->lateMs = m_recordLateMs;
+      record->skipped = m_QueueSkip;
+      record->lateFrames = m_lateframes;
+      record->queued = static_cast<int>(m_queued.size());
+      double refreshrate = 0.0;
+      double clockspeed = 0.0;
+      if (m_dvdClock.GetClockInfo(record->missedVblanks, clockspeed, refreshrate))
+        record->clockSpeed = clockspeed * 100;
+    }
 
     if (m_presentstep == PRESENT_FRAME)
     {
@@ -896,10 +1038,16 @@ void CRenderManager::ToggleDebug()
   if (isEnabled)
     m_debugRenderer.Initialize();
   else
+  {
+    m_debugRecorder.Pause();
+    m_debugRenderer.SetRecording(false);
     m_debugRenderer.Dispose();
+    m_debugFrames = {};
+  }
 
   m_renderDebug = isEnabled;
   m_debugTimer.SetExpired();
+  m_debugInfoTimer.SetExpired();
   m_renderDebugVideo = false;
 }
 
@@ -909,11 +1057,149 @@ void CRenderManager::ToggleDebugVideo()
   if (isEnabled)
     m_debugRenderer.Initialize();
   else
+  {
+    m_debugRecorder.Pause();
+    m_debugRenderer.SetRecording(false);
     m_debugRenderer.Dispose();
+    m_debugFrames = {};
+  }
 
   m_renderDebug = isEnabled;
   m_debugTimer.SetExpired();
+  m_debugInfoTimer.SetExpired();
   m_renderDebugVideo = true;
+}
+
+void CRenderManager::UpdateRecording()
+{
+  const auto& advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  if (!advancedSettings->m_videoDebugRecord)
+  {
+    if (m_debugRecorder.IsRecording())
+    {
+      m_debugRecorder.Pause();
+      m_debugRenderer.SetRecording(false);
+    }
+    return;
+  }
+
+  const std::string settings = StringUtils::Format(
+      "settings: lines={:#x} graph={} scale={} mode={} height={}% frametypes={} audio={} "
+      "cpugraph={} frametimegraph={} syncgraph={} networkgraph={} threads={} cores={} system={} "
+      "frames={} "
+      "textsize={}% "
+      "textpos={} graphicssize={}% graphicspos={}",
+      advancedSettings->m_videoDebugLines, advancedSettings->m_videoDebugGraph,
+      advancedSettings->m_videoDebugGraphLogScale ? "log" : "lin",
+      advancedSettings->m_videoDebugGraphSweep ? "sweep" : "scroll",
+      advancedSettings->m_videoDebugGraphHeight, advancedSettings->m_videoDebugGraphFrameTypes,
+      advancedSettings->m_videoDebugGraphAudio, advancedSettings->m_videoDebugThreadsGraph,
+      advancedSettings->m_videoDebugSystemGraph, advancedSettings->m_videoDebugSyncGraph,
+      advancedSettings->m_videoDebugNetworkGraph, advancedSettings->m_videoDebugThreads,
+      advancedSettings->m_videoDebugThreadsCores, advancedSettings->m_videoDebugSystem,
+      advancedSettings->m_videoDebugFrames, advancedSettings->m_videoDebugTextSize,
+      advancedSettings->m_videoDebugTextPosition, advancedSettings->m_videoDebugGraphicsSize,
+      advancedSettings->m_videoDebugGraphicsPosition);
+
+  if (!m_debugRecorder.IsRecording())
+  {
+    auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+    auto& data = CServiceBroker::GetDataCacheCore();
+    const DEBUG_INFO_VIDEO video = m_pRenderer->GetDebugInfo(m_presentsource);
+    const DEBUG_INFO_RENDER render = CServiceBroker::GetWinSystem()->GetDebugInfo();
+    std::vector<std::string> header = {
+        StringUtils::Format("device={} {}, Kodi {}", CSysInfo::GetManufacturerName(),
+                            CSysInfo::GetModelName(), CSysInfo::GetVersion()),
+        StringUtils::Format("gui={}x{} refresh={:.3f} budget={:.1f}ms", gfx.GetWidth(),
+                            gfx.GetHeight(), gfx.GetFPS(),
+                            gfx.GetFPS() > 0.0f ? 1000.0f / gfx.GetFPS() : 0.0f),
+        StringUtils::Format("video={}x{} {:.3f}fps decoder={} hw={} deint={} format={}",
+                            data.GetVideoWidth(), data.GetVideoHeight(), data.GetVideoFps(),
+                            data.GetVideoDecoderName(), data.IsVideoHwDecoder(),
+                            data.GetVideoDeintMethod(), data.GetVideoPixelFormat()),
+        "file=" + CURL::GetRedacted(m_playerPort->GetDebugMediaPath())};
+    for (const std::string& line :
+         {video.videoSource, video.metaPrim, video.metaLight, video.shader, video.render,
+          render.renderFlags, render.videoOutput})
+    {
+      if (!line.empty())
+        header.push_back(CDebugRenderer::StripAss(line));
+    }
+    header.push_back(settings);
+    m_debugRecorder.Start(m_playerPort->GetDebugMediaPath(), header);
+    m_debugRenderer.SetRecording(true);
+    m_nextRecordSecond = {};
+    m_recordSettings = settings;
+  }
+  else if (settings != m_recordSettings)
+  {
+    m_debugRecorder.AddNote(settings);
+    m_recordSettings = settings;
+  }
+}
+
+std::string CRenderManager::RecordedWindows()
+{
+  // What the GUI shows besides the video, which costs render time of its own
+  auto* gui = CServiceBroker::GetGUI();
+  if (!gui)
+    return "gui=";
+  const CGUIWindowManager& windows = gui->GetWindowManager();
+  const int dialog = windows.GetTopmostDialog();
+  const int modal = windows.GetTopmostModalDialog();
+  // Windows without a name in the translator, e.g. from add-ons, are written as their number
+  const auto name = [](int id)
+  {
+    const std::string translated = CWindowTranslator::TranslateWindow(id);
+    return translated.empty() ? std::to_string(id) : translated;
+  };
+  std::string text = "gui=" + name(windows.GetActiveWindow());
+  if (dialog != WINDOW_INVALID)
+    text += " dialog=" + name(dialog);
+  if (modal != WINDOW_INVALID && modal != dialog)
+    text += " modal=" + name(modal);
+  return text;
+}
+
+void CRenderManager::AddRecordedSecond(const DEBUG_INFO_PLAYER& info)
+{
+  auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  auto& data = CServiceBroker::GetDataCacheCore();
+  std::vector<std::string> values = {
+      StringUtils::Format("refresh={:.3f}", gfx.GetFPS()),
+      StringUtils::Format("video={}x{}@{:.3f}", data.GetVideoWidth(), data.GetVideoHeight(),
+                          data.GetVideoFps()),
+      StringUtils::Format("cache={:.1f}MB/{:.0f}%/{:.1f}s",
+                          static_cast<double>(info.cacheBytes) / (1024 * 1024),
+                          info.cacheLevel * 100, info.cacheTime),
+      StringUtils::Format("read={:.1f}Mb/s", static_cast<double>(info.readRate) * 8 / 1e6),
+      StringUtils::Format(
+          "avsync={}ms/{} corrections",
+          info.audioSync.errorMs ? StringUtils::Format("{:+.1f}", *info.audioSync.errorMs) : "-",
+          info.audioSync.corrections),
+      RecordedWindows(),
+      "audio=" + info.audio,
+      "vq=" + info.video,
+      info.player,
+      CDebugRenderer::StripAss(info.vsync)};
+  const auto& overlay = m_debugRenderer.GetRecordValues();
+  values.insert(values.end(), overlay.begin(), overlay.end());
+
+  CDebugSession::Second second = m_debugRenderer.GetRecordSecond();
+  second.dropped = info.decoderState.dropped;
+  second.offPattern = info.cadenceState.offPattern;
+  second.corrections = info.audioSync.corrections;
+  second.seeks = info.seeks;
+  second.seekMs = info.seekMs;
+  second.cached = info.networkState.cached;
+  second.cacheLevel = info.cacheLevel;
+  second.cacheTime = info.cacheTime;
+  second.networkRate = info.networkState.rate;
+  second.fileRate = info.networkState.fileRate;
+  second.videoRate = data.GetVideoLiveBitRate();
+  second.syncErrorMs = info.audioSync.errorMs;
+  second.correctedMs = info.audioSync.correctedMs;
+  m_debugRecorder.AddSecond(values, second);
 }
 
 void CRenderManager::SetSubtitleVerticalPosition(int value, bool save)
@@ -1207,6 +1493,7 @@ void CRenderManager::PrepareNextRender()
       m_queued.pop_front();
     }
 
+    m_recordLateMs = (renderPts - m_Queue[idx].pts) / 1000.0;
     const int lateframes = static_cast<int>((renderPts - m_Queue[idx].pts) *
                                             static_cast<double>(m_fps / DVD_TIME_BASE));
     if (lateframes)

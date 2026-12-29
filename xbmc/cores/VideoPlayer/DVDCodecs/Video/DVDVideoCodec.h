@@ -232,6 +232,11 @@ public:
   virtual unsigned GetAllowedReferences() { return 0; }
 
   /**
+   * Threads the decoder decodes with, 0 if not known or not its own, e.g. for hardware decoders
+   */
+  virtual int GetDecoderThreads() const { return 0; }
+
+  /**
    * For calculation of dropping requirements player asks for some information.
    * - pts : right after decoder, used to detect gaps (dropped frames in decoder)
    * - droppedFrames : indicates if decoder has dropped a frame

@@ -40,6 +40,7 @@
 #include "cores/FFmpeg.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
+#include "cores/VideoPlayer/VideoRenderers/DebugEvents.h"
 #include "cores/VideoPlayer/VideoRenderers/DebugInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
 #include "guilib/GUIComponent.h"
@@ -1476,6 +1477,13 @@ void CVideoPlayer::Prepare()
   // A file opened in place reaches here without OnStartup, so the previous item's selection
   // must be forgotten before its streams open.
   ForgetSubtitleSelection();
+  m_debugSeekStart.reset();
+  m_debugSeekTime = -1;
+  m_debugSeeks = 0;
+  {
+    std::unique_lock lock(m_StateSection);
+    m_debugMediaPath = m_item.GetDynPath();
+  }
 
   CFFmpegLog::SetLogLevel(1);
   SetPlaySpeed(DVD_PLAYSPEED_NORMAL);
@@ -2411,6 +2419,9 @@ void CVideoPlayer::HandlePlaySpeed()
             CLog::Log(LOGDEBUG, "Stream stalled, start buffering. Audio: {} - Video: {}",
                       m_VideoPlayerAudio->GetLevel(), m_processInfo->GetLevelVQ());
 
+            // Not within 5 s of caching, when Kodi often buffers once more after starting or seeking
+            if (m_cachingTimer.IsTimePast())
+              KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::BUFFERING);
             if (m_VideoPlayerAudio->AcceptsData() && m_VideoPlayerVideo->AcceptsData())
               SetCaching(CACHESTATE_FULL);
             else
@@ -2423,6 +2434,8 @@ void CVideoPlayer::HandlePlaySpeed()
           if (m_VideoPlayerAudio->GetLevel() <= 50 &&
               m_processInfo->GetLevelVQ() <= 50)
           {
+            if (m_cachingTimer.IsTimePast())
+              KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::BUFFERING);
             SetCaching(CACHESTATE_FULL);
           }
           else if (m_CurrentAudio.id >= 0 && m_CurrentAudio.inited &&
@@ -2470,6 +2483,17 @@ void CVideoPlayer::HandlePlaySpeed()
         }
       }
     }
+  }
+
+  if (m_debugSeekStart && m_caching == CACHESTATE_DONE &&
+      (m_CurrentVideo.id < 0 || m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_INSYNC) &&
+      (m_CurrentAudio.id < 0 || m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_INSYNC))
+  {
+    m_debugSeekTime = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now() - *m_debugSeekStart)
+                                           .count());
+    ++m_debugSeeks;
+    m_debugSeekStart.reset();
   }
 
   // sync streams to clock
@@ -3362,10 +3386,12 @@ void CVideoPlayer::HandleMessages()
         }
       }
 
+      KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::SEEK);
       if (!msg.GetTrickPlay())
       {
         m_processInfo->SeekFinished(0);
         SetCaching(CACHESTATE_FLUSH);
+        m_debugSeekStart = std::chrono::steady_clock::now();
       }
 
       double start = DVD_NOPTS_VALUE;
@@ -3472,8 +3498,10 @@ void CVideoPlayer::HandleMessages()
              m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
              m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0)
     {
+      KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::SEEK);
       m_processInfo->SeekFinished(0);
       SetCaching(CACHESTATE_FLUSH);
+      m_debugSeekStart = std::chrono::steady_clock::now();
 
       CDVDMsgPlayerSeekChapter& msg(*std::static_pointer_cast<CDVDMsgPlayerSeekChapter>(pMsg));
       double start = DVD_NOPTS_VALUE;
@@ -4319,6 +4347,8 @@ void CVideoPlayer::GetGeneralInfo(std::string& strGeneralInfo)
     }
 
     strGeneralInfo = StringUtils::Format("Player: a/v:{: 6.3f}, {}", dDiff, strBuf);
+    if (const int seekTime = m_debugSeekTime; seekTime >= 0)
+      strGeneralInfo += StringUtils::Format(", last seek {:.1f} s", seekTime / 1000.0);
   }
 }
 
@@ -6365,11 +6395,28 @@ void CVideoPlayer::UpdatePlayState(double timeout)
   if (m_pInputStream && m_pInputStream->GetCacheStatus(&status))
   {
     state.cache_bytes = status.forward;
+    state.cache_rate = status.currate;
+    state.cache_source_bytes = status.sourceBytes;
+    state.cache_source_time = status.sourceReadTime;
+    const int64_t length = m_pInputStream->GetLength();
+    state.cache_file_rate = length > 0 && state.timeMax > 0 ? length * 1000.0 / state.timeMax : 0.0;
+    // The cache reads in chunks of up to a few MB, so it is never filled to the last byte
+    state.cache_full =
+        status.forward * 10 >= status.maxforward * 9 ||
+        (length > 0 &&
+         m_pInputStream->Seek(0, SEEK_CUR) + static_cast<int64_t>(status.forward) >= length);
     if(state.timeMax)
       state.cache_bytes += m_pInputStream->GetLength() * (int64_t)(queueTime / state.timeMax);
   }
   else
+  {
     state.cache_bytes = 0;
+    state.cache_rate = 0;
+    state.cache_source_bytes = 0;
+    state.cache_source_time = 0;
+    state.cache_file_rate = 0.0;
+    state.cache_full = false;
+  }
 
   state.timestamp = m_clock.GetAbsoluteClock();
 
@@ -6588,11 +6635,30 @@ void CVideoPlayer::VideoParamsChange()
 void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
 {
   info.audio = m_VideoPlayerAudio->GetPlayerInfo();
+  info.audioSync = m_VideoPlayerAudio->GetSyncInfo();
+  info.audioOutput = m_VideoPlayerAudio->GetOutputInfo();
   info.video = m_VideoPlayerVideo->GetPlayerInfo();
   GetGeneralInfo(info.player);
+  info.seeks = m_debugSeeks;
+  info.seekMs = m_debugSeekTime;
+  {
+    std::unique_lock lock(m_StateSection);
+    info.cacheBytes = m_State.cache_bytes;
+    info.cacheLevel = m_State.cache_level;
+    info.cacheTime = m_State.cache_time;
+    info.readRate = m_State.cache_rate;
+    info.sourceBytes = m_State.cache_source_bytes;
+    info.sourceReadTime = std::chrono::nanoseconds(m_State.cache_source_time);
+    info.fileRate = m_State.cache_file_rate;
+    info.cacheFull = m_State.cache_full;
+  }
 
   if (!m_HasVideo)
     return;
+
+  info.decoder = m_VideoPlayerVideo->GetDecoderInfo();
+  info.decoderState = m_VideoPlayerVideo->GetDecoderState();
+  info.hdr = m_VideoPlayerVideo->GetHdrInfo();
 
   const auto geometry =
       CServiceBroker::GetAppComponents().GetComponent<CApplicationContentGeometry>()->Get();
@@ -6604,6 +6670,17 @@ void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
   const std::string live = m_VideoPlayerVideo->GetContentGeometryInfo();
   if (!live.empty())
     info.contentGeometry += " | " + live;
+}
+
+void CVideoPlayer::GetDebugFrames(DEBUG_INFO_FRAMES& frames)
+{
+  m_processInfo->GetVideoFrameSizes(frames);
+}
+
+std::string CVideoPlayer::GetDebugMediaPath()
+{
+  std::unique_lock lock(m_StateSection);
+  return m_debugMediaPath;
 }
 
 void CVideoPlayer::UpdateClockSync(bool enabled)

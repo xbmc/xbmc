@@ -21,6 +21,7 @@
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "cores/VideoPlayer/VideoRenderers/DebugEvents.h"
 #include "events/windows/GUIWindowEventLog.h"
 #include "favourites/GUIWindowFavourites.h"
 #include "input/actions/Action.h"
@@ -726,7 +727,10 @@ void CGUIWindowManager::RegisterDialog(CGUIWindow* dialog)
   }
   auto it = m_mapWindows.find(dialog->GetID());
   if (it != m_mapWindows.end())
+  {
     m_activeDialogs.emplace_back(it->second);
+    KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::DIALOG);
+  }
 }
 
 void CGUIWindowManager::Remove(int id)

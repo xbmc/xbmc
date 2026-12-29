@@ -49,12 +49,22 @@ namespace OVERLAY {
    */
   void MarkDirty();
 
+  struct SQuads;
+
   class COverlay
   {
   public:
     static std::shared_ptr<COverlay> Create(const CDVDOverlayImage& o, CRect& rSource);
     static std::shared_ptr<COverlay> Create(const CDVDOverlaySpu& o);
     static std::shared_ptr<COverlay> Create(ASS_Image* images, float width, float height);
+#if defined(HAS_GLES)
+    //! From glyph pages that convert_quad_pages() made, e.g. on another thread. Textures of
+    //! \p reuse, an overlay made the same way, are taken over where they fit.
+    static std::shared_ptr<COverlay> Create(std::vector<SQuads>&& pages,
+                                            float width,
+                                            float height,
+                                            COverlay* reuse = nullptr);
+#endif
 
     COverlay();
     virtual ~COverlay();

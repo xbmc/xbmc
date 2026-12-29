@@ -49,6 +49,7 @@
 #include "application/ApplicationVolumeHandling.h"
 #include "cores/AudioEngine/Engines/ActiveAE/ActiveAE.h"
 #include "cores/FFmpeg.h"
+#include "cores/VideoPlayer/VideoRenderers/DebugFrameTime.h"
 #include "cores/playercorefactory/PlayerCoreFactory.h"
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogCache.h"
@@ -942,6 +943,7 @@ void CApplication::Render()
 
   if (!CServiceBroker::GetRenderSystem()->BeginRender())
     return;
+  KODI::DEBUG_FRAME_TIME::BeginFrame();
 
   // render gui layer
   const bool guiWillRender = appPower->GetRenderGUI() && !m_skipGuiRender;
@@ -973,6 +975,7 @@ void CApplication::Render()
 
   if (compositing)
     CServiceBroker::GetWinSystem()->EndGuiComposite();
+  KODI::DEBUG_FRAME_TIME::MarkGui();
 
   // render video layer
   CServiceBroker::GetGUI()->GetWindowManager().RenderEx();
@@ -990,6 +993,8 @@ void CApplication::Render()
       captureService->FrameComplete();
   }
 
+  KODI::DEBUG_FRAME_TIME::MarkLayer();
+  KODI::DEBUG_FRAME_TIME::EndFrame();
   CServiceBroker::GetRenderSystem()->EndRender();
 
   // reset our info cache - we do this at the end of Render so that it is
@@ -1006,6 +1011,7 @@ void CApplication::Render()
 
   CServiceBroker::GetWinSystem()->GetGfxContext().Flip(hasRendered,
                                                        appPlayer->IsRenderingVideoLayer());
+  KODI::DEBUG_FRAME_TIME::AfterFlip();
 
   CTimeUtils::UpdateFrameTime(hasRendered);
 }
@@ -1530,12 +1536,14 @@ void CApplication::RunIteration()
 
   const auto lastFrameTime = std::chrono::steady_clock::now();
   Process();
+  KODI::DEBUG_FRAME_TIME::MarkProcess();
 
   bool renderGUI = GetComponent<CApplicationPowerHandling>()->GetRenderGUI();
   if (!m_bStop)
   {
     FrameMove(true, renderGUI);
   }
+  KODI::DEBUG_FRAME_TIME::MarkFrameMove();
 
   if (renderGUI && !m_bStop)
   {

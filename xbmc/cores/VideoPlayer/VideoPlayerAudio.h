@@ -58,6 +58,8 @@ public:
   float GetDynamicRangeAmplification() const override { return 0.0f; }
 
   std::string GetPlayerInfo() override;
+  DEBUG_INFO_AUDIO_SYNC GetSyncInfo() const override;
+  std::string GetOutputInfo() override;
   int GetAudioChannels() override;
 
   double GetCurrentPts() override
@@ -125,6 +127,9 @@ protected:
     int queueLevel = 0;
     int syncType = -1;
     int disconAdjustCounter = 0;
+    double syncError = 0.0; //!< 0 while none is measured
+    double correctedError = 0.0;
+    double delay = 0.0; //!< until a packet added now is heard
     bool passthrough = false;
   };
 
@@ -132,7 +137,9 @@ protected:
   SInfo            m_info;
 
   bool m_displayReset = false;
+  bool m_collectPacketSizes{false};
   unsigned int m_disconAdjustTimeMs = 50; // maximum sync-off before adjusting
   int m_disconAdjustCounter = 0;
+  double m_disconAdjustError = 0.0; //!< of the last adjustment
 };
 

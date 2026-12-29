@@ -12,6 +12,7 @@
 #include "WinSystem.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "cores/VideoPlayer/VideoRenderers/DebugFrameTime.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/TextureManager.h"
@@ -592,6 +593,9 @@ void CGraphicContext::SetVideoResolutionInternal(RESOLUTION res, bool forceUpdat
       m_Resolution = RES_DESKTOP;
     }
   }
+
+  // Before the debug overlay's next sample, so frames at the new rate don't count as late
+  KODI::DEBUG_FRAME_TIME::SetBudget(1000.0f / GetFPS());
 }
 
 void CGraphicContext::ApplyVideoResolution(RESOLUTION res)

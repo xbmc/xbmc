@@ -45,6 +45,10 @@ class COverlayGlyphGLES : public COverlay
 {
 public:
   COverlayGlyphGLES(ASS_Image* images, float width, float height);
+  COverlayGlyphGLES(std::vector<SQuads>&& pages,
+                    float width,
+                    float height,
+                    COverlayGlyphGLES* reuse);
 
   ~COverlayGlyphGLES() override;
 
@@ -61,10 +65,15 @@ private:
   struct Page
   {
     GLuint texture = 0;
+    GLsizei width = 0;
+    GLsizei height = 0;
     KODI::UTILS::GL::CGLBufferObject vbo{GL_ARRAY_BUFFER};
     GLsizei vertexCount = 0;
   };
   std::vector<Page> m_pages;
+
+  //! Pages without reuse are loaded as before, others get storage that \p reuse may provide
+  void Init(std::vector<SQuads>& pages, float width, float height, std::vector<Page>* reuse);
 };
 
 } // namespace OVERLAY

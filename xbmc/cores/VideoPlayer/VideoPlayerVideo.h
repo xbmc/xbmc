@@ -17,16 +17,23 @@
 #include "LiveGeometryMonitor.h"
 #include "PTSTracker.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
+#include "threads/CriticalSection.h"
 #include "threads/Thread.h"
 #include "utils/BitstreamStats.h"
 
 #include <atomic>
+#include <chrono>
 #include <list>
+#include <memory>
 #include <string>
 
 #define DROP_DROPPED 1
 #define DROP_VERYLATE 2
 #define DROP_BUFFER_LEVEL 4
+
+struct AVCodecContext;
+struct AVCodecParserContext;
+struct DemuxPacket;
 
 class CDemuxStreamVideo;
 class CVideoSettings;
@@ -78,6 +85,9 @@ public:
   int GetVideoBitrate() override;
   void SetSpeed(int iSpeed) override;
   std::string GetContentGeometryInfo() override { return m_liveGeometry.GetDebugInfo(); }
+  std::string GetDecoderInfo() override;
+  DEBUG_INFO_DECODER GetDecoderState() override;
+  std::string GetHdrInfo() override;
 
   // classes
   CDVDOverlayContainer* m_pOverlayContainer;
@@ -98,6 +108,8 @@ protected:
 
   bool ProcessDecoderOutput(double &frametime, double &pts);
   void UpdatePlayerInfo();
+  //! Count time spent in a call of the decoder, which gave a picture or not
+  void AddDecodeTime(std::chrono::nanoseconds time, bool picture);
   void SendMessageBack(const std::shared_ptr<CDVDMsg>& pMsg, int priority = 0);
   MsgQueueReturnCode GetMessage(std::shared_ptr<CDVDMsg>& pMsg,
                                 std::chrono::milliseconds timeout,
@@ -116,6 +128,19 @@ protected:
 
   int m_iLateFrames;
   int m_iDroppedFrames;
+
+  // The decoder's time for the debug overlay: summed up on the video thread over a second, then
+  // published for GetDecoderInfo()
+  std::chrono::steady_clock::time_point m_decodeSecondStart;
+  std::chrono::nanoseconds m_decodeSum{0};
+  std::chrono::nanoseconds m_decodePicture{0}; //!< since the last picture
+  std::chrono::nanoseconds m_decodeMax{0}; //!< the most for one picture
+  int m_decodePictures{0};
+  CCriticalSection m_decodeInfoSection;
+  float m_decodeMs{-1.0f}; //!< per picture, negative before the first second
+  float m_decodeMaxMs{0.0f};
+  int m_decodeThreads{0};
+  std::string m_hdrInfo; //!< described when the stream is opened
   int m_iDroppedRequest;
 
   double m_fFrameRate;       //framerate of the video currently playing
@@ -146,6 +171,19 @@ protected:
   int m_seekDroppedPictures{0};
 
   BitstreamStats m_videoStats;
+
+  void OpenFrameTypeParser(const CDVDStreamInfo& hint);
+  char GetFrameType(const DemuxPacket& packet);
+
+  struct FrameTypeParserDeleter
+  {
+    void operator()(AVCodecParserContext* parser) const;
+    void operator()(AVCodecContext* context) const;
+  };
+  bool m_collectFrameSizes{false};
+  bool m_collectFrameTypes{false};
+  std::unique_ptr<AVCodecParserContext, FrameTypeParserDeleter> m_frameTypeParser;
+  std::unique_ptr<AVCodecContext, FrameTypeParserDeleter> m_frameTypeContext;
 
   CDVDMessageQueue m_messageQueue;
   CDVDMessageQueue& m_messageParent;
