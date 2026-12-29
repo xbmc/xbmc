@@ -11,7 +11,6 @@
 #include "DVDCodecs/DVDCodecs.h"
 #include "DVDOverlayText.h"
 #include "DVDStreamInfo.h"
-#include "cores/VideoPlayer/DVDSubtitles/DVDSubtitleTagSami.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
@@ -41,6 +40,12 @@ bool CDVDOverlayCodecText::Open(CDVDStreamInfo& hints, CDVDCodecOptions& options
   m_codecId = hints.codec;
 
   m_pOverlay.reset();
+
+  if (!m_tagConv.Init())
+  {
+    CLog::Log(LOGERROR, "{} - Failed to initialize tag converter", __FUNCTION__);
+    return false;
+  }
 
   return Initialize();
 }
@@ -72,32 +77,26 @@ OverlayMessage CDVDOverlayCodecText::Decode(DemuxPacket* pPacket)
   double PTSStopTime = 0;
 
   CDVDOverlayCodec::GetAbsoluteTimes(PTSStartTime, PTSStopTime, pPacket);
-  CDVDSubtitleTagSami TagConv;
 
-  if (TagConv.Init())
+  m_tagConv.ConvertLine(text);
+  m_tagConv.CloseTag(text);
+
+  // similar to CC text, if the subtitle duration is invalid (stop > start)
+  // we might want to assume the stop time will be set by the next received
+  // packet
+  if (PTSStopTime < PTSStartTime)
   {
-    TagConv.ConvertLine(text);
-    TagConv.CloseTag(text);
-
-    // similar to CC text, if the subtitle duration is invalid (stop > start)
-    // we might want to assume the stop time will be set by the next received
-    // packet
-    if (PTSStopTime < PTSStartTime)
+    if (m_changePrevStopTime)
     {
-      if (m_changePrevStopTime)
-      {
-        ChangeSubtitleStopTime(m_prevSubId, PTSStartTime);
-        m_changePrevStopTime = false;
-      }
-
-      PTSStopTime = PTSStartTime + DEFAULT_DURATION;
-      m_changePrevStopTime = true;
+      ChangeSubtitleStopTime(m_prevSubId, PTSStartTime);
+      m_changePrevStopTime = false;
     }
 
-    m_prevSubId = AddSubtitle(text, PTSStartTime, PTSStopTime);
+    PTSStopTime = PTSStartTime + DEFAULT_DURATION;
+    m_changePrevStopTime = true;
   }
-  else
-    CLog::Log(LOGERROR, "{} - Failed to initialize tag converter", __FUNCTION__);
+
+  m_prevSubId = AddSubtitle(text, PTSStartTime, PTSStopTime);
 
   return m_pOverlay ? OverlayMessage::OC_DONE : OverlayMessage::OC_OVERLAY;
 }

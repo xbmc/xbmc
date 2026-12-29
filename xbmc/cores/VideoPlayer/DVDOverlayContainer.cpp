@@ -179,23 +179,16 @@ void CDVDOverlayContainer::UpdateOverlayInfo(
   {
     if ((*it)->IsOverlayType(DVDOVERLAY_TYPE_SPU))
     {
-      auto pOverlaySpu = std::static_pointer_cast<CDVDOverlaySpu>(*it);
-
       // make sure its a forced (menu) overlay
       // set menu spu color and alpha data if there is a valid menu overlay
-      if (pOverlaySpu->bForced)
+      if ((*it)->bForced)
       {
-        if (pOverlaySpu.use_count() > 1)
-        {
-          pOverlaySpu = std::make_shared<CDVDOverlaySpu>(*pOverlaySpu);
-          (*it) = pOverlaySpu;
-        }
+        if (it->use_count() > 1)
+          *it = std::make_shared<CDVDOverlaySpu>(static_cast<const CDVDOverlaySpu&>(**it));
 
-        if (pStream->GetCurrentButtonInfo(*pOverlaySpu, pSpu, iAction))
-        {
-          pOverlaySpu->m_textureid = 0;
-        }
-
+        auto& overlaySpu = static_cast<CDVDOverlaySpu&>(**it);
+        if (pStream->GetCurrentButtonInfo(overlaySpu, pSpu, iAction))
+          overlaySpu.m_textureid = 0;
       }
     }
   }

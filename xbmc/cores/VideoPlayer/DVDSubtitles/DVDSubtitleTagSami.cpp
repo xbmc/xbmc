@@ -220,7 +220,7 @@ void CDVDSubtitleTagSami::ConvertLine(std::string& strUTF8, const char* langClas
   if (m_flag[FLAG_LANGUAGE])
     strUTF8.erase(del_start);
 
-  if (strUTF8.empty())
+  if (strUTF8.find('&') == std::string::npos)
     return;
   if (strUTF8 == "&nbsp;") // SAMI specific blank paragraph parameter
   {
