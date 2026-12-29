@@ -265,7 +265,7 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
   m_stalled = m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET) == 0;
   m_rewindStalled = false;
   m_packets.clear();
-  m_repeatedPackets = 0;
+  m_repeatedPackets.clear();
   m_syncState = IDVDStreamPlayer::SYNC_STARTING;
   ResetSeekDrop();
   m_renderManager.ShowVideo(false);
@@ -592,7 +592,7 @@ void CVideoPlayerVideo::Process()
         m_picture.videoBuffer = nullptr;
       }
       m_packets.clear();
-      m_repeatedPackets = 0;
+      m_repeatedPackets.clear();
       m_processInfo.ResetVideoFrameSizes(true);
       pts = 0;
       m_rewindStalled = false;
@@ -785,9 +785,11 @@ void CVideoPlayerVideo::Process()
             (settings->m_videoDebugGraph && settings->m_videoDebugGraphFrameTypes) !=
                 m_collectFrameTypes)
           OpenFrameTypeParser(m_hints);
-        if (m_repeatedPackets > 0)
+        const auto repeated = std::ranges::find(m_repeatedPackets, pMsg);
+        if (repeated != m_repeatedPackets.end())
         {
-          --m_repeatedPackets;
+          // The ones before it were dropped
+          m_repeatedPackets.erase(m_repeatedPackets.begin(), std::next(repeated));
         }
         else if (m_collectFrameSizes)
         {
@@ -842,7 +844,8 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   if (decoderState == CDVDVideoCodec::VC_FLUSHED)
   {
     CLog::Log(LOGDEBUG, "CVideoPlayerVideo - video decoder was flushed");
-    m_repeatedPackets += m_packets.size();
+    for (const auto& packet : m_packets)
+      m_repeatedPackets.push_back(packet.message);
     while (!m_packets.empty())
     {
       auto msg = std::static_pointer_cast<CDVDMsgDemuxerPacket>(m_packets.front().message);
@@ -860,7 +863,8 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
 
   if (decoderState == CDVDVideoCodec::VC_REOPEN)
   {
-    m_repeatedPackets += m_packets.size();
+    for (const auto& packet : m_packets)
+      m_repeatedPackets.push_back(packet.message);
     while (!m_packets.empty())
     {
       auto msg = std::static_pointer_cast<CDVDMsgDemuxerPacket>(m_packets.front().message);

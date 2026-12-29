@@ -17,6 +17,7 @@
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 CCriticalSection createSection;
 std::map<std::string, CreateProcessControl> CProcessInfo::m_processControls;
@@ -323,14 +324,14 @@ int64_t TimeToAudioSlot(double time)
 
 void CProcessInfo::AddVideoFrameSize(uint32_t size, char type, double time)
 {
-  uint8_t events = KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_SIZES);
   std::unique_lock lock(m_videoFramesSection);
 
-  // A packet from before the seek can take its event, so the flush tells which one is the first
-  events &= ~static_cast<uint8_t>(KODI::DEBUG_EVENTS::SEEK);
-  if (m_videoFrameSeek)
+  // A packet from before the flush can come after the seek's event, so the seek waits for the flush
+  m_videoFrameEvents |= KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_SIZES);
+  uint8_t events = m_videoFrameEvents & ~static_cast<uint8_t>(KODI::DEBUG_EVENTS::SEEK);
+  m_videoFrameEvents &= KODI::DEBUG_EVENTS::SEEK;
+  if (std::exchange(m_videoFrameSeek, false))
     events |= KODI::DEBUG_EVENTS::SEEK;
-  m_videoFrameSeek = false;
 
   if (m_videoFrames.size() < DEBUG_INFO_FRAMES_MAX)
     m_videoFrames.push_back({size, type, events, time});
@@ -341,12 +342,20 @@ void CProcessInfo::AddVideoFrameSize(uint32_t size, char type, double time)
   m_videoFrameSerial++;
 }
 
-void CProcessInfo::ResetVideoFrameSizes(bool seek)
+void CProcessInfo::ResetVideoFrameSizes(bool flushed)
 {
   std::unique_lock lock(m_videoFramesSection);
 
-  // Flushes without packets in between belong to the same seek
-  m_videoFrameSeek = seek && (m_videoFrameSeek || !m_videoFrames.empty());
+  // Not every flush belongs to a seek, e.g. not those of live streams that have to buffer
+  m_videoFrameEvents |= KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_SIZES);
+  if (m_videoFrameEvents & KODI::DEBUG_EVENTS::SEEK)
+    m_videoFrameSeek = true;
+  m_videoFrameEvents &= ~static_cast<uint8_t>(KODI::DEBUG_EVENTS::SEEK);
+  if (!flushed)
+  {
+    m_videoFrameSeek = false;
+    m_videoFrameEvents = 0;
+  }
   m_videoFrames.clear();
   m_videoFrameCount = 0;
   m_videoFrameRestarts++;

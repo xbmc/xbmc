@@ -191,7 +191,8 @@ protected:
   std::unique_ptr<CDVDVideoCodec> m_pVideoCodec;
   CPtsTracker m_ptsTracker;
   std::list<DVDMessageListItem> m_packets;
-  size_t m_repeatedPackets{0}; //!< still to come again after the decoder was flushed or reopened
+  //! Still to come again after the decoder was flushed or reopened
+  std::list<std::shared_ptr<CDVDMsg>> m_repeatedPackets;
   CDroppingStats m_droppingStats;
   CRenderManager& m_renderManager;
   VideoPicture m_picture;
