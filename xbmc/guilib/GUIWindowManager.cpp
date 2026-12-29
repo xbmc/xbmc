@@ -203,6 +203,11 @@ bool PreValidateMessage(CGUIMessage& message, CGUIWindow& window)
   return true;
 }
 
+bool LoadWindowLayout(CGUIWindow& window)
+{
+  return window.GetProperty("xmlfile").asString().empty() || window.Initialize();
+}
+
 bool PrepareWindowAboveLogin(CGUIWindow* window, bool allowPlaybackGap = false)
 {
   if (!window || window->IsDialog() || !window->CanBeActivated())
@@ -222,7 +227,7 @@ bool PrepareWindowAboveLogin(CGUIWindow* window, bool allowPlaybackGap = false)
     return false;
 
   // A window above Login can outlive its layout in the replacement skin.
-  return window->GetProperty("xmlfile").asString().empty() || window->Initialize();
+  return LoadWindowLayout(*window);
 }
 } // namespace
 
@@ -1920,7 +1925,7 @@ int CGUIWindowManager::PrepareSkinReloadWindow(int windowID, bool allowPlaybackG
   // Neither can restore an initialized main window, even if Home remains in history.
   auto* window = GetWindow(windowID);
   if (!HasWindowInHistory(WINDOW_LOGIN_SCREEN))
-    return window && !window->IsDialog() ? windowID : WINDOW_HOME;
+    return window && !window->IsDialog() && LoadWindowLayout(*window) ? windowID : WINDOW_HOME;
 
   if (windowID == WINDOW_LOGIN_SCREEN ||
       PrepareWindowAboveLogin(window, allowPlaybackGap && windowID == GetActiveWindow()))
