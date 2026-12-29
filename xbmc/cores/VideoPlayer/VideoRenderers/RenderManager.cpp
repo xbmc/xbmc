@@ -1036,7 +1036,11 @@ void CRenderManager::ToggleDebug()
 {
   bool isEnabled = !m_renderDebug;
   if (isEnabled)
+  {
     m_debugRenderer.Initialize();
+    // It may have been last shown with another file
+    m_debugNetwork.Reset();
+  }
   else
   {
     m_debugRecorder.Pause();
@@ -1055,7 +1059,11 @@ void CRenderManager::ToggleDebugVideo()
 {
   bool isEnabled = !m_renderDebug;
   if (isEnabled)
+  {
     m_debugRenderer.Initialize();
+    // It may have been last shown with another file
+    m_debugNetwork.Reset();
+  }
   else
   {
     m_debugRecorder.Pause();
