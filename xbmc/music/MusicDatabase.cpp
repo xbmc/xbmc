@@ -4416,7 +4416,6 @@ bool CMusicDatabase::CleanupSongs(CGUIDialogProgress* progressDialog /*= nullptr
       if (!m_pDS->query(strSQL))
         return false;
       int iRowsFound = m_pDS->num_rows();
-      // Keep going until no rows are left!
       if (iRowsFound == 0)
       {
         m_pDS->close();
