@@ -156,6 +156,13 @@ public:
    */
   static bool utf8IsRTLBidiDirection(const std::string& utf8String);
 
+  /*!
+   * \brief Check if a string has RTL direction.
+   * \param utf32String the string
+   * \return true if the string is RTL, otherwise false
+   */
+  static bool utf32IsRTLBidiDirection(const std::u32string& utf32String);
+
   static bool utf32ToStringCharset(const std::u32string& utf32StringSrc, std::string& stringDst);
 
   static std::vector<std::string> getCharsetLabels();
