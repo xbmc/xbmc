@@ -25,6 +25,7 @@
 #include <vector>
 
 class CProfileManager;
+class CSettings;
 class CSettingsManager;
 class CVariant;
 struct IntegerSettingOption;
@@ -201,11 +202,38 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     float m_videoAutoScaleMaxFps;
     std::vector<RefreshOverride> m_videoAdjustRefreshOverrides;
     std::vector<RefreshVideoLatency> m_videoRefreshLatency;
+    bool m_videoDebugThreads;
+    int m_videoDebugThreadsCount;
+    bool m_videoDebugThreadsCores;
+    int m_videoDebugThreadsGraph; //!< 0 off, 1 bars, 2 history
+    bool m_videoDebugSystem;
+    bool m_videoDebugFrames;
+    bool m_videoDebugSystemGraph;
+    bool m_videoDebugSyncGraph;
+    bool m_videoDebugNetworkGraph;
+    //! Player Debug Info lines to show, one bit per line in their default order
+    unsigned int m_videoDebugLines;
+    int m_videoDebugTextSize; //!< in %
+    int m_videoDebugTextBackdrop; //!< opacity in %, 0 for none
+    int m_videoDebugTextPosition; //!< 0 top left, 1 top right, 2 bottom left, 3 bottom right
+    //! Lines shown at the other edge than the text position, on the same side, one bit per line
+    unsigned int m_videoDebugBottomLines;
+    bool m_videoDebugHighlight;
+    int m_videoDebugGraphicsPosition; //!< as m_videoDebugTextPosition
+    int m_videoDebugGraphicsSize; //!< in %
     float m_videoDefaultLatency;
     float m_videoDefaultHdrExtraLatency;
     bool m_DXVACheckCompatibility;
     bool m_DXVACheckCompatibilityPresent;
     int  m_videoFpsDetect;
+    bool m_videoDebugGraph;
+    bool m_videoDebugGraphLogScale;
+    bool m_videoDebugGraphSweep;
+    bool m_videoDebugGraphFrameTypes;
+    int m_videoDebugGraphHeight; //!< percent of the video height
+    int m_videoDebugGraphAudio; //!< 0 off, 1 overlay, 2 band
+    //! Record every frame to a file while the player debug overlay is shown
+    bool m_videoDebugRecord;
     float m_gamesPacingMarginMs;
     float m_minTempo;
     float m_maxTempo;
@@ -439,6 +467,11 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     uint32_t m_smbMaxConnections; // per server, where libsmbclient takes calls on several threads
 
   private:
+    //! The Player Debug Info options from Settings > Services > Player debug
+    void LoadPlayerDebugSettings(const CSettings& settings);
+    //! Set the player debug settings of a preset, 0 is Custom and changes nothing
+    void ApplyPlayerDebugPreset(int preset);
+    bool m_applyingPlayerDebugPreset{false};
     void Initialize();
     void Clear();
     void SetExtraArtwork(const TiXmlElement* arttypes, std::vector<std::string>& artworkMap) const;

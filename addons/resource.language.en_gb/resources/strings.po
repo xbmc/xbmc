@@ -25502,6 +25502,471 @@ msgstr ""
 
 #empty strings from id 39222 to 39899
 
+#: system/settings/settings.xml
+msgctxt "#39700"
+msgid "Player debug"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39701"
+msgid "What the Player Debug Info shows and how. It is opened with Ctrl+Shift+O or the PlayerDebug action during playback."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39702"
+msgid "Layout"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39703"
+msgid "CPU & threads"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39704"
+msgid "Frames & GPU"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39705"
+msgid "Frame size graph"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39710"
+msgid "Lines"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39711"
+msgid "Which lines the Player Debug Info shows. Frame sizes needs the frame size graph below. Overlay is the overlay's own time on the render thread, Background the time of its own threads, Renderer the lines of the Video Debug Info. Cadence is how many refreshes each video picture stays on screen against the pattern the frame and refresh rates give. Decoder is the video decoder and the time the player waits for it per picture. HDR is the video's HDR format, its light levels and where its HDR goes."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39712"
+msgid "Audio"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39713"
+msgid "Video"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39714"
+msgid "Player"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39715"
+msgid "Frame sizes"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39716"
+msgid "Cores"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39717"
+msgid "System"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39718"
+msgid "Frames"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39719"
+msgid "Threads"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39720"
+msgid "VSync"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39721"
+msgid "Content geometry"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39722"
+msgid "Text size"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39723"
+msgid "Size of the debug text."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39724"
+msgid "Text background"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39725"
+msgid "Opacity of a dark box behind each line, for reading the text on bright video."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39726"
+msgid "Text position"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39727"
+msgid "Corner of the debug text. At the bottom the frame size graph ends above it."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39728"
+msgid "Top left"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39729"
+msgid "Top right"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39730"
+msgid "Bottom left"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39731"
+msgid "Bottom right"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39732"
+msgid "Graphics size"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39733"
+msgid "Size of the CPU and frame time graphics."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39734"
+msgid "Graphics position"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39735"
+msgid "Corner of the CPU and frame time graphics. In the text's corner they move to the other side."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39738"
+msgid "Number of threads"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39739"
+msgid "How many threads the Threads line lists."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39742"
+msgid "CPU graphic"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39743"
+msgid "Graphic of the CPU usage per core: the current usage as bars, or the last minute as a history."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39745"
+msgid "Bars"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39746"
+msgid "History"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39751"
+msgid "Frame time graphic"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39752"
+msgid "Graphic of the frame times over the last minute, below the CPU graphic."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39753"
+msgid "Frame size graph"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39754"
+msgid "Show every video frame's size along the bottom of the screen."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39755"
+msgid "Scale"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39756"
+msgid "Logarithmic shows small and large frames alike, linear shows the differences between large frames."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39757"
+msgid "Logarithmic"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39758"
+msgid "Linear"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39759"
+msgid "Mode"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39760"
+msgid "Sweep writes new frames at a moving cursor, scroll moves the graph left."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39761"
+msgid "Sweep"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39762"
+msgid "Scroll"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39763"
+msgid "Height"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39764"
+msgid "Height of the frame size graph in percent of the video height, or Fit below the text to fill the space below the debug text."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39765"
+msgid "Frame types"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39766"
+msgid "Colour I, P and B frames. Parses every frame while the graph is shown."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39767"
+msgid "Audio bitrate"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39768"
+msgid "Show the audio bitrate as a line over the frames or in a strip of its own."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39770"
+msgid "Overlay"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39771"
+msgid "Band"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39706"
+msgid "Recording"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39707"
+msgid "Overlay"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39708"
+msgid "Background"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39709"
+msgid "Renderer"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39772"
+msgid "Record to file"
+msgstr ""
+
+#. Description of setting with label #39772 "Record to file"
+#: system/settings/settings.xml
+msgctxt "#39773"
+msgid "While the player debug info is shown, record every frame and once a second the system state to a CSV file next to the video, or in Kodi's temp folder where that can't be written. Written once a minute, when the info is closed and when playback stops."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39774"
+msgid "Show"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39775"
+msgid "Preset"
+msgstr ""
+
+#. Description of setting with label #39775 "Preset"
+#: system/settings/settings.xml
+msgctxt "#39776"
+msgid "Sets the lines and graphics for a purpose. Changing one of them afterwards switches to Custom. The layout, the graph's look and the recording stay as they are."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39777"
+msgid "Custom"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39778"
+msgid "Basic"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39779"
+msgid "Performance"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39780"
+msgid "Bitrate"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39781"
+msgid "Everything"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39782"
+msgid "Last recording"
+msgstr ""
+
+#. Description of setting with label #39782 "Last recording"
+#: system/settings/settings.xml
+msgctxt "#39783"
+msgid "Where the last recording was written."
+msgstr ""
+
+#. One of the lines in setting #39710, how many refreshes each video picture stays on screen
+#: system/settings/settings.xml
+msgctxt "#39784"
+msgid "Cadence"
+msgstr ""
+
+#. One of the lines in setting #39710, the video decoder and its time per picture
+#: system/settings/settings.xml
+msgctxt "#39785"
+msgid "Decoder"
+msgstr ""
+
+#. One of the lines in setting #39710, the video's HDR format and where its HDR goes
+#: system/settings/settings.xml
+msgctxt "#39786"
+msgid "HDR"
+msgstr ""
+
+#. Value of setting #39763 that fills the space below the debug text with the frame size graph
+#: system/settings/settings.xml
+msgctxt "#39787"
+msgid "Fit below the text"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39788"
+msgid "Lines at the bottom"
+msgstr ""
+
+#. Help text for setting "Lines at the bottom" of label #39788
+#: system/settings/settings.xml
+msgctxt "#39789"
+msgid "Lines shown at the bottom, on the same side as the other text, instead of with it. At the top when the text position is at the bottom. Only lines that are shown in Lines appear. The frame size graph ends above them."
+msgstr ""
+
+#. Option of the settings "Lines" and "Lines at the bottom": the speed the file is read at
+#: system/settings/settings.xml
+msgctxt "#39790"
+msgid "Network"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39791"
+msgid "A/V sync graphic"
+msgstr ""
+
+#. Help text for setting "A/V sync graphic" of label #39791
+#: system/settings/settings.xml
+msgctxt "#39792"
+msgid "Graphic of how far the audio was ahead of the picture (above 0) or behind it over the last minute, below the frame time graphic. The dashed lines are the limit from which Kodi corrects it, a red line is a correction."
+msgstr ""
+
+#. Option of the settings "Lines" and "Lines at the bottom": what goes to the audio device
+#: system/settings/settings.xml
+msgctxt "#39793"
+msgid "Audio output"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39794"
+msgid "Network graphic"
+msgstr ""
+
+#. Help text for setting "Network graphic" of label #39794
+#: system/settings/settings.xml
+msgctxt "#39795"
+msgid "Graphic of how full the cache was (blue) and how fast the file was delivered over the last minute, below the A/V sync graphic. The dashed line is the file's average bitrate. Only for files that are read through the cache."
+msgstr ""
+
+#. Option of the settings "Lines" and "Lines at the bottom": names what is wrong with playback, if anything
+#: system/settings/settings.xml
+msgctxt "#39796"
+msgid "Verdict"
+msgstr ""
+
+#. Option of the setting "Preset": shows the line "Verdict" alone
+#: system/settings/settings.xml
+msgctxt "#39797"
+msgid "Verdict only"
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39798"
+msgid "Highlight problem lines"
+msgstr ""
+
+#. Help text for setting "Highlight problem lines" of label #39798
+#: system/settings/settings.xml
+msgctxt "#39799"
+msgid "Shows the names of the lines that a playback problem can be seen in with a colour: red when playback suffers now, orange when it may. The problems are those of the line Verdict, which doesn't have to be shown."
+msgstr ""
+
 #. List formatting: pattern used to join a list of exactly two items, e.g. "A and B"
 #. STR_LIST_AND_TWO
 #: xbmc/language/i18n/ListFormatter.h
