@@ -63,6 +63,7 @@ protected:
   virtual void GetDebugFrames(DEBUG_INFO_FRAMES& frames) = 0;
   //! The file being played, for the debug recorder
   virtual std::string GetDebugMediaPath() = 0;
+  virtual unsigned int GetDebugPlayback() = 0;
   virtual void UpdateClockSync(bool enabled) = 0;
   virtual void UpdateRenderInfo(CRenderInfo &info) = 0;
   virtual void UpdateRenderBuffers(int queued, int discard, int free) = 0;
@@ -280,6 +281,7 @@ protected:
   std::chrono::steady_clock::time_point m_nextRecordSecond;
   int m_recordTrickSeeks{0}; //!< DEBUG_INFO_PLAYER::trickSeeks a second ago
   std::string m_debugMediaPath; //!< of the video the debug info shows, empty while it opens
+  unsigned int m_debugPlayback{0}; //!< tells a repeated video from the same one
   std::string m_recordSettings; //!< the settings as last recorded
   bool m_recordNewPicture{false}; //!< a new picture was picked since the last recorded frame
   double m_recordLateMs{0.0}; //!< how late the last picked picture was

@@ -1097,14 +1097,16 @@ void CRenderManager::ResetDebugSamples()
 
 void CRenderManager::UpdateDebugMedia()
 {
+  const unsigned int playback = m_playerPort->GetDebugPlayback();
   std::string path = m_playerPort->GetDebugMediaPath();
-  if (path == m_debugMediaPath)
+  if (path == m_debugMediaPath && playback == m_debugPlayback)
     return;
 
   // The renderer and the overlay stay for the next video if it looks the same. Its recording
   // starts once its stream is open, as the path is empty until then.
   m_debugMediaPath = std::move(path);
-  m_debugNetwork.Reset();
+  m_debugPlayback = playback;
+  ResetDebugSamples();
   m_debugRecorder.Stop();
   m_debugRenderer.SetRecording(false);
 }
@@ -1173,7 +1175,9 @@ void CRenderManager::UpdateRecording()
         header.push_back(CDebugRenderer::StripAss(line));
     }
     header.push_back(settings);
-    m_debugRecorder.Start(m_debugMediaPath, header);
+    // The header of a recording that goes on has the settings from its start
+    if (m_debugRecorder.Start(m_debugMediaPath, header) && settings != m_recordSettings)
+      m_debugRecorder.AddNote(settings);
     m_debugRenderer.SetRecording(true);
     m_nextRecordSecond = {};
     m_recordSettings = settings;

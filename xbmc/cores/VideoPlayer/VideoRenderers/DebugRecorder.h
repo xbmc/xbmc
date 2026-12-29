@@ -49,8 +49,9 @@ public:
    * playback.
    * \param mediaPath the video being played, the file is written next to it
    * \param header lines written once at the top of the file, without the leading "# "
+   * \return whether it goes on in the same file, without the header
    */
-  void Start(const std::string& mediaPath, const std::vector<std::string>& header);
+  bool Start(const std::string& mediaPath, const std::vector<std::string>& header);
   //! Write what was recorded and wait for Start(), e.g. when the overlay is closed
   void Pause();
   //! Write what was recorded and close the file, e.g. when playback stopped

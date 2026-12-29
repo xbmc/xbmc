@@ -93,15 +93,16 @@ CDebugRecorder::~CDebugRecorder()
                  CJob::PRIORITY_DEDICATED);
 }
 
-void CDebugRecorder::Start(const std::string& mediaPath, const std::vector<std::string>& header)
+bool CDebugRecorder::Start(const std::string& mediaPath, const std::vector<std::string>& header)
 {
   if (m_recording)
-    return;
+    return true;
 
   if (m_session && mediaPath != m_mediaPath)
     Stop();
 
-  if (m_session)
+  const bool resumed = m_session;
+  if (resumed)
   {
     m_current.entries.emplace_back("# resumed at " + Stamp("%H:%M:%S"));
   }
@@ -138,6 +139,7 @@ void CDebugRecorder::Start(const std::string& mediaPath, const std::vector<std::
   m_lastDump = std::chrono::steady_clock::now();
   KODI::DEBUG_FRAME_TIME::SetRecording(true);
   m_recording = true;
+  return resumed;
 }
 
 void CDebugRecorder::Pause()
@@ -305,10 +307,14 @@ bool CDebugRecorder::CWriter::WriteAll(XFILE::CFile& file, std::string_view text
 
 bool CDebugRecorder::CWriter::Open(const Batch& batch)
 {
-  for (const std::string& path : {batch.target, batch.fallback})
+  for (const std::string& wanted : {batch.target, batch.fallback})
   {
-    if (path.empty())
+    if (wanted.empty())
       continue;
+    // The name only has seconds, e.g. for a short video that is repeated
+    std::string path = wanted;
+    for (int number = 2; XFILE::CFile::Exists(path, false); ++number)
+      path = StringUtils::Format("{}-{}.csv", wanted.substr(0, wanted.size() - 4), number);
     auto file = std::make_unique<XFILE::CFile>();
     if (!file->OpenForWrite(path, true))
     {

@@ -1486,6 +1486,7 @@ void CVideoPlayer::Prepare()
     std::unique_lock lock(m_StateSection);
     m_debugMediaPath.clear();
   }
+  ++m_debugPlayback;
 
   CFFmpegLog::SetLogLevel(1);
   SetPlaySpeed(DVD_PLAYSPEED_NORMAL);
