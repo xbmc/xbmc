@@ -6399,10 +6399,15 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.cache_source_bytes = status.sourceBytes;
     state.cache_source_time = status.sourceReadTime;
     const int64_t length = m_pInputStream->GetLength();
-    state.cache_file_rate = length > 0 && state.timeMax > 0 ? length * 1000.0 / state.timeMax : 0.0;
-    // The cache reads in chunks of up to a few MB, so it is never filled to the last byte
+    // The whole file is read, also the parts that are cut out and missing in timeMax
+    const double fileTimeMax =
+        state.timeMax +
+        (m_Edl.HasCuts() ? static_cast<double>(m_Edl.GetTotalCutTime().count()) : 0.0);
+    state.cache_file_rate = length > 0 && fileTimeMax > 0 ? length * 1000.0 / fileTimeMax : 0.0;
+    // The cache reads in chunks of up to a few MB, so it is never filled to the last byte. Its size
+    // is unknown for a cache on disk when that of the file is.
     state.cache_full =
-        status.forward * 10 >= status.maxforward * 9 ||
+        (status.maxforward > 0 && status.forward * 10 >= status.maxforward * 9) ||
         (length > 0 &&
          m_pInputStream->Seek(0, SEEK_CUR) + static_cast<int64_t>(status.forward) >= length);
     if(state.timeMax)
