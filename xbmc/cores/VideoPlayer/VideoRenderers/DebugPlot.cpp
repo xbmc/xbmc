@@ -29,6 +29,8 @@ constexpr float PLOT_WIDTH = 300.0f;
 constexpr float PLOT_HEIGHT = 96.0f;
 constexpr float TOTAL_WIDTH = 30.0f;
 constexpr float FONT = 2.0f;
+// The text doesn't get smaller than one pixel per dot, so a smaller plot has no room for it
+constexpr float MIN_SCALE = 0.15f;
 
 //! 5x7 pixel glyphs, one row per entry, bit 4 is the left column
 constexpr std::string_view GLYPH_CHARS = "0123456789+-/AVmsfixed.%CachMbo";
@@ -247,7 +249,7 @@ CSize CDebugPlot::Prepare(const CRect& view,
   const float scale =
       std::min({maxScale > 0.0f ? maxScale : std::max(view.Height() / 1080.0f, 0.5f) * size,
                 (view.Width() - 2 * MARGIN) / width, maxHeight / height});
-  if (scale <= 0.0f)
+  if (scale < MIN_SCALE)
     return {};
   const auto w = static_cast<unsigned int>(std::lround(width * scale));
   const auto h = static_cast<unsigned int>(std::lround(height * scale));

@@ -89,6 +89,8 @@ constexpr std::array<std::array<uint8_t, GLYPH_HEIGHT>, 12> GLYPHS = {{
     {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03},
 }};
 constexpr float FONT = 2.0f;
+// The text doesn't get smaller than one pixel per dot, so a smaller graphic has no room for it
+constexpr float MIN_SCALE = 0.15f;
 constexpr float LABEL_WIDTH = 3 * (GLYPH_WIDTH + 1) * FONT;
 
 uint32_t Blend(uint32_t dst, uint32_t src)
@@ -560,7 +562,7 @@ CSize CDebugSystemInfo::Prepare(const CRect& view, float size, float maxScale, f
   const float scale =
       std::min({maxScale > 0.0f ? maxScale : std::max(view.Height() / 1080.0f, 0.5f) * size,
                 (view.Width() - 2 * MARGIN) / width, maxHeight / height});
-  if (scale <= 0.0f)
+  if (scale < MIN_SCALE)
     return {};
   const auto w = static_cast<unsigned int>(std::lround(width * scale));
   const auto h = static_cast<unsigned int>(std::lround(height * scale));
