@@ -572,8 +572,14 @@ void CDebugFrameGraph::UploadQueued()
     if (!partial)
     {
       // The whole tile instead, and nothing more of it from the queue
-      texture.Update(texture.GetWidth(), m_height, m_width * 4, XB_FMT_A8R8G8B8,
-                     pixels + static_cast<size_t>(tileFirst) * 4, true);
+      // Packed, as Update() copies whole rows of the texture, which can be padded
+      const size_t tileWidth = texture.GetWidth();
+      std::vector<uint32_t> tilePixels(tileWidth * m_height);
+      for (size_t y = 0; y < m_height; ++y)
+        std::copy_n(m_pixels.begin() + static_cast<std::ptrdiff_t>(y * m_width + tileFirst),
+                    tileWidth, tilePixels.begin() + static_cast<std::ptrdiff_t>(y * tileWidth));
+      texture.Update(texture.GetWidth(), m_height, texture.GetWidth() * 4, XB_FMT_A8R8G8B8,
+                     reinterpret_cast<const unsigned char*>(tilePixels.data()), true);
       m_uploadedBytes += TextureBytes(texture);
       ++m_uploadedRects;
       RemoveInterval(m_uploadQueue, tileFirst, tileLast);
