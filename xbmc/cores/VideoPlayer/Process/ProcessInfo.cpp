@@ -323,16 +323,14 @@ int64_t TimeToAudioSlot(double time)
 
 void CProcessInfo::AddVideoFrameSize(uint32_t size, char type, double time)
 {
-  const uint8_t events = KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_SIZES);
+  uint8_t events = KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_SIZES);
   std::unique_lock lock(m_videoFramesSection);
 
-  // After a seek the frame size graph starts again from its left edge, with the seek's mark there
-  if (events & KODI::DEBUG_EVENTS::SEEK)
-  {
-    m_videoFrames.clear();
-    m_videoFrameCount = 0;
-    m_videoFrameRestarts++;
-  }
+  // A packet from before the seek can take its event, so the flush tells which one is the first
+  events &= ~static_cast<uint8_t>(KODI::DEBUG_EVENTS::SEEK);
+  if (m_videoFrameSeek)
+    events |= KODI::DEBUG_EVENTS::SEEK;
+  m_videoFrameSeek = false;
 
   if (m_videoFrames.size() < DEBUG_INFO_FRAMES_MAX)
     m_videoFrames.push_back({size, type, events, time});
@@ -340,6 +338,18 @@ void CProcessInfo::AddVideoFrameSize(uint32_t size, char type, double time)
     m_videoFrames[m_videoFrameCount % DEBUG_INFO_FRAMES_MAX] = {size, type, events, time};
 
   m_videoFrameCount++;
+  m_videoFrameSerial++;
+}
+
+void CProcessInfo::ResetVideoFrameSizes(bool seek)
+{
+  std::unique_lock lock(m_videoFramesSection);
+
+  // Flushes without packets in between belong to the same seek
+  m_videoFrameSeek = seek && (m_videoFrameSeek || !m_videoFrames.empty());
+  m_videoFrames.clear();
+  m_videoFrameCount = 0;
+  m_videoFrameRestarts++;
   m_videoFrameSerial++;
 }
 
@@ -382,7 +392,8 @@ void CProcessInfo::GetVideoFrameSizes(DEBUG_INFO_FRAMES& info)
 
   std::unique_lock lock(m_videoFramesSection);
 
-  if (info.serial == m_videoFrameSerial)
+  // The graph stays as it is until the first packet after a seek
+  if (info.serial == m_videoFrameSerial || m_videoFrames.empty())
     return;
 
   // m_videoFrames is a ring buffer once full, return it oldest first

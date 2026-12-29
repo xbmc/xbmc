@@ -62,6 +62,8 @@ public:
   void AddVideoFrameSize(uint32_t size, char type, double time);
   void AddAudioPacketSize(uint32_t size, double time);
   //! Forget the audio packet sizes, e.g. after a seek, so replayed packets aren't counted twice
+  //! Start over, with a mark at the next packet if seek is set
+  void ResetVideoFrameSizes(bool seek);
   void ResetAudioPacketSizes();
   void GetVideoFrameSizes(DEBUG_INFO_FRAMES& info);
   virtual EINTERLACEMETHOD GetFallbackDeintMethod();
@@ -177,6 +179,7 @@ protected:
   std::vector<DEBUG_INFO_FRAME> m_videoFrames;
   uint64_t m_videoFrameCount{0};
   uint64_t m_videoFrameRestarts{0};
+  bool m_videoFrameSeek{false}; //!< the next packet is the first one after a seek
   uint64_t m_videoFrameSerial{0}; //!< changes with the frames and the audio packets
   struct AudioSlot
   {
