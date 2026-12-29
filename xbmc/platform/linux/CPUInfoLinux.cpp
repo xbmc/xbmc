@@ -334,6 +334,14 @@ int CCPUInfoLinux::GetUsedPercentage()
 
   cpuData.erase(cpuData.begin());
 
+  // Cores can come online after the constructor counted them
+  while (m_cores.size() < cpuData.size())
+  {
+    CoreInfo coreInfo;
+    coreInfo.m_id = static_cast<int>(m_cores.size());
+    m_cores.emplace_back(coreInfo);
+  }
+
   for (std::size_t core = 0; core < cpuData.size(); core++)
   {
     auto activeTime = cpuData[core].GetActiveTime() - m_cores[core].m_activeTime;
