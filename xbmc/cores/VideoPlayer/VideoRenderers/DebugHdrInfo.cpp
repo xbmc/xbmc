@@ -162,6 +162,7 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints, const CHDRCap
   if (display.SupportsDolbyVision())
     formats.emplace_back("DV");
 
-  text += "\ndisplay reports: " + (formats.empty() ? "no HDR format" : StringUtils::Join(formats, ", "));
+  text += "\ndisplay reports: " +
+          (formats.empty() ? "no HDR format" : StringUtils::Join(formats, ", "));
   return text;
 }

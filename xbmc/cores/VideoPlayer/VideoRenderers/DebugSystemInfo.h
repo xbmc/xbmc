@@ -97,7 +97,8 @@ private:
     //! start of the next frame, switching between both after a slow frame.
     //! Negative if unknown.
     float busyPercent{-1.0f};
-    float gpuPercent{-1.0f}; //!< share of the second the GPU spent on Kodi's frames, negative if unknown
+    float gpuPercent{
+        -1.0f}; //!< share of the second the GPU spent on Kodi's frames, negative if unknown
     int overBudget{0}; //!< frames that took longer than the budget
     int late{0}; //!< frames that missed a refresh
     uint8_t events{0}; //!< KODI::DEBUG_EVENTS in this second

@@ -36,8 +36,8 @@ public:
     int seekMs{-1}; //!< how long the last seek took, negative before the first
     bool cached{false}; //!< whether the cache's and network's values are known
     bool sourceEnd{false}; //!< the file was read to its end, from when on the cache only drains
-  bool seeking{false}; //!< also in fast forward and rewind
-  double cacheLevel{0.0}; //!< 0 to 1
+    bool seeking{false}; //!< also in fast forward and rewind
+    double cacheLevel{0.0}; //!< 0 to 1
     double cacheTime{0.0}; //!< seconds of playback
     double networkRate{0.0}; //!< bytes per second, 0 if not known
     double fileRate{0.0}; //!< bytes per second, 0 if not known

@@ -1238,7 +1238,8 @@ void CRenderManager::AddRecordedSecond(const DEBUG_INFO_PLAYER& info)
   second.corrections = info.audioSync.corrections;
   second.seeks = info.seeks;
   second.seekMs = info.seekMs;
-  second.seeking = info.seeking || info.trickSeeks != std::exchange(m_recordTrickSeeks, info.trickSeeks);
+  second.seeking =
+      info.seeking || info.trickSeeks != std::exchange(m_recordTrickSeeks, info.trickSeeks);
   second.sourceEnd = info.sourceEnd;
   second.cached = info.networkState.cached;
   second.cacheLevel = info.cacheLevel;

@@ -291,10 +291,9 @@ void CDebugRenderer::Initialize()
     return;
   }
 
-  m_textPosition = std::clamp(CServiceBroker::GetSettingsComponent()
-                                  ->GetAdvancedSettings()
-                                  ->m_videoDebugTextPosition,
-                              0, 3);
+  m_textPosition = std::clamp(
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoDebugTextPosition, 0,
+      3);
   m_overlayRenderer.SetTextPosition(m_textPosition);
 
   // We create only a single overlay with a fixed PTS for each rendered frame
@@ -531,8 +530,8 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_VIDEO& video, DEBUG_INFO_RENDER& render)
   m_showSyncGraph = false;
   m_showNetworkGraph = false;
 
-  std::vector<std::string> lines = {video.videoSource, video.metaPrim,     video.metaLight,
-                                    video.shader,      video.render,       render.renderFlags,
+  std::vector<std::string> lines = {video.videoSource, video.metaPrim, video.metaLight,
+                                    video.shader,      video.render,   render.renderFlags,
                                     render.videoOutput};
   // Libass stacks bottom aligned lines upwards
   if (m_textPosition >= 2)

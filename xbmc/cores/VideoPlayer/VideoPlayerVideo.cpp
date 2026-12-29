@@ -251,11 +251,10 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
   m_decodePicture = {};
   m_decodeMax = {};
   m_decodePictures = 0;
-  std::string hdrInfo =
-      m_pVideoCodec
-          ? KODI::DEBUG_HDR::Describe(hint,
-                                      CServiceBroker::GetWinSystem()->GetDisplayHDRCapabilities())
-          : std::string();
+  std::string hdrInfo = m_pVideoCodec
+                            ? KODI::DEBUG_HDR::Describe(
+                                  hint, CServiceBroker::GetWinSystem()->GetDisplayHDRCapabilities())
+                            : std::string();
   {
     std::unique_lock lock(m_decodeInfoSection);
     m_decodeMs = -1.0f;

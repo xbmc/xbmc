@@ -378,9 +378,8 @@ std::string CDebugRecorder::CWriter::Format(const Batch& batch)
         f.layout.count() >= 0 ? StringUtils::Format("{:.2f}", Ms(f.layout)) : std::string(),
         Ms(f.graph), f.graphRects, f.graphBytes / 1024, Ms(f.cpuGraphic), Ms(f.framesGraphic),
         Ms(f.layer), cpuMs(f.cpu), Ms(f.process), Ms(f.frameMove), Ms(f.beginRender),
-        cpuMs(f.betweenCpu),
-        f.newPicture ? 1 : 0, f.pts, f.lateMs, f.skipped, f.lateFrames, f.queued, f.missedVblanks,
-        f.clockSpeed);
+        cpuMs(f.betweenCpu), f.newPicture ? 1 : 0, f.pts, f.lateMs, f.skipped, f.lateFrames,
+        f.queued, f.missedVblanks, f.clockSpeed);
   }
   return text;
 }

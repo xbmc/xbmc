@@ -542,14 +542,13 @@ std::string CDebugSystemInfo::GetOverlaySummary() const
     graphUpload = StringUtils::Format("{} B", m_graphMaxBytesShown);
 
   using KODI::DEBUG_FRAME_TIME::HAS_THREAD_CPU_TIME;
-  return StringUtils::Format("{:.1f} ms, max {:.1f} · text {:.1f}{} · graphics {:.1f}, "
-                             "max {:.1f}: graph {:.1f} ({} in {} parts), cpu {:.1f}, frames {:.1f}",
-                             m_overlayMs, m_overlayMaxMs, m_textMaxMs,
-                             HAS_THREAD_CPU_TIME
-                                 ? StringUtils::Format(" (cpu {:.1f})", m_textMaxCpuMs)
-                                 : std::string(),
-                             m_graphicsMs, m_graphicsMaxMs, m_graphicMaxMs[0], graphUpload,
-                             m_graphMaxRectsShown, m_graphicMaxMs[1], m_graphicMaxMs[2]);
+  return StringUtils::Format(
+      "{:.1f} ms, max {:.1f} · text {:.1f}{} · graphics {:.1f}, "
+      "max {:.1f}: graph {:.1f} ({} in {} parts), cpu {:.1f}, frames {:.1f}",
+      m_overlayMs, m_overlayMaxMs, m_textMaxMs,
+      HAS_THREAD_CPU_TIME ? StringUtils::Format(" (cpu {:.1f})", m_textMaxCpuMs) : std::string(),
+      m_graphicsMs, m_graphicsMaxMs, m_graphicMaxMs[0], graphUpload, m_graphMaxRectsShown,
+      m_graphicMaxMs[1], m_graphicMaxMs[2]);
 }
 
 std::string CDebugSystemInfo::GetBackgroundSummary() const
@@ -567,8 +566,8 @@ std::string CDebugSystemInfo::GetBackgroundSummary() const
       text += StringUtils::Format("/{:.1f}", m_graphicMaxDrawCpuMs[graphic]);
     return text;
   };
-  return StringUtils::Format("libass {:.1f} · drawing graph {}, cpu {}, frames {} ms", m_layoutMaxMs,
-                             drawing(0), drawing(1), drawing(2));
+  return StringUtils::Format("libass {:.1f} · drawing graph {}, cpu {}, frames {} ms",
+                             m_layoutMaxMs, drawing(0), drawing(1), drawing(2));
 }
 
 CSize CDebugSystemInfo::Prepare(const CRect& view, float size, float maxScale, float maxHeight)
