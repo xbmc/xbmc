@@ -61,10 +61,10 @@ public:
   bool GetVideoInterlaced();
   void AddVideoFrameSize(uint32_t size, char type, double time);
   void AddAudioPacketSize(uint32_t size, double time);
-  //! Forget the audio packet sizes, e.g. after a seek, so replayed packets aren't counted twice
   //! Start over, when flushed after a seek with a mark at the next packet, else without the
   //! events from before
   void ResetVideoFrameSizes(bool flushed);
+  //! Forget the audio packet sizes, e.g. after a seek, so replayed packets aren't counted twice
   void ResetAudioPacketSizes();
   void GetVideoFrameSizes(DEBUG_INFO_FRAMES& info);
   virtual EINTERLACEMETHOD GetFallbackDeintMethod();

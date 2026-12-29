@@ -266,11 +266,11 @@ protected:
   IRenderMsg *m_playerPort;
   DEBUG_INFO_FRAMES m_debugFrames;
 
-  //! Start, pause or note setting changes in the recording, as the setting says
   //! What the debug info measures over time, which must not join what it is hidden between
   void ResetDebugSamples();
   //! Notice when another video plays while the debug info stays open
   void UpdateDebugMedia();
+  //! Start, pause or note setting changes in the recording, as the setting says
   void UpdateRecording();
   void AddRecordedSecond(const DEBUG_INFO_PLAYER& info);
   //! e.g. "gui=fullscreenvideo dialog=seekbar", the active window and topmost dialogs
