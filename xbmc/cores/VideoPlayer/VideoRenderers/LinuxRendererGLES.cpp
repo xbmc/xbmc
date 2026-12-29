@@ -1086,6 +1086,7 @@ bool CLinuxRendererGLES::UploadTexture(int index)
 
   if (m_buffers[index].loaded)
   {
+    CalculateTextureSourceRects(index, 3);
     return true;
   }
 
