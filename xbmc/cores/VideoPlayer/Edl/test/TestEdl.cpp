@@ -10,6 +10,7 @@
 #include "Edl/EdlParsers/MultipleEpisodeEdlParser.h"
 #include "FileItem.h"
 #include "ServiceBroker.h"
+#include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Edl.h"
 #include "filesystem/Directory.h"
 #include "platform/Filesystem.h"
@@ -27,6 +28,7 @@
 #include <fstream>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -668,6 +670,109 @@ TEST_F(TestEdl, TestMultipleEpisodeEdlProcess)
     EXPECT_EQ(result.GetEdits().at(0).edit.start, 0ms);
     EXPECT_EQ(result.GetEdits().at(0).edit.end, 1200000ms);
   }
+
+  // Scenario 8: The file doesn't hold the episode numbered next.
+  // Ep1=0s, Ep2=900s, Ep3=1800s, Ep5=2700s. File=60min. Playing Ep3.
+  // Expect CUT [0 - 30min] and CUT [45min - 60min].
+  {
+    EpisodeFileMap fileMap;
+    fileMap.insert(testEntry(5, 2700.0));
+    fileMap.insert(testEntry(1, 0.0));
+    fileMap.insert(testEntry(2, 900.0));
+    fileMap.insert(testEntry(3, 1800.0));
+
+    const auto item = testItem(3);
+    const auto result = CMultipleEpisodeEdlParser::Process(item, 0, fileDurationMs, fileMap);
+
+    ASSERT_EQ(result.GetEdits().size(), 2);
+    EXPECT_EQ(result.GetEdits().at(0).edit.end, 1800000ms);
+    EXPECT_EQ(result.GetEdits().at(1).edit.start, 2700000ms);
+    EXPECT_EQ(result.GetEdits().at(1).edit.end, std::chrono::milliseconds(fileDurationMs));
+  }
+
+  // Scenario 9: The next episode in the file has no bookmark, but later or earlier ones have.
+  // Ep2=5s, Ep3 and Ep5 unset, Ep6=1800s. File=60min. Playing Ep3.
+  // Ep5 may start anywhere, eg. on another playlist of a Blu-ray, so nothing is cut.
+  {
+    EpisodeFileMap fileMap;
+    fileMap.insert(testEntry(2, 5.0));
+    fileMap.insert(testEntry(3, 0.0));
+    fileMap.insert(testEntry(5, 0.0));
+    fileMap.insert(testEntry(6, 1800.0));
+
+    const auto item = testItem(3);
+    const auto result = CMultipleEpisodeEdlParser::Process(item, 0, fileDurationMs, fileMap);
+
+    EXPECT_EQ(result.IsEmpty(), true);
+  }
+
+  // Scenario 10: The next episode the file holds is before this one, or its bookmark is beyond the
+  // file. Ep1=0s, Ep3=2400s, Ep5=1200s or 4000s. File=60min. Playing Ep3.
+  // Expect only CUT [0 - 40min].
+  for (const double next : {1200.0, 4000.0})
+  {
+    EpisodeFileMap fileMap;
+    fileMap.insert(testEntry(1, 0.0));
+    fileMap.insert(testEntry(3, 2400.0));
+    fileMap.insert(testEntry(5, next));
+
+    const auto item = testItem(3);
+    const auto result = CMultipleEpisodeEdlParser::Process(item, 0, fileDurationMs, fileMap);
+
+    ASSERT_EQ(result.GetEdits().size(), 1);
+    EXPECT_EQ(result.GetEdits().at(0).edit.start, 0ms);
+    EXPECT_EQ(result.GetEdits().at(0).edit.end, 2400000ms);
+  }
+}
+
+TEST(TestDataCacheCore, TimesInTheFile)
+{
+  // The second of three episodes of 20 minutes, with 2 minutes cut in it
+  CDataCacheCore cache;
+  const uint64_t generation{cache.GetContentGeneration()};
+  cache.SetFileEdits({{.start = 0s, .end = 1200s, .action = Action::CUT},
+                      {.start = 1500s, .end = 1620s, .action = Action::CUT},
+                      {.start = 1700s, .end = 1710s, .action = Action::MUTE},
+                      {.start = 2400s, .end = 3600s, .action = Action::CUT}},
+                     3600s);
+  EXPECT_NE(generation, cache.GetContentGeneration());
+
+  // The time of the player and the place in the file
+  const std::pair<std::chrono::milliseconds, std::chrono::milliseconds> times[]{
+      {0ms, 1200s},  {1ms, 1200001ms}, {299s, 1499s}, {300s, 1620s},
+      {900s, 2220s}, {1079s, 2399s},   {1080s, 3600s}};
+  for (const auto& [time, timeInFile] : times)
+  {
+    SCOPED_TRACE(time.count());
+    EXPECT_EQ(timeInFile, cache.GetTimeInFile(time));
+    EXPECT_EQ(time, cache.GetTimeWithoutCuts(timeInFile));
+  }
+
+  // Places that are cut, among them the starts of the other episodes
+  EXPECT_EQ(0ms, cache.GetTimeWithoutCuts(0ms));
+  EXPECT_EQ(0ms, cache.GetTimeWithoutCuts(600s));
+  EXPECT_EQ(300s, cache.GetTimeWithoutCuts(1560s));
+  EXPECT_EQ(1080s, cache.GetTimeWithoutCuts(2400s));
+
+  // Only what is after the episode is cut up to the end
+  EXPECT_FALSE(cache.IsCutToEnd(0ms));
+  EXPECT_FALSE(cache.IsCutToEnd(1200s));
+  EXPECT_FALSE(cache.IsCutToEnd(1500s));
+  EXPECT_FALSE(cache.IsCutToEnd(2399s));
+  EXPECT_TRUE(cache.IsCutToEnd(2400s));
+  EXPECT_TRUE(cache.IsCutToEnd(3000s));
+
+  // The length can be an estimate that is too small, which a place past it shows
+  cache.SetFileEdits({{.start = 2900s, .end = 3120s, .action = Action::CUT}}, 3000s);
+  EXPECT_TRUE(cache.IsCutToEnd(2900s));
+  EXPECT_FALSE(cache.IsCutToEnd(3100s));
+  EXPECT_FALSE(cache.IsCutToEnd(3120s));
+
+  // Without edits they are the same
+  cache.SetFileEdits({}, 0ms);
+  EXPECT_EQ(600s, cache.GetTimeInFile(600s));
+  EXPECT_EQ(600s, cache.GetTimeWithoutCuts(600s));
+  EXPECT_FALSE(cache.IsCutToEnd(600s));
 }
 
 class TestParseEditsForEpisode : public ::testing::Test
