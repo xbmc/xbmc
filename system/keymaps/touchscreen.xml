@@ -66,6 +66,11 @@
       <tap pointers="3">PlayPause</tap>
     </touch>
   </FullScreenGame>
+  <PlayerProcessInfo>
+    <touch>
+      <swipe direction="right" pointers="2">PlayerProcessInfo</swipe>
+    </touch>
+  </PlayerProcessInfo>
   <PlayerControls>
     <touch>
       <swipe direction="down" pointers="3">Back</swipe>
