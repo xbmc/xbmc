@@ -1485,8 +1485,8 @@ void CVideoPlayer::Prepare()
   {
     std::unique_lock lock(m_StateSection);
     m_debugMediaPath.clear();
+    ++m_debugPlayback;
   }
-  ++m_debugPlayback;
 
   CFFmpegLog::SetLogLevel(1);
   SetPlaySpeed(DVD_PLAYSPEED_NORMAL);
@@ -6698,10 +6698,10 @@ void CVideoPlayer::GetDebugFrames(DEBUG_INFO_FRAMES& frames)
   m_processInfo->GetVideoFrameSizes(frames);
 }
 
-std::string CVideoPlayer::GetDebugMediaPath()
+std::pair<std::string, unsigned int> CVideoPlayer::GetDebugMedia()
 {
   std::unique_lock lock(m_StateSection);
-  return m_debugMediaPath;
+  return {m_debugMediaPath, m_debugPlayback};
 }
 
 void CVideoPlayer::UpdateClockSync(bool enabled)

@@ -462,8 +462,7 @@ protected:
   void VideoParamsChange() override;
   void GetDebugInfo(DEBUG_INFO_PLAYER& info) override;
   void GetDebugFrames(DEBUG_INFO_FRAMES& frames) override;
-  std::string GetDebugMediaPath() override;
-  unsigned int GetDebugPlayback() override { return m_debugPlayback; }
+  std::pair<std::string, unsigned int> GetDebugMedia() override;
   void UpdateClockSync(bool enabled) override;
   void UpdateRenderInfo(CRenderInfo &info) override;
   void UpdateRenderBuffers(int queued, int discard, int free) override;
@@ -696,7 +695,7 @@ protected:
   XbmcThreads::EndTime<> m_cachingTimer;
   //! m_item's once its video stream is open, for the render thread, guarded by m_StateSection
   std::string m_debugMediaPath;
-  std::atomic<unsigned int> m_debugPlayback{0}; //!< counts the items, also the same one again
+  unsigned int m_debugPlayback{0}; //!< counts the items, also the same one again
   // For the debug overlay: when the running seek began, and how long the last one took in ms until
   // playback went on, negative before the first
   std::optional<std::chrono::steady_clock::time_point> m_debugSeekStart;

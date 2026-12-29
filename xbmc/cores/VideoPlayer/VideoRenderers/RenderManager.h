@@ -28,6 +28,7 @@
 #include <deque>
 #include <list>
 #include <memory>
+#include <utility>
 
 #include "PlatformDefs.h"
 
@@ -62,8 +63,7 @@ protected:
   virtual void GetDebugInfo(DEBUG_INFO_PLAYER& info) = 0;
   virtual void GetDebugFrames(DEBUG_INFO_FRAMES& frames) = 0;
   //! The file being played, for the debug recorder
-  virtual std::string GetDebugMediaPath() = 0;
-  virtual unsigned int GetDebugPlayback() = 0;
+  virtual std::pair<std::string, unsigned int> GetDebugMedia() = 0;
   virtual void UpdateClockSync(bool enabled) = 0;
   virtual void UpdateRenderInfo(CRenderInfo &info) = 0;
   virtual void UpdateRenderBuffers(int queued, int discard, int free) = 0;

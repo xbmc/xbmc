@@ -1096,8 +1096,7 @@ void CRenderManager::ResetDebugSamples()
 
 void CRenderManager::UpdateDebugMedia()
 {
-  const unsigned int playback = m_playerPort->GetDebugPlayback();
-  std::string path = m_playerPort->GetDebugMediaPath();
+  auto [path, playback] = m_playerPort->GetDebugMedia();
   if (path == m_debugMediaPath && playback == m_debugPlayback)
     return;
 
