@@ -28,8 +28,8 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   find_library(WAYLANDPP_EGL_LIBRARY NAMES wayland-egl++
                                      HINTS ${PC_WAYLANDPP_LIBRARY_DIRS})
 
-  # Resolve library names using the same toolchain/metadata search order as
-  # ordinary dependencies. GNU's -l:filename requires the literal filename.
+  # Prefer toolchain Wayland C libraries, as before. Other dependencies use
+  # the wrapper's metadata paths first. GNU's -l:filename is literal.
   function(_waylandpp_find_library _name _prefix _exact _result)
     unset(_waylandpp_library CACHE)
     if(_exact)
@@ -37,7 +37,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
       set(CMAKE_FIND_LIBRARY_PREFIXES "")
       set(CMAKE_FIND_LIBRARY_SUFFIXES "")
     endif()
-    if(PREFER_TOOLCHAIN_PATH)
+    if(PREFER_TOOLCHAIN_PATH AND _name MATCHES "^wayland-(client|cursor|egl)$")
       find_library(_waylandpp_library NAMES "${_name}"
                    HINTS ${PREFER_TOOLCHAIN_PATH}
                    PATH_SUFFIXES usr/lib NO_DEFAULT_PATH)
@@ -60,6 +60,8 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   # selects that wrapper, even when both shared and static variants exist.
   foreach(_component IN ITEMS EGL CURSOR CLIENT)
     string(TOLOWER "${_component}" _component_name)
+    # A previous static query may have failed while the wrapper itself was found.
+    unset(PC_WAYLANDPP_${_component}_FOUND CACHE)
     pkg_check_modules(PC_WAYLANDPP_${_component} wayland-${_component_name}++ ${SEARCH_QUIET})
 
     foreach(_flag IN LISTS PC_WAYLANDPP_${_component}_LDFLAGS)
