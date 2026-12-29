@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 #include "utils/Temperature.h"
 
@@ -129,5 +130,7 @@ protected:
   int m_cpuCount;
   unsigned int m_cpuFeatures{0};
 
+  //! Held while m_cores is read or changed, as add-ons read it on their own threads
+  mutable CCriticalSection m_coresSection;
   std::vector<CoreInfo> m_cores;
 };

@@ -14,12 +14,16 @@
 #include "platform/linux/SysfsPath.h"
 #include "platform/linux/threads/ThreadCpuTimes.h"
 
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <exception>
 #include <fstream>
+#include <mutex>
 #include <regex>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #if (defined(__arm__) && defined(HAS_NEON)) || defined(__aarch64__)
@@ -297,6 +301,8 @@ CCPUInfoLinux::CCPUInfoLinux()
 
 int CCPUInfoLinux::GetUsedPercentage()
 {
+  std::unique_lock lock(m_coresSection);
+
   if (!m_nextUsedReadTime.IsTimePast())
     return m_lastUsedPercentage;
 
@@ -335,26 +341,28 @@ int CCPUInfoLinux::GetUsedPercentage()
 
   cpuData.erase(cpuData.begin());
 
-  // Cores can come online after the constructor counted them
-  while (m_cores.size() < cpuData.size())
+  // Only online cores have a row, so their number can change at any time
+  std::vector<CoreInfo> cores;
+  for (const auto& data : cpuData)
   {
-    CoreInfo coreInfo;
-    coreInfo.m_id = static_cast<int>(m_cores.size());
-    m_cores.emplace_back(coreInfo);
+    CoreInfo core;
+    core.m_id = std::atoi(data.cpu.c_str() + 3); // after "cpu"
+    if (const auto it = std::ranges::find(m_cores, core.m_id, &CoreInfo::m_id); it != m_cores.end())
+      core = *it;
+
+    auto activeTime = data.GetActiveTime() - core.m_activeTime;
+    auto idleTime = data.GetIdleTime() - core.m_idleTime;
+    auto totalTime = data.GetTotalTime() - core.m_totalTime;
+
+    core.m_usagePercent = activeTime * 100.0 / totalTime;
+
+    core.m_activeTime += activeTime;
+    core.m_idleTime += idleTime;
+    core.m_totalTime += totalTime;
+
+    cores.emplace_back(core);
   }
-
-  for (std::size_t core = 0; core < cpuData.size(); core++)
-  {
-    auto activeTime = cpuData[core].GetActiveTime() - m_cores[core].m_activeTime;
-    auto idleTime = cpuData[core].GetIdleTime() - m_cores[core].m_idleTime;
-    auto totalTime = cpuData[core].GetTotalTime() - m_cores[core].m_totalTime;
-
-    m_cores[core].m_usagePercent = activeTime * 100.0 / totalTime;
-
-    m_cores[core].m_activeTime += activeTime;
-    m_cores[core].m_idleTime += idleTime;
-    m_cores[core].m_totalTime += totalTime;
-  }
+  m_cores = std::move(cores);
 
   return static_cast<int>(m_lastUsedPercentage);
 }
