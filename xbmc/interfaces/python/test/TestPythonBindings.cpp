@@ -11,6 +11,9 @@
 
 #include "filesystem/SpecialProtocol.h"
 #include "interfaces/python/AddonPythonInvoker.h"
+#ifdef HAS_WEB_INTERFACE
+#include "network/httprequesthandler/python/HTTPPythonWsgiInvoker.h"
+#endif
 
 #include <gtest/gtest.h>
 
@@ -31,6 +34,9 @@ protected:
   static void SetUpTestSuite()
   {
     CAddonPythonInvoker::GlobalInitializeModules();
+#ifdef HAS_WEB_INTERFACE
+    CHTTPPythonWsgiInvoker::GlobalInitializeModules();
+#endif
 
     PyConfig config;
     PyConfig_InitPythonConfig(&config);
@@ -45,8 +51,13 @@ protected:
     // a failed init leaves no usable interpreter; the tests skip rather than run in that process state
     s_pythonUp = !PyStatus_Exception(status);
     // first import must run in the main interpreter: the binding types are created once per process and the main interpreter is the one never destroyed
+    // all of them are imported, as the XBPython constructor does: they share template functions, each of which needs the module that the linker took it from
     if (s_pythonUp)
-      s_mainImportOk = RunPy("import xbmc, xbmcgui, xbmcplugin, xbmcaddon, xbmcvfs, xbmcdrm\n");
+      s_mainImportOk = RunPy("import xbmc, xbmcgui, xbmcplugin, xbmcaddon, xbmcvfs, xbmcdrm\n"
+#ifdef HAS_WEB_INTERFACE
+                             "import xbmcwsgi\n"
+#endif
+      );
   }
 
   // no TearDownTestSuite: Py_Finalize would destroy the process-wide binding types
