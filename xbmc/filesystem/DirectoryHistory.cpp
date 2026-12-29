@@ -101,6 +101,13 @@ void CDirectoryHistory::AddPathFront(const std::string& strPath, const std::stri
   m_vecPathHistory.insert(m_vecPathHistory.begin(), item);
 }
 
+void CDirectoryHistory::UpdateCurrentFilterPath(const std::string& path,
+                                                const std::string& filterPath)
+{
+  if (!m_vecPathHistory.empty() && m_vecPathHistory.back().m_strPath == path)
+    m_vecPathHistory.back().m_strFilterPath = filterPath;
+}
+
 std::string CDirectoryHistory::GetParentPath(const std::string& currentPath /* = "" */,
                                              bool filter /* = false */)
 {

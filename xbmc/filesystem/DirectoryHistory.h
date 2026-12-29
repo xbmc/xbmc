@@ -55,6 +55,9 @@ public:
 
   void AddPath(const std::string& strPath, const std::string &m_strFilterPath = "");
   void AddPathFront(const std::string& strPath, const std::string &m_strFilterPath = "");
+  //! Replace the filter on the current path, including an explicit clear.
+  //! Do not remove or add navigation entries for an unrelated path.
+  void UpdateCurrentFilterPath(const std::string& path, const std::string& filterPath);
   std::string GetParentPath(const std::string& currentPath = "", bool filter = false);
   std::string RemoveParentPath(bool filter = false);
   void ClearPathHistory();
