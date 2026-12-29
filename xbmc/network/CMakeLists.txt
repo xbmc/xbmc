@@ -3,6 +3,7 @@ set(SOURCES DNSNameCache.cpp
             EventPacket.cpp
             EventServer.cpp
             GUIDialogNetworkSetup.cpp
+            IpAddress.cpp
             Network.cpp
             NetworkFileItemClassify.cpp
             NetworkServices.cpp
@@ -20,6 +21,7 @@ set(HEADERS DNSNameCache.h
             EventPacket.h
             EventServer.h
             GUIDialogNetworkSetup.h
+            IpAddress.h
             Network.h
             NetworkFileItemClassify.h
             NetworkServices.h
