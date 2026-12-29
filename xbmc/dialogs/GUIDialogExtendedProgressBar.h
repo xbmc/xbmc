@@ -10,6 +10,7 @@
 
 #include "guilib/GUIDialog.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -38,7 +39,7 @@ private:
   float m_fPercentage = 0;
   std::string       m_strTitle;
   std::string       m_strText;
-  bool m_bFinished = false;
+  std::atomic<bool> m_bFinished{false};
 };
 
 class CGUIDialogExtendedProgressBar : public CGUIDialog
@@ -47,11 +48,12 @@ public:
   CGUIDialogExtendedProgressBar(void);
   ~CGUIDialogExtendedProgressBar(void) override = default;
   bool OnMessage(CGUIMessage& message) override;
-  void Process(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
+  void DoProcess(unsigned int currentTime, CDirtyRegionList& dirtyregions) override;
 
   CGUIDialogProgressBarHandle *GetHandle(const std::string &strTitle);
 
 protected:
+  void OnWindowLoaded() override;
   void UpdateState(unsigned int currentTime);
 
   CCriticalSection                           m_critSection;
