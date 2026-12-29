@@ -621,6 +621,8 @@ void CGraphicContext::ApplyVideoResolution(RESOLUTION res)
   std::unique_lock lock(*this);
 
   UpdateInternalStateWithResolution(res);
+  // Wayland changes the refresh rate this way
+  KODI::DEBUG_FRAME_TIME::SetBudget(1000.0f / GetFPS());
 
   m_scissors.SetRect(0, 0, (float)m_iScreenWidth, (float)m_iScreenHeight);
 

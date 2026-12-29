@@ -39,8 +39,9 @@ void CDebugSyncGraph::Update(const DEBUG_INFO_AUDIO_SYNC& sync, Clock::time_poin
     return;
 
   using KODI::DEBUG_EVENTS::Graph;
+  // Not buffering, which has the colour of a correction and is marked in the network graphic
   const uint8_t events = KODI::DEBUG_EVENTS::Take(Graph::AUDIO_SYNC) &
-                         ~static_cast<uint8_t>(KODI::DEBUG_EVENTS::DIALOG);
+                         (KODI::DEBUG_EVENTS::SEEK | KODI::DEBUG_EVENTS::REFRESH);
   if (now - m_lastSample > MAX_SAMPLE_GAP)
   {
     // The first call only starts the first second
