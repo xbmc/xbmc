@@ -314,8 +314,8 @@ bool CGLTexture::UploadRect(unsigned int x,
   if (glFormat.internalFormat == GL_FALSE || glFormat.type != GL_UNSIGNED_BYTE)
     return false;
 
-  const unsigned int bytesPerPixel = static_cast<unsigned int>(
-      KODI::UTILS::GL::glFormatElementByteCount(glFormat.format));
+  const unsigned int bytesPerPixel =
+      static_cast<unsigned int>(KODI::UTILS::GL::glFormatElementByteCount(glFormat.format));
   if (bytesPerPixel == 0 || pitch < width * bytesPerPixel || pitch % bytesPerPixel != 0)
     return false;
 

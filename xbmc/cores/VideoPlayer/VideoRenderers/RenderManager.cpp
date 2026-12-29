@@ -781,7 +781,7 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
         FrameRecord* record = KODI::DEBUG_FRAME_TIME::Recording();
         auto partStart = std::chrono::steady_clock::now();
         // Adds the time since the last part's end to \p part when recording
-        const auto timePart = [&](std::chrono::nanoseconds FrameRecord::*part)
+        const auto timePart = [&](std::chrono::nanoseconds FrameRecord::* part)
         {
           const auto now = std::chrono::steady_clock::now();
           if (record)
@@ -1101,7 +1101,8 @@ void CRenderManager::UpdateRecording()
       advancedSettings->m_videoDebugLines, advancedSettings->m_videoDebugGraph.load(),
       advancedSettings->m_videoDebugGraphLogScale ? "log" : "lin",
       advancedSettings->m_videoDebugGraphSweep ? "sweep" : "scroll",
-      advancedSettings->m_videoDebugGraphHeight, advancedSettings->m_videoDebugGraphFrameTypes.load(),
+      advancedSettings->m_videoDebugGraphHeight,
+      advancedSettings->m_videoDebugGraphFrameTypes.load(),
       advancedSettings->m_videoDebugGraphAudio.load(), advancedSettings->m_videoDebugThreadsGraph,
       advancedSettings->m_videoDebugSystemGraph, advancedSettings->m_videoDebugSyncGraph,
       advancedSettings->m_videoDebugNetworkGraph, advancedSettings->m_videoDebugThreads,

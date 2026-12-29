@@ -386,8 +386,8 @@ bool CGLESTexture::UploadRect(unsigned int x,
   if (glesFormat.internalFormat == GL_FALSE || glesFormat.type != GL_UNSIGNED_BYTE)
     return false;
 
-  const unsigned int bytesPerPixel = static_cast<unsigned int>(
-      KODI::UTILS::GL::glFormatElementByteCount(glesFormat.format));
+  const unsigned int bytesPerPixel =
+      static_cast<unsigned int>(KODI::UTILS::GL::glFormatElementByteCount(glesFormat.format));
   if (bytesPerPixel == 0 || pitch < width * bytesPerPixel || pitch % bytesPerPixel != 0)
     return false;
 

@@ -781,7 +781,7 @@ void CDebugSystemInfo::Draw(float scale)
         std::lround(static_cast<float>(index + HISTORY_SAMPLES - m_drawHistory.size()) *
                     (plotWidth - 1) / static_cast<float>(HISTORY_SAMPLES - 1)));
   };
-  const auto at = [&](float position, float Sample::*value)
+  const auto at = [&](float position, float Sample::* value)
   {
     const auto index = std::min(static_cast<size_t>(position), m_drawHistory.size() - 1);
     const float fraction = position - static_cast<float>(index);
