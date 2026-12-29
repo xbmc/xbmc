@@ -12,6 +12,7 @@
 #include "URL.h"
 #include "filesystem/File.h"
 #include "jobs/JobManager.h"
+#include "messaging/helpers/AppThreadHelper.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
@@ -322,9 +323,15 @@ bool CDebugRecorder::CWriter::Open(const Batch& batch)
     m_file = std::move(file);
     m_cutOff = false;
     CLog::Log(LOGINFO, "CDebugRecorder: recording to {}", CURL::GetRedacted(path));
-    // Shown below the Record to file setting. CSettings may be set from any thread.
-    CServiceBroker::GetSettingsComponent()->GetSettings()->SetString("playerdebug.lastrecording",
-                                                                     CURL::GetRedacted(path));
+    // Shown below the Record to file setting. Set on the application's thread, as an open settings
+    // window updates its controls on the thread that sets a setting. The recorder can be gone by
+    // then.
+    KODI::MESSAGING::HELPERS::PostToAppThread(
+        [shown = CURL::GetRedacted(path)]
+        {
+          CServiceBroker::GetSettingsComponent()->GetSettings()->SetString(
+              "playerdebug.lastrecording", shown);
+        });
     return true;
   }
   return false;

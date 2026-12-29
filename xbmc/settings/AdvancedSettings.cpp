@@ -12,9 +12,9 @@
 #include "URL.h"
 #include "application/AppParams.h"
 #include "filesystem/SpecialProtocol.h"
-#include "jobs/JobManager.h"
 #include "language/Language.h"
 #include "language/i18n/LanguageTable.h"
+#include "messaging/helpers/AppThreadHelper.h"
 #include "network/DNSNameCache.h"
 #include "profiles/ProfileManager.h"
 #include "resources/LocalizeStrings.h"
@@ -188,23 +188,24 @@ void CAdvancedSettings::OnSettingsLoaded()
 
 void CAdvancedSettings::LoadPlayerDebugSettings(const CSettings& settings)
 {
-  m_videoDebugLines = 0;
-  for (const CVariant& line : settings.GetList(SETTING_PLAYERDEBUG_LINES))
+  // Assigned once complete, as the overlay reads them meanwhile
+  const auto getLines = [&settings](const std::string& id)
   {
-    if (line.asInteger() >= 0 && line.asInteger() < 32)
-      m_videoDebugLines |= 1u << line.asInteger();
-  }
+    unsigned int lines = 0;
+    for (const CVariant& line : settings.GetList(id))
+    {
+      if (line.asInteger() >= 0 && line.asInteger() < 32)
+        lines |= 1u << line.asInteger();
+    }
+    return lines;
+  };
+  m_videoDebugLines = getLines(SETTING_PLAYERDEBUG_LINES);
 
   m_videoDebugTextSize = settings.GetInt("playerdebug.textsize");
   m_videoDebugTextBackdrop = settings.GetInt("playerdebug.textbackdrop");
   m_videoDebugTextPosition = settings.GetInt("playerdebug.textposition");
   m_videoDebugHighlight = settings.GetBool("playerdebug.highlight");
-  m_videoDebugBottomLines = 0;
-  for (const CVariant& line : settings.GetList("playerdebug.bottomlines"))
-  {
-    if (line.asInteger() >= 0 && line.asInteger() < 32)
-      m_videoDebugBottomLines |= 1u << line.asInteger();
-  }
+  m_videoDebugBottomLines = getLines("playerdebug.bottomlines");
   m_videoDebugGraphicsSize = settings.GetInt("playerdebug.graphicssize");
   m_videoDebugGraphicsPosition = settings.GetInt("playerdebug.graphicsposition");
 
@@ -258,8 +259,8 @@ void CAdvancedSettings::OnSettingChanged(const std::shared_ptr<const CSetting>& 
     {
       // Not from here, as this setting is locked until its callbacks return. Applying a preset
       // locks the same settings the other way round, so both at once would wait for each other.
-      CServiceBroker::GetJobManager()->Submit([settings]
-                                              { settings->SetInt("playerdebug.preset", 0); });
+      KODI::MESSAGING::HELPERS::PostToAppThread([settings]
+                                                { settings->SetInt("playerdebug.preset", 0); });
     }
   }
 }
