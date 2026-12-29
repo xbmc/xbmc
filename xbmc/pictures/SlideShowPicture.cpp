@@ -257,6 +257,9 @@ void CSlideShowPic::UpdateTexture(std::unique_ptr<CTexture> pTexture)
 {
   std::unique_lock lock(m_textureAccess);
   m_pImage = std::move(pTexture);
+  if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_SLIDESHOW_HIGHQUALITYDOWNSCALING))
+    m_pImage->SetMipmapping();
   m_fWidth = static_cast<float>(m_pImage->GetWidth());
   m_fHeight = static_cast<float>(m_pImage->GetHeight());
   m_bIsDirty = true;

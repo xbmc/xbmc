@@ -152,6 +152,8 @@ void CBackgroundPicLoader::Process()
         m_pCallback->OnLoadPic(m_iPic, m_iSlideNumber, m_strFileName, std::move(texture), bFullSize,
                                motionClip, std::move(gainMapTexture), gainMap.params);
         m_isLoading = false;
+        // with smart redraw, Process() only runs while the window is dirty
+        m_pCallback->MarkDirtyRegion();
       }
     }
   }
@@ -361,6 +363,8 @@ void CGUIWindowSlideShow::OnDeinitWindow(int nextWindowID)
     // and close the images.
     m_Image[0]->Close();
     m_Image[1]->Close();
+    m_sRGBTexture[0].reset();
+    m_sRGBTexture[1].reset();
 
     {
       std::unique_lock lock(m_motionClipsSection);
@@ -623,6 +627,18 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
         static_cast<float>(winSystem->GetGfxContext().GetHeight())));
     MarkDirtyRegion();
     return;
+  }
+
+  // swapped here, as freeing the old texture on the loader's thread can deadlock
+  if (!m_pBackgroundLoader->IsLoading())
+  {
+    for (const int pic : {0, 1})
+    {
+      std::unique_ptr<CTexture> texture{std::move(m_sRGBTexture[pic])};
+      if (texture && m_Image[pic]->IsLoaded() && m_Image[pic]->HasColorMatrix() &&
+          m_Image[pic]->SlideNumber() == m_sRGBReloadSlide[pic])
+        m_Image[pic]->UpdateTexture(std::move(texture));
+    }
   }
 
   if (!m_Image[m_iCurrentPic]->IsLoaded() && !m_pBackgroundLoader->IsLoading())
@@ -1537,9 +1553,11 @@ bool CGUIWindowSlideShow::ShowsHdr() const
 {
   // A slideshow with videos in it stays out of HDR: the display would change mode, and go
   // blank for a moment, on the way into and out of every video
+  CWinSystemBase* const winSystem{CServiceBroker::GetWinSystem()};
   return CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
              CSettings::SETTING_SLIDESHOW_HDRPICTURES) &&
-         m_Image[0]->SupportsHdr() && CServiceBroker::GetWinSystem()->IsHDRDisplay() &&
+         m_Image[0]->SupportsHdr() && winSystem->IsHDRDisplaySettingEnabled() &&
+         winSystem->SupportsGuiCompositing() &&
          std::ranges::none_of(m_slides, [](const auto& slide) { return IsVideo(*slide); });
 }
 
@@ -1622,8 +1640,7 @@ void CGUIWindowSlideShow::OnLoadPic(int iPic,
   // the sRGB copy of a picture that kept its colours for HDR replaces it where it still is
   if (std::exchange(m_reloadAsSRGB[iPic], false))
   {
-    if (pTexture && m_Image[iPic]->IsLoaded() && m_Image[iPic]->SlideNumber() == iSlideNumber)
-      m_Image[iPic]->UpdateTexture(std::move(pTexture));
+    m_sRGBTexture[iPic] = std::move(pTexture);
     return;
   }
 
