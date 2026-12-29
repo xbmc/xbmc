@@ -709,13 +709,24 @@ public:
     : m_drops(drops),
       m_status(status)
   {
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sockaddr_in6 address{};
+    address.sin6_family = AF_INET6;
+    address.sin6_addr = in6addr_any;
     m_daemon =
-        MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD, 0, nullptr, nullptr, &Handle, this,
-                         MHD_OPTION_SOCK_ADDR, reinterpret_cast<sockaddr*>(&address),
+        MHD_start_daemon(MHD_USE_DUAL_STACK | MHD_USE_INTERNAL_POLLING_THREAD, 0, nullptr, nullptr,
+                         &Handle, this, MHD_OPTION_SOCK_ADDR, reinterpret_cast<sockaddr*>(&address),
                          MHD_OPTION_NOTIFY_CONNECTION, &NotifyConnection, this, MHD_OPTION_END);
+
+    if (!m_daemon)
+    {
+      sockaddr_in address{};
+      address.sin_family = AF_INET;
+      address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      m_daemon =
+          MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD, 0, nullptr, nullptr, &Handle, this,
+                           MHD_OPTION_SOCK_ADDR, reinterpret_cast<sockaddr*>(&address),
+                           MHD_OPTION_NOTIFY_CONNECTION, &NotifyConnection, this, MHD_OPTION_END);
+    }
   }
 
   ~CDavProbeServer()
