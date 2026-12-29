@@ -11,6 +11,7 @@
 #include "MediaSource.h"
 #include "media/MediaSection.h"
 #include "settings/lib/ISettingsHandler.h"
+#include "threads/CriticalSection.h"
 
 #include <array>
 #include <string>
@@ -58,6 +59,13 @@ public:
                    std::string_view oldName,
                    const CMediaSource& share);
 
+  /*!
+   \brief The name of the source of a section that holds \p path, else empty. Matched under the
+   lock the changes to the sources take, as a scan names the source of the folder it is in on its
+   own thread while the user may add or edit one.
+   */
+  std::string GetMatchingSourceName(KODI::MEDIA::MediaSection section, const std::string& path);
+
 protected:
   CMediaSourceSettings();
   CMediaSourceSettings(const CMediaSourceSettings&) = delete;
@@ -85,4 +93,6 @@ private:
   const SectionSources& At(KODI::MEDIA::MediaSection section) const;
 
   std::array<SectionSources, KODI::MEDIA::MEDIA_SECTIONS.size()> m_sections;
+  //! Held while the sources change, and while GetMatchingSourceName() reads them
+  CCriticalSection m_critSection;
 };
