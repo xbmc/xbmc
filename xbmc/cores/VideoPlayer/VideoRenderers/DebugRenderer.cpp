@@ -485,9 +485,13 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   {
     const auto shown = [&](bool enabled, bool visible) { return enabled && (visible || opening); };
     const bool cpuGraph = shown(m_coreGraph != CDebugCoreUsage::Graph::OFF, m_coresVisible);
+    // The bars don't show the temperature
+    const bool heatShown =
+        m_coreGraph == CDebugCoreUsage::Graph::HISTORY || m_systemInfo.GetThermalStatus() <= 0;
     if (!advancedSettings->m_videoDebugHideLines ||
         !((line.name == "cores" && cpuGraph) ||
-          (line.name == "system" && cpuGraph && advancedSettings->m_videoDebugCpuGraphMemory) ||
+          (line.name == "system" && cpuGraph && advancedSettings->m_videoDebugCpuGraphMemory &&
+           heatShown) ||
           (line.name == "frames" && shown(m_systemGraph, m_framesVisible)) ||
           (line.name == "network" && shown(m_showNetworkGraph, m_networkVisible))))
       return false;

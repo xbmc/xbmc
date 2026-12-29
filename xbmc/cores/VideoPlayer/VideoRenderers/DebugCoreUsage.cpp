@@ -253,21 +253,21 @@ void CDebugCoreUsage::Read(bool clocks, bool memory)
   uint64_t residentPages = 0;
   std::ifstream("/proc/self/statm") >> pages >> residentPages;
   uint64_t totalKB = 0;
-  uint64_t availableKB = 0;
+  std::optional<uint64_t> availableKB; // can be 0
   std::ifstream meminfo("/proc/meminfo");
-  for (std::string line; (totalKB == 0 || availableKB == 0) && std::getline(meminfo, line);)
+  for (std::string line; (totalKB == 0 || !availableKB) && std::getline(meminfo, line);)
   {
     if (line.starts_with("MemTotal:"))
       totalKB = std::strtoull(line.c_str() + 9, nullptr, 10);
     else if (line.starts_with("MemAvailable:"))
       availableKB = std::strtoull(line.c_str() + 13, nullptr, 10);
   }
-  if (totalKB == 0 || availableKB == 0)
+  if (totalKB == 0 || !availableKB)
     return;
 
   constexpr float GB_IN_KB = 1024.0f * 1024.0f;
   const float total = static_cast<float>(totalKB) / GB_IN_KB;
-  const float free = std::min(static_cast<float>(availableKB) / GB_IN_KB, total);
+  const float free = std::min(static_cast<float>(*availableKB) / GB_IN_KB, total);
   // Kodi's files in memory also count as available
   const float kodi = std::min(
       static_cast<float>(residentPages * sysconf(_SC_PAGESIZE) / 1024) / GB_IN_KB, total - free);

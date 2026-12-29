@@ -243,6 +243,9 @@ void CDebugPlot::Canvas::Value(size_t index, size_t count, float share, const st
       std::clamp(x - width / 2, m_plotX + m_font, m_plotX + m_plotWidth - width - m_font);
   const int above = y - 2 * m_line - m_textHeight - m_font;
   const int top = above >= m_top ? above : y + 3 * m_line + m_font;
+  // A small plot can have no room on either side
+  if (top + m_textHeight > m_bottom)
+    return;
   Fill(left - m_font, top - m_font, left + width + m_font, top + m_textHeight + m_font,
        COLOR_BACKDROP);
   Text(left, top, text);
