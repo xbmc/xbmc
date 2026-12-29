@@ -543,11 +543,12 @@ void CDebugRenderer::SetLines(std::vector<std::string> lines)
 
 void CDebugRenderer::FillRecord(KODI::DEBUG_FRAME_TIME::FrameRecord& record) const
 {
-  record.graph = m_graphTime;
-  record.graphRects = m_graphRects;
-  record.graphBytes = m_graphBytes;
-  record.cpuGraphic = m_cpuTime;
-  record.framesGraphic = m_framesTime;
+  // 3D videos are rendered once per eye
+  record.graph += m_graphTime;
+  record.graphRects += m_graphRects;
+  record.graphBytes += m_graphBytes;
+  record.cpuGraphic += m_cpuTime;
+  record.framesGraphic += m_framesTime;
   if (m_lastLayout)
     record.layout = *m_lastLayout;
 }

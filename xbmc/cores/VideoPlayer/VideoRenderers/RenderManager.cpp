@@ -765,7 +765,7 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
     const auto subtitlesStart = std::chrono::steady_clock::now();
     m_overlays.Render(m_presentsource);
     if (auto* record = KODI::DEBUG_FRAME_TIME::Recording())
-      record->subtitles = std::chrono::steady_clock::now() - subtitlesStart;
+      record->subtitles += std::chrono::steady_clock::now() - subtitlesStart;
 
     if (m_renderDebug)
     {
@@ -869,7 +869,7 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
                                      KODI::DEBUG_FRAME_TIME::ThreadCpuTime() - debugCpuStart);
       if (auto* record = KODI::DEBUG_FRAME_TIME::Recording())
       {
-        record->overlay = debugTime;
+        record->overlay += debugTime;
         m_debugRenderer.FillRecord(*record);
       }
 
@@ -885,7 +885,8 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
 
     if (auto* record = KODI::DEBUG_FRAME_TIME::Recording(); record && gui)
     {
-      record->newPicture = std::exchange(m_recordNewPicture, false);
+      // 3D videos are rendered once per eye, of which the first one takes the flag
+      record->newPicture |= std::exchange(m_recordNewPicture, false);
       record->pts = m.pts / DVD_TIME_BASE;
       record->lateMs = m_recordLateMs;
       record->skipped = m_QueueSkip;
@@ -1526,6 +1527,7 @@ void CRenderManager::PrepareNextRender()
     m_presentsource = m_queued.front();
     m_queued.pop_front();
     m_presentpts = m_Queue[m_presentsource].pts - m_displayLatency - frametime / 2;
+    m_recordLateMs = (renderPts - m_Queue[m_presentsource].pts) / 1000.0;
     m_presentevent.notifyAll();
   }
 }
