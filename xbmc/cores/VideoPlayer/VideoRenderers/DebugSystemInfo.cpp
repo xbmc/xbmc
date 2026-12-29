@@ -318,6 +318,9 @@ void CDebugSystemInfo::Update(bool timeFrames)
     m_graphMaxRects = 0;
     m_graphMaxBytes = 0;
     m_overlayFrames = 0;
+    m_current = {};
+    m_overlayMs = -1.0f;
+    m_readings = {};
     m_lastSample = now;
     return;
   }
@@ -372,7 +375,8 @@ void CDebugSystemInfo::Update(bool timeFrames)
                frames.gpuMs >= 0.0f ? 100.0f * gpuBusyMs / elapsedMs : -1.0f,
                frames.overBudget,
                frames.late,
-               KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_TIMES)};
+               KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_TIMES),
+               m_budgetMs};
   m_lateTotal += frames.late;
   m_lateSeconds += elapsedMs / 1000.0f;
   if (frames.frames > 0)
@@ -664,7 +668,7 @@ void CDebugSystemInfo::Reset()
   m_lateTotal = 0;
   m_lateSeconds = 0.0f;
   m_redrawDue = false;
-  m_current = {0.0f, 0.0f, -1.0f, 0.0f, 0.0f, -1.0f, 0, 0, 0};
+  m_current = {};
   m_setupJob.Wait();
   m_setupJob.TakeDone();
   m_setupStarted = false;
@@ -801,7 +805,7 @@ void CDebugSystemInfo::Draw(float scale)
       continue;
     const float average = at(position, &Sample::averageMs);
     const int y = toY(average, top);
-    const uint32_t color = BudgetColor(average, m_drawBudgetMs);
+    const uint32_t color = BudgetColor(average, at(position, &Sample::budgetMs));
     // The slowest frame of each second as a light band above the average
     fill(plotX + x, toY(at(position, &Sample::maxMs), top), plotX + x + 1, y, COLOR_MAX);
     fill(plotX + x, y, plotX + x + 1, bottom, (COLOR_LOW & 0x00FFFFFF) | 0x5A000000);
@@ -842,7 +846,7 @@ void CDebugSystemInfo::Draw(float scale)
   const int dot = std::max(2, px(3.0f));
   for (size_t i = 0; i < m_drawHistory.size(); ++i)
   {
-    if (m_drawHistory[i].maxMs <= m_drawBudgetMs)
+    if (m_drawHistory[i].overBudget == 0)
       continue;
     // Kept inside the plot, also for frames beyond the top of the scale
     const int x = std::clamp(plotX + sampleX(i), plotX + dot, plotX + plotWidth - dot);

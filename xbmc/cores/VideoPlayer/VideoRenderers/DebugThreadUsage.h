@@ -40,6 +40,8 @@ private:
 
   CDebugDrawThread& m_drawThread;
   CDebugDrawJob m_job;
+  std::chrono::steady_clock::time_point m_lastCall;
+  bool m_outdated{false}; //!< the running reading is from before a break
   std::chrono::steady_clock::time_point m_nextAttempt;
   //! Of the last finished reading, busiest first
   std::vector<std::string> m_entries;

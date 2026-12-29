@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace
@@ -35,11 +36,19 @@ struct ThreadGroup
 
 std::string CDebugThreadUsage::GetSummary(int maxEntries)
 {
-  if (m_job.TakeDone())
+  const auto now = std::chrono::steady_clock::now();
+  if (now - m_lastCall > MAX_SAMPLE_GAP)
+  {
+    // What was read before the overlay was hidden, also by a reading that still runs
+    m_entries.clear();
+    m_outdated = m_job.Busy();
+    m_job.TakeDone();
+  }
+  m_lastCall = now;
+  if (m_job.TakeDone() && !std::exchange(m_outdated, false))
     m_entries = m_readEntries;
 
   // Also limit attempts that return nothing, e.g. where the platform cannot tell
-  const auto now = std::chrono::steady_clock::now();
   if (now >= m_nextAttempt && !m_job.Busy())
   {
     m_nextAttempt =

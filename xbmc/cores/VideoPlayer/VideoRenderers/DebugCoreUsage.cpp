@@ -126,7 +126,14 @@ void CDebugCoreUsage::Update()
     return;
 
   if (now - m_lastSample > MAX_SAMPLE_GAP)
+  {
+    // The first reading covers the time since the one before, so it only starts a full second
     m_history.clear();
+    cpuInfo->GetUsedPercentage();
+    m_lastSample = now;
+    m_nextSample = now + SAMPLE_INTERVAL;
+    return;
+  }
   m_lastSample = now;
   m_nextSample = now - (now.time_since_epoch() - SAMPLE_PHASE) % SAMPLE_INTERVAL + SAMPLE_INTERVAL;
   if (2 * (m_nextSample - now) < SAMPLE_INTERVAL)
