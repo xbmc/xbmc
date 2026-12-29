@@ -261,8 +261,14 @@ void CDebugRecorder::CWriter::WriteQueued()
     if (m_file && !batch.entries.empty())
     {
       const std::string text = Format(batch);
-      if (m_file->Write(text.data(), text.size()) != static_cast<ssize_t>(text.size()))
+      // Ends a row that was cut off when the last write failed
+      if (m_cutOff && WriteAll(*m_file, "\n# rows are missing, writing failed\n"))
+        m_cutOff = false;
+      if (m_cutOff || !WriteAll(*m_file, text))
+      {
         CLog::Log(LOGWARNING, "CDebugRecorder: writing the recording failed");
+        m_cutOff = true;
+      }
       m_file->Flush();
     }
 
@@ -274,6 +280,19 @@ void CDebugRecorder::CWriter::WriteQueued()
       m_openTarget.clear();
     }
   }
+}
+
+bool CDebugRecorder::CWriter::WriteAll(XFILE::CFile& file, std::string_view text)
+{
+  while (!text.empty())
+  {
+    // Can write less than asked for
+    const ssize_t written = file.Write(text.data(), text.size());
+    if (written <= 0)
+      return false;
+    text.remove_prefix(std::min(static_cast<size_t>(written), text.size()));
+  }
+  return true;
 }
 
 bool CDebugRecorder::CWriter::Open(const Batch& batch)
@@ -293,8 +312,15 @@ bool CDebugRecorder::CWriter::Open(const Batch& batch)
     for (const std::string& line : batch.header)
       header += "# " + line + "\n";
     header += std::string(COLUMNS) + "\n";
-    file->Write(header.data(), header.size());
+    if (!WriteAll(*file, header))
+    {
+      CLog::Log(LOGINFO, "CDebugRecorder: can't write {}", CURL::GetRedacted(path));
+      file->Close();
+      XFILE::CFile::Delete(path);
+      continue;
+    }
     m_file = std::move(file);
+    m_cutOff = false;
     CLog::Log(LOGINFO, "CDebugRecorder: recording to {}", CURL::GetRedacted(path));
     // Shown below the Record to file setting. CSettings may be set from any thread.
     CServiceBroker::GetSettingsComponent()->GetSettings()->SetString("playerdebug.lastrecording",

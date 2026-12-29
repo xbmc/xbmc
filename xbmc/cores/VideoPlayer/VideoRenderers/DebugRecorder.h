@@ -18,6 +18,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -89,6 +90,7 @@ private:
     void WriteQueued();
     //! Open the target or the fallback, and write the header
     bool Open(const Batch& batch);
+    static bool WriteAll(XFILE::CFile& file, std::string_view text);
     static std::string Format(const Batch& batch);
 
     CCriticalSection m_section;
@@ -97,6 +99,7 @@ private:
 
     // Writer thread
     std::unique_ptr<XFILE::CFile> m_file;
+    bool m_cutOff{false}; //!< the last write failed, maybe within a row
     //! The session the open file belongs to, also kept when opening failed, so it is tried once
     std::string m_openTarget;
   };
