@@ -60,17 +60,29 @@ void CDebugSession::Add(const Second& second)
 
   m_videoRateSum += second.videoRate;
   m_highestVideoRate = std::max(m_highestVideoRate, second.videoRate);
-  // The error is only seen after its correction, so the corrected one is taken then
-  const float syncErrorMs =
-      m_corrections.total != corrections ? second.correctedMs : second.syncErrorMs.value_or(0.0f);
-  if (std::abs(syncErrorMs) > std::abs(m_largestSyncErrorMs))
-    m_largestSyncErrorMs = syncErrorMs;
+  const auto addSyncError = [this](float errorMs)
+  {
+    if (std::abs(errorMs) > std::abs(m_largestSyncErrorMs))
+      m_largestSyncErrorMs = errorMs;
+  };
+  addSyncError(second.syncErrorMs.value_or(0.0f));
+  // The current error is measured after a correction, so it doesn't include the corrected one
+  if (m_corrections.total != corrections)
+    addSyncError(second.correctedMs);
 
   if (second.problems.empty())
     ++m_fineSeconds;
   // A kind counts once a second
   for (const CDebugVerdict::Problem& problem : second.problems)
     ++m_problemSeconds[static_cast<size_t>(problem.kind)];
+}
+
+void CDebugSession::Pause()
+{
+  for (Counter* counter : {&m_lateFrames, &m_dropped, &m_offPattern, &m_corrections, &m_seeks})
+    counter->last.reset();
+  // A seek during the pause isn't counted, but empties the cache too
+  m_filling = FILL_SECONDS;
 }
 
 std::vector<std::string> CDebugSession::GetSummary() const

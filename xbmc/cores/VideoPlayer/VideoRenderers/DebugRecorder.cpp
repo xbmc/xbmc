@@ -149,6 +149,7 @@ void CDebugRecorder::Pause()
   Update();
   KODI::DEBUG_FRAME_TIME::SetRecording(false);
   m_recording = false;
+  m_summary.Pause();
   m_current.entries.emplace_back("# paused at " + Stamp("%H:%M:%S"));
   Dump(false);
 }

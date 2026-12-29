@@ -48,6 +48,8 @@ public:
   };
 
   void Add(const Second& second);
+  //! What happens until the next Add() isn't part of the recording
+  void Pause();
   //! The lines for the end of the recording, empty without any seconds
   std::vector<std::string> GetSummary() const;
   void Reset() { *this = {}; }
