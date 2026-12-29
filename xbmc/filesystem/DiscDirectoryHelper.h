@@ -18,6 +18,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -422,6 +423,23 @@ private:
   void FindPlayAllPlaylists(const ClipMap& clips,
                             const PlaylistMap& playlists,
                             const Episodes& episodesOnDisc);
+  // A playlist that plays some of the episodes on the disc, but not all of them
+  struct PartialPlayAll
+  {
+    unsigned int playlist{0};
+    // The playlists of each episode it plays, in that order, and those of each of the others
+    std::vector<std::vector<unsigned int>> played;
+    std::vector<std::vector<unsigned int>> others;
+  };
+  static std::optional<PartialPlayAll> FindPartialPlayAll(
+      const ClipMap& clips,
+      const PlaylistMap& playlists,
+      const Episodes& episodesOnDisc,
+      std::chrono::milliseconds minEpisodeDuration);
+  void UsePartialPlayAllOrder(int episodeIndex,
+                              const Episodes& episodesOnDisc,
+                              const PartialPlayAll& playAll,
+                              const PlaylistMap& playlists);
   void FindGroups(const PlaylistMap& playlists, const Episodes& episodesOnDisc);
   void FindRelaxedPlayAllPlaylists(const PlaylistMap& playlists);
   void UsePlayAllPlaylistMethod(int episodeIndex, const PlaylistMap& playlists);

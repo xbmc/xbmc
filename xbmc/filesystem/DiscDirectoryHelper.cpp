@@ -985,6 +985,74 @@ void CDiscDirectoryHelper::FindPlayAllPlaylists(const ClipMap& clips,
     CLog::LogF(LOGDEBUG, "No play all playlists found");
 }
 
+std::optional<CDiscDirectoryHelper::PartialPlayAll> CDiscDirectoryHelper::FindPartialPlayAll(
+    const ClipMap& clips,
+    const PlaylistMap& playlists,
+    const Episodes& episodesOnDisc,
+    std::chrono::milliseconds minEpisodeDuration)
+{
+  // Look for a playlist that is like a play all playlist (see FindPlayAllPlaylists()) but for the
+  // number of episodes (example Dad's Army S6D1 UK DVD). It could also be an episode made of
+  // segments, or play extras. So there have to be as many other playlists as episodes, long enough
+  // to be one and too short to be two, which leaves none for it to be.
+  const size_t numEpisodes{episodesOnDisc.size()};
+  if (std::ranges::any_of(episodesOnDisc, [](const Episode& e) { return e.iSeason == 0; }))
+    return {}; // No way of telling which playlist is the special
+
+  for (const auto& [playlistNumber, playlistInformation] : playlists)
+  {
+    const std::vector<size_t> positions{
+        GetEpisodeClipPositions(clips, playlistInformation, minEpisodeDuration)};
+    std::map<unsigned int, std::vector<unsigned int>> clipPlaylists;
+    if (positions.size() < 2 || positions.size() >= numEpisodes ||
+        !IsPlayAllPlaylistFillerRegular(playlistInformation.clips, positions) ||
+        !ArePlayAllPlaylistClipsEpisodes(clips, playlistInformation, {}, 0, minEpisodeDuration) ||
+        !ProcessPlaylistClips(clips, playlists, playlistNumber, minEpisodeDuration,
+                              playlistInformation, clipPlaylists))
+      continue;
+
+    PartialPlayAll playAll{.playlist = playlistNumber, .played = {}, .others = {}};
+    std::set<unsigned int> known{playlistNumber};
+    std::set<unsigned int> episodeClips;
+    std::chrono::milliseconds averageDuration{0ms};
+    for (const size_t position : positions)
+    {
+      const unsigned int clip{playlistInformation.clips[position]};
+      const auto& episodePlaylists{playAll.played.emplace_back(clipPlaylists[clip])};
+      known.insert(episodePlaylists.begin(), episodePlaylists.end());
+      episodeClips.insert(clip);
+      averageDuration += clips.at(clip).duration;
+    }
+    averageDuration /= static_cast<int>(positions.size());
+
+    // Copies of one another together
+    std::map<std::pair<int64_t, std::vector<unsigned int>>, std::vector<unsigned int>> others;
+    for (const auto& [playlist, information] : playlists)
+    {
+      if (information.duration >= minEpisodeDuration && !known.contains(playlist))
+        others[{information.duration.count(), information.clips}].emplace_back(playlist);
+    }
+    if (episodeClips.size() + others.size() != numEpisodes ||
+        episodeClips.size() != positions.size() ||
+        !std::ranges::all_of(others,
+                             [averageDuration](const auto& other)
+                             {
+                               const std::chrono::milliseconds duration{other.first.first};
+                               return duration * 100 >=
+                                          averageDuration *
+                                              (100 - DURATION_TOLERANCE_SCRAPED_PERCENT) &&
+                                      duration < averageDuration * 2;
+                             }))
+      continue;
+
+    CLog::LogF(LOGDEBUG, "Playlist {} plays {} of the {} episodes", playlistNumber,
+               positions.size(), numEpisodes);
+    std::ranges::copy(others | std::views::values, std::back_inserter(playAll.others));
+    return playAll;
+  }
+  return {};
+}
+
 void CDiscDirectoryHelper::FindGroups(const PlaylistMap& playlists, const Episodes& episodesOnDisc)
 {
   // Look for groups of playlists - consecutively numbered playlists where the number of playlists
@@ -1360,6 +1428,83 @@ void CDiscDirectoryHelper::UseRelaxedPlayAllPlaylistMethod(int episodeIndex,
       ++index;
     }
   }
+}
+
+void CDiscDirectoryHelper::UsePartialPlayAllOrder(int episodeIndex,
+                                                  const Episodes& episodesOnDisc,
+                                                  const PartialPlayAll& playAll,
+                                                  const PlaylistMap& playlists)
+{
+  // The order in which the playlist plays its episodes, which isn't always that of their numbers
+  // (example Hancock's Half Hour S2-3 UK DVD). The others may be numbered in any order as well.
+  //
+  // Assumptions
+  //   1) At most one episode is numbered before that playlist and all it plays, and comes first
+  //   2) Those numbered after them all come after them. If there are more, their order is unknown
+  //      (the last two in the example are swapped)
+  //   3) None is numbered in between, as nothing would tell where it belongs (example Hancock's
+  //      Half Hour S5D1 UK DVD, where it is the last episode)
+  //   4) Where an episode's duration is known, it matches the duration of its playlist. If one does
+  //      not, the order is wrong for the others too
+  std::set<unsigned int> known{playAll.playlist};
+  for (const unsigned int playlist : playAll.played | std::views::join)
+    known.insert(playlist);
+  const auto isBefore{[&known](const std::vector<unsigned int>& copies)
+                      { return copies.back() < *known.begin(); }};
+  const auto isAfter{[&known](const std::vector<unsigned int>& copies)
+                     { return copies.front() > *known.rbegin(); }};
+  const size_t before{static_cast<size_t>(std::ranges::count_if(playAll.others, isBefore))};
+  const size_t after{static_cast<size_t>(std::ranges::count_if(playAll.others, isAfter))};
+  if (before > 1 || before + after != playAll.others.size())
+  {
+    CLog::LogF(LOGDEBUG, "Playlist {} does not tell the order of all the episodes",
+               playAll.playlist);
+    return;
+  }
+
+  std::map<size_t, std::vector<unsigned int>> episodes;
+  for (size_t index{before}; const auto& copies : playAll.played)
+    episodes[index++] = copies;
+  if (before == 1)
+    episodes[0] = *std::ranges::find_if(playAll.others, isBefore);
+  if (after == 1)
+    episodes[episodesOnDisc.size() - 1] = *std::ranges::find_if(playAll.others, isAfter);
+
+  CandidatePlaylistsMap candidates;
+  for (const auto& [index, copies] : episodes)
+  {
+    const Episode& episode{episodesOnDisc[index]};
+    for (const unsigned int playlist : copies)
+    {
+      const PlaylistInformation& information{playlists.at(playlist)};
+      if (episode.duration > 0 &&
+          !CheckDurationsWithinTolerance(episode.duration * 1000ms, information.duration,
+                                         DURATION_TOLERANCE_SCRAPED_PERCENT))
+      {
+        CLog::LogF(LOGDEBUG, "Playlist {} does not match episode {} duration {}", playlist,
+                   episode.iEpisode, episode.duration);
+        return;
+      }
+      if (m_allEpisodes == AllEpisodes::ALL || std::cmp_equal(index, episodeIndex))
+      {
+        candidates.try_emplace(
+            playlist, CandidatePlaylistInformation{
+                          .playlist = playlist,
+                          .index = static_cast<unsigned int>(index),
+                          .duration = information.duration,
+                          .chapters = static_cast<unsigned int>(information.chapters.size()),
+                          .clips = information.clips,
+                          .languages = information.languages});
+      }
+    }
+  }
+  if (candidates.empty())
+    return;
+
+  CLog::LogF(LOGDEBUG, "Using the order of partial play all playlist {}", playAll.playlist);
+  m_candidatePlaylists = std::move(candidates);
+  ChooseSingleBestPlaylist(episodesOnDisc);
+  AddIdenticalPlaylists(playlists);
 }
 
 void CDiscDirectoryHelper::UseLongOrCommonMethodForSingleEpisode(int episodeIndex,
@@ -2536,13 +2681,35 @@ bool CDiscDirectoryHelper::GetEpisodePlaylists(
     episodeIndex = static_cast<int>(std::ranges::distance(episodesOnDisc.begin(), it));
   }
 
-  InitialiseEpisodePlaylistSearch(episodeIndex, episodesOnDisc);
-  FindPlayAllPlaylists(clips, playlists, episodesOnDisc);
-  FindGroups(playlists, episodesOnDisc);
-  FindRelaxedPlayAllPlaylists(playlists); // Uses m_allGroups
-  FindCandidatePlaylists(episodesOnDisc, episodeIndex, clips, playlists);
-  if (m_candidatePlaylists.empty())
-    UseShortEpisodesMethod(episodeIndex, episodesOnDisc, clips, playlists);
+  const auto search{[&](int index)
+                    {
+                      Reset();
+                      InitialiseEpisodePlaylistSearch(index, episodesOnDisc);
+                      FindPlayAllPlaylists(clips, playlists, episodesOnDisc);
+                      FindGroups(playlists, episodesOnDisc);
+                      FindRelaxedPlayAllPlaylists(playlists); // Uses m_allGroups
+                      FindCandidatePlaylists(episodesOnDisc, index, clips, playlists);
+                      if (m_candidatePlaylists.empty())
+                        UseShortEpisodesMethod(index, episodesOnDisc, clips, playlists);
+                    }};
+
+  // A playlist that plays some of the episodes can be taken for one of them, or keep them from
+  // being found. Only then use what it tells
+  const auto playAll{FindPartialPlayAll(clips, playlists, episodesOnDisc, m_minEpisodeDuration)};
+  bool isPlayAllFound{false};
+  bool isNoneFound{false};
+  if (playAll)
+  {
+    search(ALL_PLAYLISTS);
+    isPlayAllFound = m_candidatePlaylists.contains(playAll->playlist);
+    isNoneFound = m_candidatePlaylists.empty();
+  }
+  search(episodeIndex);
+  if (isPlayAllFound)
+    m_candidatePlaylists.clear();
+  if (isPlayAllFound || isNoneFound)
+    UsePartialPlayAllOrder(episodeIndex, episodesOnDisc, *playAll, playlists);
+
   FindSpecials(playlists);
   EndEpisodePlaylistSearch();
   PopulateEpisodeFileItems(url, items, allTitles, episodeIndex, episodesOnDisc, playlists);
@@ -2664,6 +2831,7 @@ bool CDiscDirectoryHelper::GetAllEpisodePlaylists(
     return false;
 
   // Sort (subsequent routines assume that specials (season 0) are before episodes)
+  std::optional<PartialPlayAll> playAll;
   if (!episodesOnDiscUnsorted.empty())
   {
     auto episodesOnDisc{episodesOnDiscUnsorted};
@@ -2679,10 +2847,14 @@ bool CDiscDirectoryHelper::GetAllEpisodePlaylists(
       m_minEpisodeDuration = lowered;
       FindPlayAllPlaylists(clips, playlistMap, episodesOnDisc);
     }
+    playAll = FindPartialPlayAll(clips, playlistMap, episodesOnDisc, m_minEpisodeDuration);
   }
 
   std::vector<PlaylistInformation> playlists;
   InitialiseAllEpisodesPlaylistSearch(playlists, playlistMap);
+  if (job != GetTitle::ALL && playAll)
+    std::erase_if(playlists, [&playAll](const PlaylistInformation& playlist)
+                  { return playlist.playlist == playAll->playlist; });
   if (!FilterAllEpisodesPlaylists(playlists, job))
     return false;
   EndEpisodePlaylistSearch();
