@@ -242,13 +242,16 @@ void CDebugVerdict::JudgeCadence(const DEBUG_INFO_CADENCE& cadence, int late)
 
 void CDebugVerdict::JudgeAudioSync(const DEBUG_INFO_AUDIO_SYNC& sync)
 {
-  const bool corrected = sync.corrections > m_corrections;
+  // The counter starts over with a new stream
+  const int corrected = std::max(0, sync.corrections - m_corrections);
   m_corrections = sync.corrections;
-  m_sync.push_back({corrected ? sync.correctedMs : sync.errorMs, corrected});
+  m_sync.push_back({corrected > 0 ? sync.correctedMs : sync.errorMs, corrected});
   if (m_sync.size() > SYNC_WINDOW)
     m_sync.pop_front();
 
-  const auto corrections = std::ranges::count_if(m_sync, &SyncSample::corrected);
+  int corrections = 0;
+  for (const SyncSample& sample : m_sync)
+    corrections += sample.corrections;
   // A single one can follow a seek or a slow start
   if (corrections < 2)
     return;
@@ -257,7 +260,7 @@ void CDebugVerdict::JudgeAudioSync(const DEBUG_INFO_AUDIO_SYNC& sync)
   std::vector<float> changes;
   for (size_t i = 1; i < m_sync.size(); ++i)
   {
-    if (!m_sync[i - 1].corrected && m_sync[i - 1].errorMs && m_sync[i].errorMs)
+    if (m_sync[i - 1].corrections == 0 && m_sync[i - 1].errorMs && m_sync[i].errorMs)
       changes.push_back(*m_sync[i].errorMs - *m_sync[i - 1].errorMs);
   }
   float drift = 0.0f;

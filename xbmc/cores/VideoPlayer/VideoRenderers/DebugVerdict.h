@@ -100,7 +100,7 @@ private:
   struct SyncSample
   {
     std::optional<float> errorMs;
-    bool corrected;
+    int corrections; //!< since the sample before
   };
   std::deque<SyncSample> m_sync;
   int m_corrections{0};
