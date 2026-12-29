@@ -1484,7 +1484,7 @@ void CVideoPlayer::Prepare()
   m_debugTrickSeeks = 0;
   {
     std::unique_lock lock(m_StateSection);
-    m_debugMediaPath = m_item.GetDynPath();
+    m_debugMediaPath.clear();
   }
 
   CFFmpegLog::SetLogLevel(1);
@@ -4980,6 +4980,10 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     player->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_RESET), 0);
 
   m_HasVideo = true;
+  {
+    std::unique_lock lock(m_StateSection);
+    m_debugMediaPath = m_item.GetDynPath();
+  }
 
   static_cast<IDVDStreamPlayerVideo*>(player)->SendMessage(
       std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_REQUEST_STATE), 1);

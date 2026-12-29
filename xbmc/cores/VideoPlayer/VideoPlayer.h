@@ -693,7 +693,8 @@ protected:
 
   ECacheState  m_caching;
   XbmcThreads::EndTime<> m_cachingTimer;
-  std::string m_debugMediaPath; //!< m_item's, for the render thread, guarded by m_StateSection
+  //! m_item's once its video stream is open, for the render thread, guarded by m_StateSection
+  std::string m_debugMediaPath;
   // For the debug overlay: when the running seek began, and how long the last one took in ms until
   // playback went on, negative before the first
   std::optional<std::chrono::steady_clock::time_point> m_debugSeekStart;

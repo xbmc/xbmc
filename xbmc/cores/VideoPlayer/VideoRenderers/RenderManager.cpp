@@ -19,6 +19,7 @@
 #include "application/Application.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
+#include "filesystem/StackDirectory.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "input/WindowTranslator.h"
@@ -32,6 +33,7 @@
 #include "threads/SingleLock.h"
 #include "utils/StringUtils.h"
 #include "utils/SystemInfo.h"
+#include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
@@ -39,6 +41,7 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -293,6 +296,7 @@ bool CRenderManager::Configure()
     m_debugRenderer.SetRecording(false);
     m_debugRenderer.Dispose();
     m_debugFrames = {};
+    ResetDebugSamples();
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
     m_overlays.Reset();
@@ -479,6 +483,7 @@ void CRenderManager::UnInit()
   m_debugRenderer.SetRecording(false);
   m_debugRenderer.Dispose();
   m_debugFrames = {};
+  ResetDebugSamples();
 
   m_captureBlit.reset();
   DeleteRenderer();
@@ -512,6 +517,8 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
     {
       m_overlays.Flush();
       m_debugRenderer.Flush();
+      // The lines are gathered again before the next frame, or it would show none
+      m_debugInfoTimer.SetExpired();
 
       if (!m_pRenderer->Flush(saveBuffers))
       {
@@ -776,7 +783,10 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
       if (m_debugInfoTimer.IsTimePast())
       {
         m_debugInfoTimer.Set(250ms);
-        UpdateRecording();
+        UpdateDebugMedia();
+        // The Video Debug Info has nothing to record
+        if (!m_renderDebugVideo)
+          UpdateRecording();
         using KODI::DEBUG_FRAME_TIME::FrameRecord;
         FrameRecord* record = KODI::DEBUG_FRAME_TIME::Recording();
         auto partStart = std::chrono::steady_clock::now();
@@ -1040,7 +1050,7 @@ void CRenderManager::ToggleDebug()
   {
     m_debugRenderer.Initialize();
     // It may have been last shown with another file
-    m_debugNetwork.Reset();
+    ResetDebugSamples();
   }
   else
   {
@@ -1063,7 +1073,7 @@ void CRenderManager::ToggleDebugVideo()
   {
     m_debugRenderer.Initialize();
     // It may have been last shown with another file
-    m_debugNetwork.Reset();
+    ResetDebugSamples();
   }
   else
   {
@@ -1077,6 +1087,26 @@ void CRenderManager::ToggleDebugVideo()
   m_debugTimer.SetExpired();
   m_debugInfoTimer.SetExpired();
   m_renderDebugVideo = true;
+}
+
+void CRenderManager::ResetDebugSamples()
+{
+  m_debugNetwork.Reset();
+  m_debugCadence.Reset();
+}
+
+void CRenderManager::UpdateDebugMedia()
+{
+  std::string path = m_playerPort->GetDebugMediaPath();
+  if (path == m_debugMediaPath)
+    return;
+
+  // The renderer and the overlay stay for the next video if it looks the same. Its recording
+  // starts once its stream is open, as the path is empty until then.
+  m_debugMediaPath = std::move(path);
+  m_debugNetwork.Reset();
+  m_debugRecorder.Stop();
+  m_debugRenderer.SetRecording(false);
 }
 
 void CRenderManager::UpdateRecording()
@@ -1111,8 +1141,15 @@ void CRenderManager::UpdateRecording()
       advancedSettings->m_videoDebugTextPosition, advancedSettings->m_videoDebugGraphicsSize,
       advancedSettings->m_videoDebugGraphicsPosition);
 
+  if (m_debugMediaPath.empty())
+    return;
+
   if (!m_debugRecorder.IsRecording())
   {
+    // Only the name, as an address can hold access tokens
+    std::string file = m_debugMediaPath;
+    if (URIUtils::IsStack(file))
+      file = XFILE::CStackDirectory::GetFirstStackedFile(file);
     auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
     auto& data = CServiceBroker::GetDataCacheCore();
     const DEBUG_INFO_VIDEO video = m_pRenderer->GetDebugInfo(m_presentsource);
@@ -1127,7 +1164,7 @@ void CRenderManager::UpdateRecording()
                             data.GetVideoWidth(), data.GetVideoHeight(), data.GetVideoFps(),
                             data.GetVideoDecoderName(), data.IsVideoHwDecoder(),
                             data.GetVideoDeintMethod(), data.GetVideoPixelFormat()),
-        "file=" + CURL::GetRedacted(m_playerPort->GetDebugMediaPath())};
+        "file=" + CURL(file).GetFileNameWithoutPath()};
     for (const std::string& line :
          {video.videoSource, video.metaPrim, video.metaLight, video.shader, video.render,
           render.renderFlags, render.videoOutput})
@@ -1136,7 +1173,7 @@ void CRenderManager::UpdateRecording()
         header.push_back(CDebugRenderer::StripAss(line));
     }
     header.push_back(settings);
-    m_debugRecorder.Start(m_playerPort->GetDebugMediaPath(), header);
+    m_debugRecorder.Start(m_debugMediaPath, header);
     m_debugRenderer.SetRecording(true);
     m_nextRecordSecond = {};
     m_recordSettings = settings;

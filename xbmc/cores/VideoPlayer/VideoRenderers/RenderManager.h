@@ -266,6 +266,10 @@ protected:
   DEBUG_INFO_FRAMES m_debugFrames;
 
   //! Start, pause or note setting changes in the recording, as the setting says
+  //! What the debug info measures over time, which must not join what it is hidden between
+  void ResetDebugSamples();
+  //! Notice when another video plays while the debug info stays open
+  void UpdateDebugMedia();
   void UpdateRecording();
   void AddRecordedSecond(const DEBUG_INFO_PLAYER& info);
   //! e.g. "gui=fullscreenvideo dialog=seekbar", the active window and topmost dialogs
@@ -275,6 +279,7 @@ protected:
   CDebugNetwork m_debugNetwork;
   std::chrono::steady_clock::time_point m_nextRecordSecond;
   int m_recordTrickSeeks{0}; //!< DEBUG_INFO_PLAYER::trickSeeks a second ago
+  std::string m_debugMediaPath; //!< of the video the debug info shows, empty while it opens
   std::string m_recordSettings; //!< the settings as last recorded
   bool m_recordNewPicture{false}; //!< a new picture was picked since the last recorded frame
   double m_recordLateMs{0.0}; //!< how late the last picked picture was
