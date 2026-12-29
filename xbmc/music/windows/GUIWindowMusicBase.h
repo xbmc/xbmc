@@ -92,7 +92,8 @@ protected:
   enum ALLOW_SELECTION { SELECTION_ALLOWED = 0, SELECTION_AUTO, SELECTION_FORCED };
 
   void OnRipTrack(int iItem);
-  void LoadPlayList(const std::string& strPlayList) override;
+  using CGUIMediaWindow::LoadPlayList;
+  void LoadPlayList(const CFileItem& item);
   virtual void OnRemoveSource(int iItem);
 
   typedef std::vector <CFileItem*>::iterator ivecItems; ///< CFileItem* vector Iterator

@@ -684,7 +684,7 @@ void CGUIWindowMusicBase::PlayItem(int iItem)
   else if (PLAYLIST::IsPlayList(*pItem))
   {
     // load the playlist the old way
-    LoadPlayList(pItem->GetPath());
+    LoadPlayList(*pItem);
   }
   else
   {
@@ -694,7 +694,7 @@ void CGUIWindowMusicBase::PlayItem(int iItem)
   }
 }
 
-void CGUIWindowMusicBase::LoadPlayList(const std::string& strPlayList)
+void CGUIWindowMusicBase::LoadPlayList(const CFileItem& item)
 {
   // if partymode is active, we disable it
   if (g_partyModeManager.IsEnabled())
@@ -702,19 +702,16 @@ void CGUIWindowMusicBase::LoadPlayList(const std::string& strPlayList)
 
   // load a playlist like .m3u, .pls
   // first get correct factory to load playlist
-  std::unique_ptr<PLAYLIST::CPlayList> pPlayList(PLAYLIST::CPlayListFactory::Create(strPlayList));
-  if (pPlayList)
+  std::unique_ptr<PLAYLIST::CPlayList> pPlayList(PLAYLIST::CPlayListFactory::Create(item));
+  // load it
+  if (!pPlayList || !pPlayList->Load(item.GetPath()))
   {
-    // load it
-    if (!pPlayList->Load(strPlayList))
-    {
-      HELPERS::ShowOKDialogText(CVariant{6}, CVariant{477});
-      return; //hmmm unable to load playlist?
-    }
+    HELPERS::ShowOKDialogText(CVariant{6}, CVariant{477});
+    return; //hmmm unable to load playlist?
   }
 
   int iSize = pPlayList->size();
-  if (g_application.ProcessAndStartPlaylist(strPlayList, *pPlayList, PLAYLIST::Id::TYPE_MUSIC))
+  if (g_application.ProcessAndStartPlaylist(item.GetPath(), *pPlayList, PLAYLIST::Id::TYPE_MUSIC))
   {
     if (m_guiState)
       m_guiState->SetPlaylistDirectory("playlistmusic://");

@@ -90,7 +90,8 @@ std::optional<KODI::MEDIA::MediaSection> CGUIViewStateWindowMusic::GetLockType()
 
 std::string CGUIViewStateWindowMusic::GetExtensions()
 {
-  return CServiceBroker::GetFileExtensionProvider().GetMusicExtensions();
+  // .m3u8 is not in the music extensions, as HLS streams use it too
+  return CServiceBroker::GetFileExtensionProvider().GetMusicExtensions() + "|.m3u8";
 }
 
 std::vector<CMediaSource>& CGUIViewStateWindowMusic::GetSources()

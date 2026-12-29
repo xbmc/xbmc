@@ -763,6 +763,11 @@ void PlayItem(const std::shared_ptr<CFileItem>& itemIn,
       playlistPlayer.Play(item, player);
     }
   }
+  else if (PLAYLIST::IsPlayList(*item))
+  {
+    // Playlist without a music extension, like .m3u8
+    AddItemToPlayListAndPlay(item, nullptr, player);
+  }
   else
   {
     CLog::LogF(LOGERROR, "Unable to play item {}", item->GetPath());

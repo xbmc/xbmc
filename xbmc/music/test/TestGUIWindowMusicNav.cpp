@@ -6,10 +6,15 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "FileItemList.h"
 #include "filesystem/MusicDatabaseDirectory.h"
 #include "filesystem/MusicDatabaseDirectory/DirectoryNode.h"
+#include "guilib/WindowIDs.h"
 #include "music/windows/GUIWindowMusicNav.h"
+#include "utils/URIUtils.h"
+#include "view/GUIViewState.h"
 
+#include <memory>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -38,4 +43,12 @@ TEST(TestGUIWindowMusicNav, EveryNamedStartFolderIsALibraryNode)
     EXPECT_NE(NodeType::NONE, CMusicDatabaseDirectory::GetDirectoryChildType(folder))
         << name << " -> " << folder;
   }
+}
+
+TEST(TestGUIWindowMusicNav, M3U8PlaylistsAreListed)
+{
+  const CFileItemList items;
+  const std::unique_ptr<CGUIViewState> viewState{
+      CGUIViewState::GetViewState(WINDOW_MUSIC_NAV, items)};
+  EXPECT_TRUE(URIUtils::HasExtension("list.m3u8", viewState->GetExtensions()));
 }
