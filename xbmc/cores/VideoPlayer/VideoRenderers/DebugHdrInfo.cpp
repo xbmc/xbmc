@@ -141,25 +141,23 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints,
   }
   std::string text = StringUtils::Join(parts, " · ");
 
-  // Where the HDR goes. A hardware decoder hands the picture to the system, which shows it as HDR
-  // if the display has the format and tone maps it otherwise. Android's Dolby Vision decoders are
-  // named dvhe and dvh1, any other decoder shows a Dolby Vision stream's base layer.
+  // What the decoder was opened for. Where the picture goes from there isn't known: some hardware
+  // decoders play Dolby Vision they find in the stream by themselves, and some displays, e.g. TCL
+  // TVs, show it without reporting it. Android's Dolby Vision decoders are named dvhe, dvh1 and
+  // dav1.
   std::string output;
   const bool dolbyVisionDecoder = decoderName.find("dvhe") != std::string::npos ||
-                                  decoderName.find("dvh1") != std::string::npos;
-  // Some displays, e.g. TCL TVs, show Dolby Vision without reporting it
+                                  decoderName.find("dvh1") != std::string::npos ||
+                                  decoderName.find("dav1") != std::string::npos;
   if (dolbyVisionDecoder)
-    output = display.SupportsDolbyVision() ? "Dolby Vision to the display"
-                                           : "Dolby Vision, not reported by the display";
+    output = " for Dolby Vision";
   else if (!hardwareDecoder)
-    output = "rendered by Kodi";
+    output = ", rendered by Kodi";
   else if (pq || (hints.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION &&
                   hints.HasHDR10DolbyVisionBaseLayer()))
-    output = display.SupportsHDR10() ? "HDR10 to the display" : "tone mapped by the system";
+    output = " for HDR10";
   else if (hlg)
-    output = display.SupportsHLG() ? "HLG to the display" : "tone mapped by the system";
-  else
-    output = "as decoded";
+    output = " for HLG";
 
   std::vector<std::string> formats;
   if (display.SupportsHDR10())
@@ -171,7 +169,7 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints,
   if (display.SupportsDolbyVision())
     formats.emplace_back("DV");
 
-  text += StringUtils::Format("\noutput: {}, decoder {} · display: {}", output, decoderName,
+  text += StringUtils::Format("\ndecoder: {}{} · display reports: {}", decoderName, output,
                               formats.empty() ? "SDR" : StringUtils::Join(formats, ", "));
   return text;
 }
