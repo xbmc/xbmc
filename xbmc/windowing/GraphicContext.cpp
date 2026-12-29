@@ -1214,4 +1214,5 @@ uint32_t CGraphicContext::GetDepth(uint32_t addLayers)
 void CGraphicContext::SetFPS(float fps)
 {
   m_fFPSOverride = fps;
+  KODI::DEBUG_FRAME_TIME::SetBudget(1000.0f / GetFPS());
 }
