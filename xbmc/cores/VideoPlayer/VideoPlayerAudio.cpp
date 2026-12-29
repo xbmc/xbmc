@@ -74,6 +74,12 @@ const char* StreamName(CAEStreamInfo::DataType type)
   }
 }
 
+//! Unlike DVD_TIME_TO_MSEC() with fractions, which a drift shows in
+float ToMs(double time)
+{
+  return static_cast<float>(time * 1000.0 / DVD_TIME_BASE);
+}
+
 std::string SampleName(AEDataFormat format)
 {
   if (format == AE_FMT_FLOAT || format == AE_FMT_FLOATP)
@@ -819,11 +825,11 @@ DEBUG_INFO_AUDIO_SYNC CVideoPlayerAudio::GetSyncInfo() const
   std::unique_lock lock(m_info_section);
   DEBUG_INFO_AUDIO_SYNC sync;
   if (m_info.syncError != 0.0)
-    sync.errorMs = static_cast<float>(DVD_TIME_TO_MSEC(m_info.syncError));
+    sync.errorMs = ToMs(m_info.syncError);
   if (m_info.syncType == SYNC_DISCON)
     sync.limitMs = static_cast<float>(m_disconAdjustTimeMs);
   sync.corrections = m_info.disconAdjustCounter;
-  sync.correctedMs = static_cast<float>(DVD_TIME_TO_MSEC(m_info.correctedError));
+  sync.correctedMs = ToMs(m_info.correctedError);
   return sync;
 }
 

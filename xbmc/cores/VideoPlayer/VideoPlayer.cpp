@@ -6644,8 +6644,12 @@ void CVideoPlayer::VideoParamsChange()
 void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
 {
   info.audio = m_VideoPlayerAudio->GetPlayerInfo();
-  info.audioSync = m_VideoPlayerAudio->GetSyncInfo();
-  info.audioOutput = m_VideoPlayerAudio->GetOutputInfo();
+  // Without audio, these are still those of the item before
+  if (m_HasAudio)
+  {
+    info.audioSync = m_VideoPlayerAudio->GetSyncInfo();
+    info.audioOutput = m_VideoPlayerAudio->GetOutputInfo();
+  }
   info.video = m_VideoPlayerVideo->GetPlayerInfo();
   GetGeneralInfo(info.player);
   info.seeks = m_debugSeeks;
