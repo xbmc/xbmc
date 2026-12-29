@@ -43,6 +43,8 @@ namespace
 {
 //! Space around the CPU and frame time graphics, for a 1080 pixel high screen
 constexpr float GRAPHICS_MARGIN = 8.0f;
+//! After opening, until every graphic had the time for its first measurement
+constexpr auto GRAPHICS_START_TIME = std::chrono::seconds(3);
 //! Its value in the playerdebug.lines options
 constexpr unsigned int VERDICT_LINE = 17;
 //! In front of the lines at the other edge than the text position, by that position
@@ -291,6 +293,7 @@ void CDebugRenderer::Initialize()
     return;
   }
 
+  m_opened = std::chrono::steady_clock::now();
   m_textPosition = std::clamp(
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoDebugTextPosition, 0,
       3);
@@ -395,6 +398,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   if (m_showNetworkGraph)
     m_networkGraph.Update(info.networkState, info.cacheLevel);
   const bool judge = m_recording || advancedSettings->m_videoDebugHighlight ||
+                     advancedSettings->m_videoDebugHideLines ||
                      (advancedSettings->m_videoDebugLines & (1u << VERDICT_LINE));
   const bool timeFrames = advancedSettings->m_videoDebugFrames || m_systemGraph || judge ||
                           m_coreGraph == CDebugCoreUsage::Graph::HISTORY;
@@ -474,6 +478,24 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
     }
   }
 
+  // What a graphic shows needs no line, unless the line is about a problem. A graphic can also be
+  // missing, e.g. without room for it, but not yet right after the overlay opened.
+  const bool opening = std::chrono::steady_clock::now() - m_opened < GRAPHICS_START_TIME;
+  const auto hidden = [&](const Line& line)
+  {
+    const auto shown = [&](bool enabled, bool visible) { return enabled && (visible || opening); };
+    const bool cpuGraph = shown(m_coreGraph != CDebugCoreUsage::Graph::OFF, m_coresVisible);
+    if (!advancedSettings->m_videoDebugHideLines ||
+        !((line.name == "cores" && cpuGraph) ||
+          (line.name == "system" && cpuGraph && advancedSettings->m_videoDebugCpuGraphMemory) ||
+          (line.name == "frames" && shown(m_systemGraph, m_framesVisible)) ||
+          (line.name == "network" && shown(m_showNetworkGraph, m_networkVisible))))
+      return false;
+    return std::ranges::none_of(m_verdict.GetProblems(),
+                                [&line](const CDebugVerdict::Problem& problem)
+                                { return CDebugVerdict::GetLine(problem.kind) == line.name; });
+  };
+
   // The lines chosen for the other edge go there on the same side, each with an alignment of its
   // own, which libass stacks apart from the others
   const bool bottom = m_textPosition >= 2;
@@ -481,7 +503,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   std::vector<Line*> other;
   for (Line& line : lines)
   {
-    if (!(advancedSettings->m_videoDebugLines & (1u << line.option)))
+    if (!(advancedSettings->m_videoDebugLines & (1u << line.option)) || hidden(line))
       continue;
     if (advancedSettings->m_videoDebugBottomLines & (1u << line.option))
       other.push_back(&line);
@@ -650,6 +672,9 @@ CDebugRenderer::GraphicsLayout CDebugRenderer::PrepareGraphics(const CRect& view
                    (layout.frames.Width() > 0.0f && m_systemInfo.Redrew()) ||
                    (layout.sync.Width() > 0.0f && m_syncGraph.Redrew()) ||
                    (layout.network.Width() > 0.0f && m_networkGraph.Redrew());
+  m_coresVisible = layout.cores.Width() > 0.0f;
+  m_framesVisible = layout.frames.Width() > 0.0f;
+  m_networkVisible = layout.network.Width() > 0.0f;
   return layout;
 }
 
@@ -686,6 +711,7 @@ void CDebugRenderer::Render(CRect& src, CRect& dst, CRect& view)
   m_graphDrawCpu = m_cpuDrawCpu = m_framesDrawCpu = {};
   m_graphRects = 0;
   m_graphBytes = 0;
+  m_coresVisible = m_framesVisible = m_networkVisible = false;
   bool redrawn = false;
   if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo())
   {

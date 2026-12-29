@@ -1128,7 +1128,7 @@ void CRenderManager::UpdateRecording()
       "system={} "
       "frames={} "
       "textsize={}% "
-      "textpos={} graphicssize={}% graphicspos={}",
+      "textpos={} hidelines={} graphicssize={}% graphicspos={}",
       advancedSettings->m_videoDebugLines, advancedSettings->m_videoDebugGraph.load(),
       advancedSettings->m_videoDebugGraphLogScale ? "log" : "lin",
       advancedSettings->m_videoDebugGraphSweep ? "sweep" : "scroll",
@@ -1140,7 +1140,8 @@ void CRenderManager::UpdateRecording()
       advancedSettings->m_videoDebugThreads, advancedSettings->m_videoDebugThreadsCores,
       advancedSettings->m_videoDebugSystem, advancedSettings->m_videoDebugFrames,
       advancedSettings->m_videoDebugTextSize, advancedSettings->m_videoDebugTextPosition,
-      advancedSettings->m_videoDebugGraphicsSize, advancedSettings->m_videoDebugGraphicsPosition);
+      advancedSettings->m_videoDebugHideLines, advancedSettings->m_videoDebugGraphicsSize,
+      advancedSettings->m_videoDebugGraphicsPosition);
 
   if (m_debugMediaPath.empty())
     return;

@@ -222,6 +222,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     //! Lines shown at the other edge than the text position, on the same side, one bit per line
     unsigned int m_videoDebugBottomLines;
     bool m_videoDebugHighlight;
+    bool m_videoDebugHideLines; //!< the lines whose values a graphic shows
     int m_videoDebugGraphicsPosition; //!< as m_videoDebugTextPosition
     int m_videoDebugGraphicsSize; //!< in %
     float m_videoDefaultLatency;

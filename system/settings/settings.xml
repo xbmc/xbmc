@@ -2876,6 +2876,11 @@
           <default>true</default>
           <control type="toggle" />
         </setting>
+        <setting id="playerdebug.hidelines" type="boolean" label="39802" help="39803">
+          <level>3</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
       </group>
       <group id="2" label="39702">
         <setting id="playerdebug.textsize" type="integer" label="39722" help="39723">
