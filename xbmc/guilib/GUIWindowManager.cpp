@@ -1840,6 +1840,13 @@ void CGUIWindowManager::DispatchThreadMessages()
          pMsg->GetMessage() == GUI_MSG_PLAYBACK_STOPPED ||
          pMsg->GetMessage() == GUI_MSG_PLAYBACK_STARTED ||
          pMsg->GetMessage() == GUI_MSG_PLAYBACK_AVSTARTED ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_PAUSED ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_RESUMED ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_SEEKED ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_SPEED_CHANGED ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_AVCHANGE ||
+         pMsg->GetMessage() == GUI_MSG_PLAYBACK_ERROR ||
+         pMsg->GetMessage() == GUI_MSG_PLAYLISTPLAYER_STOPPED ||
          pMsg->GetMessage() == GUI_MSG_QUEUE_NEXT_ITEM))
       break;
 
