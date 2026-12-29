@@ -25539,7 +25539,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#39711"
-msgid "Which lines the Player Debug Info shows. Frame sizes needs the frame size graph below. Overlay is the overlay's own time on the render thread, Background the time of its own threads, Renderer the lines of the Video Debug Info. Cadence is how many refreshes each video picture stays on screen against the pattern the frame and refresh rates give. Decoder is the video decoder and the time the player waits for it per picture. HDR is the video's HDR format, its light levels and where its HDR goes."
+msgid "Which lines the Player Debug Info shows. Frame sizes needs the frame size graph below. Overlay is the overlay's own time on the render thread, Background the time of its own threads, Renderer the lines of the Video Debug Info. Cadence is how many refreshes each video picture stays on screen against the pattern the frame and refresh rates give. Decoder is the video decoder and the time the player waits for it per picture. HDR is the video's HDR format, its light levels and the HDR formats the display reports."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25887,7 +25887,7 @@ msgctxt "#39785"
 msgid "Decoder"
 msgstr ""
 
-#. One of the lines in setting #39710, the video's HDR format and where its HDR goes
+#. One of the lines in setting #39710, the video's HDR format and those the display reports
 #: system/settings/settings.xml
 msgctxt "#39786"
 msgid "HDR"

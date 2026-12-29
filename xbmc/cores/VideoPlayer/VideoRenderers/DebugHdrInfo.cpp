@@ -153,8 +153,8 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints, const CHDRCap
   std::string text = StringUtils::Join(parts, " · ");
 
   // Where the picture goes isn't known: some hardware decoders play Dolby Vision they find in the
-  // stream by themselves, some displays, e.g. TCL TVs, show it without reporting it, and Kodi can
-  // tone map a picture decoded in hardware
+  // stream by themselves, the system can convert it for the display, and Kodi can tone map a picture
+  // decoded in hardware
   std::vector<std::string> formats;
   if (display.SupportsHDR10())
     formats.emplace_back("HDR10");
@@ -165,7 +165,7 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints, const CHDRCap
   if (display.SupportsDolbyVision())
     formats.emplace_back("DV");
 
-  text += "\ndisplay reports: " +
-          (formats.empty() ? "no HDR format" : StringUtils::Join(formats, ", "));
+  // Also empty where the platform can't tell
+  text += "\ndisplay reports: " + (formats.empty() ? "nothing" : StringUtils::Join(formats, ", "));
   return text;
 }
