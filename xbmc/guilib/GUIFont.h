@@ -46,6 +46,7 @@ constexpr int XBFONT_CENTER_Y = (1 << 2); ///< Align Y center
 constexpr int XBFONT_TRUNCATED = (1 << 3); ///< Truncated text from right (text end with ellipses)
 constexpr int XBFONT_JUSTIFIED = (1 << 4); ///< Justify text
 constexpr int XBFONT_TRUNCATED_LEFT = (1 << 5); ///< Truncated text from left (text start with ellipses)
+constexpr int XBFONT_START = (1 << 6); ///< Align X right for right-to-left text, else left
 // clang-format on
 /// @}
 

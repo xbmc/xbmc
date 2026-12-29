@@ -41,7 +41,7 @@ class CGUIString
 public:
   typedef vecText::const_iterator iString;
 
-  CGUIString(iString start, iString end, bool carriageReturn);
+  CGUIString(iString start, iString end, bool carriageReturn, bool rightToLeft = false);
 
   std::string GetAsString() const;
 
@@ -51,6 +51,7 @@ public:
   // 40-48 bits: are style bits (see FONT_STYLE_* flags)
   vecText m_text;
   bool m_carriageReturn; // true if we have a carriage return here
+  bool m_rightToLeft; // true if the paragraph this line is part of reads right to left
 };
 
 class CGUITextLayout
@@ -120,6 +121,23 @@ public:
                     const std::vector<KODI::UTILS::COLOR::Color>& colors,
                     float maxWidth = 0,
                     bool forceLTRReadingOrder = false);
+
+  /*! \brief Whether the first paragraph of the text reads right to left.
+   \sa ResolveAlignment
+   */
+  bool IsRightToLeft() const { return !m_lines.empty() && m_lines.front().m_rightToLeft; }
+
+  /*! \brief Whether the text has paragraphs that read right to left and others that don't.
+   */
+  bool HasBothDirections() const;
+
+  /*! \brief Replaces XBFONT_START by the side it stands for, other alignments are left as they are.
+   Together with XBFONT_START, XBFONT_TRUNCATED cuts text that reads right to left on its left side.
+   \param alignment the alignment flags (XBFONT_*).
+   \param rightToLeft whether the text to align reads right to left.
+   \return the alignment flags without XBFONT_START.
+   */
+  static uint32_t ResolveAlignment(uint32_t alignment, bool rightToLeft);
 
   unsigned int GetTextLength() const;
   void GetFirstText(vecText &text) const;

@@ -157,7 +157,8 @@ public:
   static bool utf8IsRTLBidiDirection(const std::string& utf8String);
 
   /*!
-   * \brief Check if a string has RTL direction.
+   * \brief Check if a string has RTL direction. Letters inside bidi isolates count only if there
+   * is no letter outside of them.
    * \param utf32String the string
    * \return true if the string is RTL, otherwise false
    */

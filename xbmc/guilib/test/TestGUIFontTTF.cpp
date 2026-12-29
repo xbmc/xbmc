@@ -7,15 +7,21 @@
  */
 
 #include "ServiceBroker.h"
+#include "guilib/GUIButtonControl.h"
 #include "guilib/GUIFont.h"
 #include "guilib/GUIFontTTF.h"
+#include "guilib/GUILabel.h"
+#include "guilib/GUILabelControl.h"
 #include "guilib/GUIListLabel.h"
+#include "guilib/GUITextLayout.h"
+#include "guilib/GUITexture.h"
 #include "guilib/Texture.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "test/TestUtils.h"
 #include "utils/TransformMatrix.h"
 #include "windowing/GraphicContext.h"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
@@ -77,6 +83,29 @@ private:
   void DeleteHardwareTexture() override {}
   bool FirstBegin() override { return false; }
   void LastEnd() override {}
+};
+
+// a texture that draws nothing
+class CTestGUITexture : public CGUITexture
+{
+public:
+  CTestGUITexture(float posX, float posY, float width, float height, const CTextureInfo& texture)
+    : CGUITexture(posX, posY, width, height, texture)
+  {
+  }
+  CGUITexture* Clone() const override { return new CTestGUITexture(*this); }
+
+protected:
+  void Begin(KODI::UTILS::COLOR::Color color) override {}
+  void Draw(float* x,
+            float* y,
+            float* z,
+            const CRect& texture,
+            const CRect& diffuse,
+            int orientation) override
+  {
+  }
+  void End() override {}
 };
 
 using FontFace = CTestFont::FontFace;
@@ -368,4 +397,283 @@ TEST_F(TestGUIFontTTF, ScrollingListLabelWaitsWithoutRedrawing)
   EXPECT_TRUE(dirtyRegions.empty());
   label.DoProcess(2100, dirtyRegions);
   EXPECT_FALSE(dirtyRegions.empty());
+}
+
+TEST_F(TestGUIFontTTF, WrappedLinesKeepTheDirectionOfTheirParagraph)
+{
+  class CTestLayout : public CGUITextLayout
+  {
+  public:
+    using CGUITextLayout::CGUITextLayout;
+    using CGUITextLayout::m_lines;
+  };
+
+  CGUIFont font("test", 0, 0xffffffff, 0, 1.0f, 20.0f, m_font.get());
+  const vecText word{U'2', U'0', U'0', U'1'};
+  const float width = font.GetTextWidth(word) * 1.5f;
+
+  // the first line has a number only, the second a word in the other direction
+  CTestLayout layout(&font, true);
+  layout.Update("2001 שלום Kodi", width);
+  ASSERT_GE(layout.m_lines.size(), 3u);
+  for (const CGUIString& line : layout.m_lines)
+    EXPECT_TRUE(line.m_rightToLeft);
+
+  // the word that makes it read right to left is cut off
+  CTestLayout oneLine(&font, true, font.GetLineHeight());
+  oneLine.Update("2001 שלום", width);
+  ASSERT_EQ(oneLine.m_lines.size(), 1u);
+  EXPECT_TRUE(oneLine.IsRightToLeft());
+}
+
+TEST_F(TestGUIFontTTF, StartAlignmentStaysInsideTheAutoWidth)
+{
+  using KODI::GUILIB::TEST::CTestGUIComponent;
+  const CTestGUIComponent gui(CTestGUIComponent::InfoManager::WITH);
+
+  constexpr float left = 100;
+  constexpr float maxWidth = 300;
+  constexpr float minWidth = 90;
+  CGUIFont font("test", FONT_STYLE_NORMAL, 0, 0, 1.0f, 20.0f, m_font.get());
+  CLabelInfo info;
+  info.font = &font;
+  info.align = XBFONT_START;
+
+  CGUILabelControl control(0, 1, left, 0, maxWidth, 100, info, false, false);
+  control.SetWidthControl(1, false);
+  const std::unique_ptr<CGUILabelControl> label(control.Clone());
+  unsigned int time = 0;
+  CDirtyRegionList dirtyRegions;
+  const auto show = [&](const std::string& text)
+  {
+    label->SetLabel(text);
+    label->UpdateInfo();
+    label->DoProcess(++time, dirtyRegions);
+    return label->CalcRenderRegion();
+  };
+
+  for (const std::string text : {"Hello", "שלום", "Hello Kodi[CR]שלום", "שלום Kodi[CR]Hello"})
+  {
+    SCOPED_TRACE(text);
+    const CRect rect = show(text);
+    const float width = label->GetWidth();
+    ASSERT_GT(width, 1.0f);
+    ASSERT_LT(width, maxWidth);
+    EXPECT_FLOAT_EQ(left, rect.x1);
+    EXPECT_FLOAT_EQ(left + width, rect.x2);
+
+    // nothing changes, so nothing is drawn again
+    dirtyRegions.clear();
+    show(text);
+    EXPECT_TRUE(dirtyRegions.empty());
+  }
+
+  // a longer text gets all the space up to the maximum
+  std::string longText;
+  for (int i = 0; i < 40; ++i)
+    longText += "שלום ";
+  const CRect rect = show(longText);
+  EXPECT_FLOAT_EQ(left, rect.x1);
+  EXPECT_FLOAT_EQ(left + maxWidth, rect.x2);
+
+  // a text narrower than the minimum ends at the edge of the minimum
+  label->SetWidthControl(minWidth, false);
+  EXPECT_FLOAT_EQ(left + minWidth, show("של").x2);
+  EXPECT_FLOAT_EQ(left, show("Hi").x1);
+  EXPECT_FLOAT_EQ(left, show("Hi[CR]של").x1);
+  EXPECT_FLOAT_EQ(left + minWidth, label->CalcRenderRegion().x2);
+
+  // right aligned text is at the edge of the maximum
+  label->SetAlignment(XBFONT_RIGHT);
+  EXPECT_FLOAT_EQ(left + maxWidth, show("שלום").x2);
+}
+
+TEST_F(TestGUIFontTTF, StartAlignmentLeavesRoomForTheLabelAtTheSameEdge)
+{
+  constexpr float left = 100;
+  constexpr float width = 300;
+  constexpr float space = 10;
+  constexpr float cutSpace = 20;
+  CGUIFont font("test", FONT_STYLE_NORMAL, 0, 0, 1.0f, 20.0f, m_font.get());
+  CLabelInfo info;
+  info.font = &font;
+  info.align = XBFONT_START;
+  CGUILabel title(left, 0, width, 20, info, CGUILabel::OVER_FLOW_TRUNCATE);
+  info.align = XBFONT_RIGHT;
+  CGUILabel value(left, 0, width, 20, info, CGUILabel::OVER_FLOW_TRUNCATE);
+
+  std::string longText;
+  for (int i = 0; i < 40; ++i)
+    longText += "שלום ";
+
+  // a title narrower than the value, a wider one, and one that is too long
+  for (const std::string& text : {std::string("של"), std::string("שלום שלום שלום"), longText})
+  {
+    for (const bool titleFirst : {true, false})
+    {
+      SCOPED_TRACE(text);
+      title.SetMaxRect(left, 0, width, 20);
+      value.SetMaxRect(left, 0, width, 20);
+      title.SetText(text);
+      value.SetText("2001");
+      const float titleWidth = title.GetRenderRect().Width();
+      const CRect valueRect = value.GetRenderRect();
+
+      EXPECT_TRUE(titleFirst ? CGUILabel::CheckAndCorrectOverlap(title, value)
+                             : CGUILabel::CheckAndCorrectOverlap(value, title));
+      EXPECT_EQ(valueRect, value.GetRenderRect());
+      const bool isCut = titleWidth + space > valueRect.x1 - left;
+      EXPECT_EQ(isCut, text == longText);
+      EXPECT_FLOAT_EQ(valueRect.x1 - (isCut ? cutSpace : space), title.GetRenderRect().x2);
+      EXPECT_FLOAT_EQ(isCut ? valueRect.x1 - cutSpace - left : titleWidth,
+                      title.GetRenderRect().Width());
+      EXPECT_FALSE(CGUILabel::CheckAndCorrectOverlap(title, value));
+    }
+  }
+
+  // two long texts share the space, as they do if the title is on the left
+  title.SetMaxRect(left, 0, width, 20);
+  value.SetMaxRect(left, 0, width, 20);
+  value.SetText(std::string(200, 'x'));
+  EXPECT_TRUE(CGUILabel::CheckAndCorrectOverlap(title, value));
+  EXPECT_FLOAT_EQ(left, title.GetRenderRect().x1);
+  EXPECT_FLOAT_EQ(left + width / 2 - cutSpace / 2, title.GetRenderRect().x2);
+  EXPECT_FLOAT_EQ(left + width / 2 + cutSpace / 2, value.GetRenderRect().x1);
+  EXPECT_FLOAT_EQ(left + width, value.GetRenderRect().x2);
+}
+
+TEST_F(TestGUIFontTTF, StartAlignmentCutsNothingInAnAutoWidthButton)
+{
+  using KODI::GUILIB::TEST::CTestGUIComponent;
+  const CTestGUIComponent gui(CTestGUIComponent::InfoManager::WITH);
+
+  CGUITexture::Register(
+      [](float posX, float posY, float width, float height,
+         const CTextureInfo& texture) -> CGUITexture*
+      { return new CTestGUITexture(posX, posY, width, height, texture); },
+      [](const CRect&, KODI::UTILS::COLOR::Color, CTexture*, const CRect*, float, bool) {});
+
+  struct CTestButton : CGUIButtonControl
+  {
+    using CGUIButtonControl::CGUIButtonControl;
+    using CGUIButtonControl::m_bInvalidated;
+    using CGUIButtonControl::m_controlDirtyState;
+    using CGUIButtonControl::m_label;
+    using CGUIButtonControl::m_label2;
+    using CGUIButtonControl::ProcessText;
+  };
+
+  CGUIFont font("test", FONT_STYLE_NORMAL, 0, 0, 1.0f, 20.0f, m_font.get());
+  CLabelInfo info;
+  info.font = &font;
+  info.align = XBFONT_START;
+  for (const float offset : {0.0f, 2.0f, 10.0f})
+  {
+    for (const std::string text : {"Hello", "שלום שלום"})
+    {
+      SCOPED_TRACE(text + " " + std::to_string(offset));
+      info.offsetX = offset;
+      CTestButton button(0, 1, 100.3f, 0, 0, 20, {}, {}, info);
+      button.SetMinWidth(1);
+      button.SetLabel(text);
+      button.SetLabel2("2001");
+      button.ProcessText(1); // the width is known once the texts are
+      button.ProcessText(2);
+      EXPECT_NEAR(button.m_label.GetTextWidth(), button.m_label.GetRenderRect().Width(), 0.5f);
+      EXPECT_NEAR(button.m_label2.GetTextWidth(), button.m_label2.GetRenderRect().Width(), 0.5f);
+
+      // nothing changes, so nothing is drawn again
+      button.m_controlDirtyState = 0;
+      button.m_bInvalidated = false;
+      button.ProcessText(3);
+      EXPECT_FALSE(button.IsControlDirty());
+      EXPECT_FALSE(button.m_bInvalidated);
+    }
+  }
+}
+
+TEST_F(TestGUIFontTTF, StartAlignmentKeepsTheTextOffsetInTheAutoWidth)
+{
+  using KODI::GUILIB::TEST::CTestGUIComponent;
+  const CTestGUIComponent gui(CTestGUIComponent::InfoManager::WITH);
+
+  constexpr float left = 100;
+  constexpr float maxWidth = 300;
+  constexpr float minWidth = 90;
+  constexpr float offset = 10;
+  CGUIFont font("test", FONT_STYLE_NORMAL, 0, 0, 1.0f, 20.0f, m_font.get());
+  CLabelInfo info;
+  info.font = &font;
+  info.align = XBFONT_START;
+  info.offsetX = offset;
+
+  CGUILabelControl label(0, 1, left, 0, maxWidth, 100, info, false, false);
+  label.SetWidthControl(1, false);
+  unsigned int time = 0;
+  CDirtyRegionList dirtyRegions;
+  const auto show = [&](const std::string& text)
+  {
+    label.SetLabel(text);
+    label.UpdateInfo();
+    label.DoProcess(++time, dirtyRegions);
+    return label.CalcRenderRegion();
+  };
+
+  // both directions begin at the same place, also if the paragraphs change their order
+  for (const std::string text : {"Hello", "שלום", "Hello Kodi[CR]שלום", "שלום[CR]Hello Kodi"})
+  {
+    SCOPED_TRACE(text);
+    const CRect rect = show(text);
+    EXPECT_FLOAT_EQ(left + offset, rect.x1);
+    EXPECT_FLOAT_EQ(left + offset + label.GetWidth(), rect.x2);
+  }
+
+  // the offset is kept at both edges of the minimum and of the maximum
+  label.SetWidthControl(minWidth, false);
+  EXPECT_FLOAT_EQ(left + minWidth - offset, show("של").x2);
+  EXPECT_FLOAT_EQ(left + offset, show("Hi").x1);
+  std::string longText;
+  for (int i = 0; i < 40; ++i)
+    longText += "שלום ";
+  const CRect rect = show(longText);
+  EXPECT_FLOAT_EQ(left + offset, rect.x1);
+  EXPECT_FLOAT_EQ(left + maxWidth - offset, rect.x2);
+}
+
+TEST_F(TestGUIFontTTF, StartAlignmentUsesTheMinimumWithoutAMaximum)
+{
+  using KODI::GUILIB::TEST::CTestGUIComponent;
+  const CTestGUIComponent gui(CTestGUIComponent::InfoManager::WITH);
+
+  constexpr float left = 100;
+  constexpr float minWidth = 90;
+  CGUIFont font("test", FONT_STYLE_NORMAL, 0, 0, 1.0f, 20.0f, m_font.get());
+  CLabelInfo info;
+  info.font = &font;
+  info.align = XBFONT_START;
+
+  CGUILabelControl label(0, 1, left, 0, 0, 100, info, false, false);
+  label.SetWidthControl(minWidth, false);
+  unsigned int time = 0;
+  CDirtyRegionList dirtyRegions;
+  const auto show = [&](const std::string& text)
+  {
+    label.SetLabel(text);
+    label.UpdateInfo();
+    label.DoProcess(++time, dirtyRegions);
+    return label.CalcRenderRegion();
+  };
+
+  EXPECT_FLOAT_EQ(left, show("Hi").x1);
+  EXPECT_FLOAT_EQ(left + minWidth, show("של").x2);
+  EXPECT_FLOAT_EQ(minWidth, label.GetWidth());
+  const CRect both = show("Hi[CR]של");
+  EXPECT_FLOAT_EQ(left, both.x1);
+  EXPECT_FLOAT_EQ(left + minWidth, both.x2);
+
+  // a longer text takes up its own width
+  const CRect rect = show("שלום שלום שלום שלום שלום שלום");
+  ASSERT_GT(label.GetWidth(), minWidth);
+  EXPECT_FLOAT_EQ(left, rect.x1);
+  EXPECT_FLOAT_EQ(left + label.GetWidth(), rect.x2);
 }

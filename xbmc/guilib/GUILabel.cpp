@@ -10,6 +10,7 @@
 
 #include "GUIControl.h"
 
+#include <algorithm>
 #include <limits>
 
 CGUILabel::CGUILabel(float posX,
@@ -36,6 +37,7 @@ CGUILabel::CGUILabel(const CGUILabel& label)
     m_scrollInfo(label.m_scrollInfo),
     m_renderRect(label.m_renderRect),
     m_maxRect(label.m_maxRect),
+    m_minWidth(label.m_minWidth),
     m_invalid(label.m_invalid),
     m_color(label.m_color),
     m_maxScrollLoops(label.m_maxScrollLoops)
@@ -148,8 +150,7 @@ void CGUILabel::Render()
       else
         align |= XBFONT_TRUNCATED;
 
-      if (m_label.align & XBFONT_RIGHT)
-        align |= XBFONT_RIGHT;
+      align |= m_label.align & (XBFONT_RIGHT | XBFONT_START);
 
       if (m_label.align & XBFONT_CENTER_X)
       {
@@ -179,6 +180,12 @@ bool CGUILabel::SetMaxRect(float x, float y, float w, float h)
   UpdateRenderRect();
 
   return oldRect != m_maxRect;
+}
+
+void CGUILabel::SetMinWidth(float minWidth)
+{
+  m_minWidth = minWidth;
+  UpdateRenderRect();
 }
 
 bool CGUILabel::SetAlign(uint32_t align)
@@ -230,13 +237,21 @@ void CGUILabel::UpdateRenderRect()
   // recalculate our text layout
   float width, height;
   m_textLayout.GetTextExtent(width, height);
+  float unusedWidth = 0; // less than 0 if the minimum is wider than the maximum rectangle
+  if (m_label.align & XBFONT_START && m_minWidth > 0)
+  {
+    const float usedWidth = std::min(width + 2 * m_label.offsetX, m_maxRect.Width());
+    unusedWidth = m_maxRect.Width() - std::max(usedWidth, m_minWidth);
+  }
   width = std::min(width, GetMaxWidth());
+  if (m_label.align & XBFONT_START && m_textLayout.HasBothDirections())
+    width = std::max(width, GetMaxWidth() - unusedWidth); // paragraphs are at different edges
   if (m_label.align & XBFONT_CENTER_Y)
     m_renderRect.y1 = m_maxRect.y1 + (m_maxRect.Height() - height) * 0.5f;
   else
     m_renderRect.y1 = m_maxRect.y1 + m_label.offsetY;
-  if (m_label.align & XBFONT_RIGHT)
-    m_renderRect.x1 = m_maxRect.x2 - width - m_label.offsetX;
+  if (CGUITextLayout::ResolveAlignment(m_label.align, m_textLayout.IsRightToLeft()) & XBFONT_RIGHT)
+    m_renderRect.x1 = m_maxRect.x2 - unusedWidth - width - m_label.offsetX;
   else if (m_label.align & XBFONT_CENTER_X)
     m_renderRect.x1 = m_maxRect.x1 + (m_maxRect.Width() - width) * 0.5f;
   else
@@ -257,12 +272,42 @@ bool CGUILabel::CheckAndCorrectOverlap(CGUILabel &label1, CGUILabel &label2)
   if (rect.Intersect(label2.m_renderRect).IsEmpty())
     return false; // nothing to do (though it could potentially encroach on the min_space requirement)
 
+  static constexpr float min_space = 10;
+  const uint32_t align1 =
+      CGUITextLayout::ResolveAlignment(label1.m_label.align, label1.m_textLayout.IsRightToLeft());
+  const uint32_t align2 =
+      CGUITextLayout::ResolveAlignment(label2.m_label.align, label2.m_textLayout.IsRightToLeft());
+  const bool isStart1 = label1.m_label.align & XBFONT_START;
+  const bool isStart2 = label2.m_label.align & XBFONT_START;
+  if (isStart1 != isStart2 && align1 & XBFONT_RIGHT && align2 & XBFONT_RIGHT)
+  {
+    // right-to-left text begins at the edge where the other label is: it goes to the left of that
+    CGUILabel& text = isStart1 ? label1 : label2;
+    CGUILabel& other = isStart1 ? label2 : label1;
+    const float left = text.m_maxRect.x1 + text.m_label.offsetX;
+    const float width = text.m_renderRect.Width();
+    float space = min_space;
+    if (left + width + space > other.m_renderRect.x1 + 0.5f) // 0.5f as in Process()
+    { // no room for both: they are cut as a left aligned text and a right aligned one are
+      const float chopPoint =
+          (text.m_maxRect.x1 + text.GetMaxWidth() + other.m_maxRect.x2 - other.GetMaxWidth()) *
+          0.5f;
+      space = 2 * min_space;
+      other.m_renderRect.x1 = std::max(other.m_renderRect.x1,
+                                       std::min(chopPoint, left + width + min_space) + min_space);
+    }
+    text.m_renderRect.x2 = other.m_renderRect.x1 - space;
+    text.m_renderRect.x1 = std::max(left, text.m_renderRect.x2 - width);
+    return true;
+  }
+
   // overlap vertically and horizontally - check alignment
   CGUILabel &left = label1.m_renderRect.x1 <= label2.m_renderRect.x1 ? label1 : label2;
   CGUILabel &right = label1.m_renderRect.x1 <= label2.m_renderRect.x1 ? label2 : label1;
-  if ((left.m_label.align & 3) == 0 && right.m_label.align & XBFONT_RIGHT)
+  const uint32_t leftAlign = &left == &label1 ? align1 : align2;
+  const uint32_t rightAlign = &right == &label1 ? align1 : align2;
+  if ((leftAlign & 3) == 0 && rightAlign & XBFONT_RIGHT)
   {
-    static const float min_space = 10;
     float chopPoint = (left.m_maxRect.x1 + left.GetMaxWidth() + right.m_maxRect.x2 - right.GetMaxWidth()) * 0.5f;
     // [1       [2...[2  1].|..........1]         2]
     // [1       [2.....[2   |      1]..1]         2]

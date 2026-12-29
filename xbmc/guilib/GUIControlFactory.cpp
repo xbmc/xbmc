@@ -494,6 +494,8 @@ bool CGUIControlFactory::GetAlignment(const tinyxml2::XMLNode* pRootNode,
     alignment = XBFONT_CENTER_X;
   else if (strAlign == "justify")
     alignment = XBFONT_JUSTIFIED;
+  else if (strAlign == "start")
+    alignment = XBFONT_START;
   else
     alignment = XBFONT_LEFT;
   return true;

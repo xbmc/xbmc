@@ -192,6 +192,7 @@ const auto AlignmentTests = std::array{
     AlignmentTest{R"(<root><test>bottom</test></root>)"s, XBFONT_RIGHT},
     AlignmentTest{R"(<root><test>center</test></root>)"s, XBFONT_CENTER_X},
     AlignmentTest{R"(<root><test>justify</test></root>)"s, XBFONT_JUSTIFIED},
+    AlignmentTest{R"(<root><test>start</test></root>)"s, XBFONT_START},
     AlignmentTest{R"(<root><test>left</test></root>)"s, XBFONT_LEFT},
     AlignmentTest{R"(<root><test>foo</test></root>)"s, XBFONT_LEFT},
     AlignmentTest{R"(<root><test/></root>)"s, 0, false},

@@ -177,6 +177,7 @@ void CGUILabelControl::SetWidthControl(float minWidth, bool bScroll)
     MarkDirtyRegion();
 
   m_minWidth = minWidth;
+  m_label.SetMinWidth(minWidth);
 }
 
 void CGUILabelControl::SetAlignment(uint32_t align)

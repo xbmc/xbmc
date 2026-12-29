@@ -247,7 +247,7 @@ void CGUITextBox::Render()
       while (posY < m_posY + m_renderHeight && current < (int)m_lines.size())
       {
         const CGUIString& lineString = m_lines[current];
-        uint32_t align = alignment;
+        uint32_t align = ResolveAlignment(alignment, lineString.m_rightToLeft);
 
         if (!lineString.m_text.empty() && lineString.m_carriageReturn)
           align &= ~XBFONT_JUSTIFIED; // last line of a paragraph shouldn't be justified

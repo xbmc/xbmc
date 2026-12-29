@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "guilib/GUIFont.h"
 #include "guilib/GUILabel.h"
 
 #include <gtest/gtest.h>
@@ -39,4 +40,27 @@ TEST(TestGUILabel, SetLabelFontForcesRelayoutOfUnchangedText)
 
   // With no further font changes, the cache behaves normally again.
   EXPECT_FALSE(label.SetText("hello"));
+}
+
+// text that reads from right to left goes to the right edge, other text to the left
+TEST(TestGUILabel, StartAlignmentFollowsTheTextDirection)
+{
+  CLabelInfo labelInfo;
+  labelInfo.align = XBFONT_START;
+  labelInfo.offsetX = 5;
+  CGUILabel label(10, 0, 200, 20, labelInfo, CGUILabel::OVER_FLOW_TRUNCATE);
+
+  label.SetText("Hello");
+  EXPECT_FLOAT_EQ(15, label.GetRenderRect().x1);
+
+  label.SetText("שלום");
+  EXPECT_FLOAT_EQ(205, label.GetRenderRect().x2);
+
+  label.SetText("Hello");
+  EXPECT_FLOAT_EQ(15, label.GetRenderRect().x1);
+
+  // both edges are needed
+  label.SetText("Hello[CR]שלום");
+  EXPECT_FLOAT_EQ(15, label.GetRenderRect().x1);
+  EXPECT_FLOAT_EQ(205, label.GetRenderRect().x2);
 }
