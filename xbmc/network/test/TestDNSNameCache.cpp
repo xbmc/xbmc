@@ -9,6 +9,7 @@
 #include "network/DNSNameCache.h"
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <string>
 
@@ -47,6 +48,7 @@ struct AddressSelectionTest
 {
   std::array<const char*, 2> addresses;
   const char* expected;
+  std::array<uint32_t, 2> scopeIds{};
 };
 } // namespace
 
@@ -62,6 +64,13 @@ TEST(TestDNSNameCache, SelectAddress)
       AddressSelectionTest{{"::ffff:0.0.0.0", "192.0.2.1"}, "192.0.2.1"},
       AddressSelectionTest{{"::1", nullptr}, "::1"},
       AddressSelectionTest{{"fe80::1", nullptr}, "fe80::1"},
+      AddressSelectionTest{{"fe80::1", nullptr}, "fe80::1%7", {7, 0}},
+      AddressSelectionTest{{"fe80::1", "192.0.2.1"}, "192.0.2.1", {7, 0}},
+      AddressSelectionTest{{"fe80::1", "2001:db8::1"}, "2001:db8::1", {7, 0}},
+      AddressSelectionTest{{"fe80::1", "fe80::1"}, "fe80::1%9", {0, 9}},
+      AddressSelectionTest{{"::1", "fe80::1"}, "fe80::1%7", {0, 7}},
+      AddressSelectionTest{{"fe80::1", "fe80::2"}, "fe80::1%7", {7, 8}},
+      AddressSelectionTest{{"2001:db8::1", nullptr}, "2001:db8::1", {7, 0}},
       AddressSelectionTest{{"127.42.0.7", nullptr}, "127.42.0.7"},
       AddressSelectionTest{{"::1", "127.0.0.1"}, "::1"},
       AddressSelectionTest{{"0.0.0.0", "::"}, "0.0.0.0"},
@@ -92,6 +101,7 @@ TEST(TestDNSNameCache, SelectAddress)
       {
         auto* address = reinterpret_cast<sockaddr_in6*>(&addresses[i]);
         address->sin6_family = AF_INET6;
+        address->sin6_scope_id = test.scopeIds[i];
         result.ai_addrlen = sizeof(*address);
         ASSERT_EQ(1, inet_pton(AF_INET6, test.addresses[i], &address->sin6_addr));
       }
