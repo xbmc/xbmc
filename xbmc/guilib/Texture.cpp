@@ -54,6 +54,17 @@ CTexture::~CTexture()
   m_pixels = NULL;
 }
 
+void CTexture::AllocateStorage(unsigned int width, unsigned int height, XB_FMT format)
+{
+  Allocate(width, height, format);
+  if (m_pixels == nullptr)
+    return;
+
+  m_storageOnly = true;
+  LoadToGPU();
+  m_storageOnly = false;
+}
+
 void CTexture::Update(unsigned int width,
                       unsigned int height,
                       unsigned int pitch,

@@ -203,6 +203,10 @@ void CGLESTexture::DestroyTextureObject()
 {
   if (m_texture)
     CServiceBroker::GetGUI()->GetTextureManager().ReleaseHwTexture(m_texture);
+  m_texture = 0;
+  m_gpuWidth = 0;
+  m_gpuHeight = 0;
+  m_gpuFormat = KD_TEX_FMT_UNKNOWN;
 }
 
 void CGLESTexture::LoadToGPU()
@@ -317,12 +321,18 @@ void CGLESTexture::LoadToGPU()
   if (formatType == KD_TEX_FMT_SDR || formatType == KD_TEX_FMT_HDR)
   {
     glTexImage2D(GL_TEXTURE_2D, 0, glesFormat.internalFormat, m_textureWidth, m_textureHeight, 0,
-                 glesFormat.format, glesFormat.type, m_pixels);
+                 glesFormat.format, glesFormat.type, m_storageOnly ? nullptr : m_pixels);
+    m_gpuWidth = m_textureWidth;
+    m_gpuHeight = m_textureHeight;
+    m_gpuFormat = m_textureFormat;
   }
   else
   {
     glCompressedTexImage2D(GL_TEXTURE_2D, 0, glesFormat.internalFormat, m_textureWidth,
                            m_textureHeight, 0, GetPitch() * GetRows(), m_pixels);
+    m_gpuWidth = m_textureWidth;
+    m_gpuHeight = m_textureHeight;
+    m_gpuFormat = m_textureFormat;
   }
   if (IsMipmapped())
   {
@@ -342,6 +352,64 @@ void CGLESTexture::LoadToGPU()
   }
 
   m_loadedToGPU = true;
+}
+
+bool CGLESTexture::UploadRect(unsigned int x,
+                              unsigned int y,
+                              unsigned int width,
+                              unsigned int height,
+                              unsigned int pitch,
+                              const unsigned char* pixels)
+{
+  if (!m_texture || !pixels || width == 0 || height == 0)
+    return false;
+  // GL_UNPACK_ROW_LENGTH is only guaranteed to be available on GLES 3.0.
+  if (!m_isGLESVersion30orNewer)
+    return false;
+  if (m_gpuWidth != m_textureWidth || m_gpuHeight != m_textureHeight ||
+      m_gpuFormat != m_textureFormat)
+    return false;
+  if (x > m_textureWidth || width > m_textureWidth - x || y > m_textureHeight ||
+      height > m_textureHeight - y)
+    return false;
+
+  const int formatType = m_textureFormat & KD_TEX_FMT_TYPE_MASK;
+  if (formatType != KD_TEX_FMT_SDR)
+    return false;
+
+  KD_TEX_FMT textureFormat = m_textureFormat;
+  // BGRA8 is uploaded as RGBA8 and swizzled in the shader, the source stays BGRA.
+  if (textureFormat == KD_TEX_FMT_SDR_BGRA8)
+    textureFormat = KD_TEX_FMT_SDR_RGBA8;
+
+  const TextureFormat glesFormat = GetFormatGLES30(textureFormat);
+  if (glesFormat.internalFormat == GL_FALSE || glesFormat.type != GL_UNSIGNED_BYTE)
+    return false;
+
+  const unsigned int bytesPerPixel = static_cast<unsigned int>(
+      KODI::UTILS::GL::glFormatElementByteCount(glesFormat.format));
+  if (bytesPerPixel == 0 || pitch < width * bytesPerPixel || pitch % bytesPerPixel != 0)
+    return false;
+
+#if defined(GL_UNPACK_ROW_LENGTH)
+  const GLint unpackAlignment = (pitch % 4 == 0) ? 4 : (pitch % 2 == 0) ? 2 : 1;
+
+  glBindTexture(GL_TEXTURE_2D, m_texture);
+  if (unpackAlignment != 4)
+    glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch / bytesPerPixel);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, glesFormat.format, glesFormat.type,
+                  pixels);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  if (unpackAlignment != 4)
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  if (IsMipmapped())
+    glGenerateMipmap(GL_TEXTURE_2D);
+  VerifyGLState();
+  return true;
+#else
+  return false;
+#endif
 }
 
 void CGLESTexture::BindToUnit(unsigned int unit)

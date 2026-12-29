@@ -112,6 +112,13 @@ public:
               const unsigned char* pixels,
               bool loadToGPU);
 
+  /*!
+   * \brief Create the texture's storage on the GPU without uploading pixels, e.g. to fill it with
+   * UploadRect() over several frames. Its content is undefined until then. Backends that can't
+   * do this upload undefined pixels instead.
+   */
+  void AllocateStorage(unsigned int width, unsigned int height, XB_FMT format);
+
   /*! 
    * \brief Uploads the texture to the GPU. 
    */
@@ -120,6 +127,25 @@ public:
   virtual void CreateTextureObject() = 0;
   virtual void DestroyTextureObject() = 0;
   virtual void LoadToGPU() = 0;
+  /*! \brief Upload a rectangular region of the texture to the GPU.
+   The texture storage must already exist, i.e. LoadToGPU() must have been called at least once.
+   \param x horizontal offset of the region in texels.
+   \param y vertical offset of the region in texels.
+   \param width width of the region in texels.
+   \param height height of the region in texels.
+   \param pitch pitch of the source buffer in bytes.
+   \param pixels pointer to the first pixel of the region; rows are separated by pitch.
+   \return true on success, false if the backend cannot upload partial regions.
+   */
+  virtual bool UploadRect(unsigned int x,
+                          unsigned int y,
+                          unsigned int width,
+                          unsigned int height,
+                          unsigned int pitch,
+                          const unsigned char* pixels)
+  {
+    return false;
+  }
   /*! 
    * \brief Blocks execution until the previous GFX commands have been processed.
    */
@@ -141,6 +167,9 @@ private:
   CTexture(const CTexture& copy) = delete;
 
 protected:
+  //! Set while AllocateStorage() runs LoadToGPU(), which then passes no pixels
+  bool m_storageOnly{false};
+
   bool LoadFromFileInMem(unsigned char* buffer,
                          size_t size,
                          const std::string& mimeType,
