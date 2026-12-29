@@ -158,17 +158,18 @@ void CDebugFrameGraph::SetFrames(const DEBUG_INFO_FRAMES& frames)
 {
   const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
   m_heightPercent = settings->m_videoDebugGraphHeight;
-  if (settings->m_videoDebugGraphLogScale != m_pendingLogScale ||
-      settings->m_videoDebugGraphSweep != m_pendingSweep ||
-      settings->m_videoDebugGraphAudio != m_pendingAudioMode)
+  const bool changed = settings->m_videoDebugGraphLogScale != m_pendingLogScale ||
+                       settings->m_videoDebugGraphSweep != m_pendingSweep ||
+                       settings->m_videoDebugGraphAudio != m_pendingAudioMode;
+  if (changed)
   {
     m_pendingLogScale = settings->m_videoDebugGraphLogScale;
     m_pendingSweep = settings->m_videoDebugGraphSweep;
     m_pendingAudioMode = settings->m_videoDebugGraphAudio;
-    m_hasPending = true;
   }
 
-  if (frames.serial == m_setSerial)
+  // A changed setting needs the packets again, as the last ones were moved to the drawing
+  if (frames.serial == m_setSerial && !changed)
     return;
   m_setSerial = frames.serial;
   m_pendingFrames = frames;
