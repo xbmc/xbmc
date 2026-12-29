@@ -244,11 +244,9 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
   m_decodePicture = {};
   m_decodeMax = {};
   m_decodePictures = 0;
-  // The decoder sets its name when it opens, so it says how the HDR is shown
   std::string hdrInfo =
       m_pVideoCodec
-          ? KODI::DEBUG_HDR::Describe(hint, m_processInfo.GetVideoDecoderName(),
-                                      m_processInfo.IsVideoHwDecoder(),
+          ? KODI::DEBUG_HDR::Describe(hint,
                                       CServiceBroker::GetWinSystem()->GetDisplayHDRCapabilities())
           : std::string();
   {

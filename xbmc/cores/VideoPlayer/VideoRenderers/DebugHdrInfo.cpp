@@ -13,6 +13,7 @@
 #include "utils/StringUtils.h"
 
 #include <cmath>
+#include <utility>
 #include <vector>
 
 extern "C"
@@ -89,10 +90,7 @@ std::string DolbyVision(const AVDOVIDecoderConfigurationRecord& dovi)
 }
 } // namespace
 
-std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints,
-                                      const std::string& decoderName,
-                                      bool hardwareDecoder,
-                                      const CHDRCapabilities& display)
+std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints, const CHDRCapabilities& display)
 {
   const bool pq = hints.colorTransferCharacteristic == AVCOL_TRC_SMPTE2084;
   const bool hlg = hints.colorTransferCharacteristic == AVCOL_TRC_ARIB_STD_B67;
@@ -120,17 +118,27 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints,
       else
       {
         const std::string primaries = PrimariesName(hints.colorPrimaries);
-        return StringUtils::Format("none, SDR {}{}-bit", primaries.empty() ? "" : primaries + " ",
-                                   hints.bitdepth > 0 ? hints.bitdepth : 8);
+        std::string sdr = "none, SDR";
+        if (!primaries.empty())
+          sdr += " " + primaries;
+        // 0 is not known, e.g. from add-ons
+        if (hints.bitdepth > 0)
+          sdr += StringUtils::Format(" {}-bit", hints.bitdepth);
+        return sdr;
       }
       break;
   }
 
-  if (hints.contentLightMetadata)
-    parts.emplace_back(StringUtils::Format("MaxCLL {} / MaxFALL {} nits",
-                                           hints.contentLightMetadata->MaxCLL,
-                                           hints.contentLightMetadata->MaxFALL));
-  if (hints.masteringMetadata && hints.masteringMetadata->has_luminance)
+  // Zeros in the stream mean not known
+  if (hints.contentLightMetadata && hints.contentLightMetadata->MaxCLL > 0)
+  {
+    std::string light = StringUtils::Format("MaxCLL {}", hints.contentLightMetadata->MaxCLL);
+    if (hints.contentLightMetadata->MaxFALL > 0)
+      light += StringUtils::Format(" / MaxFALL {}", hints.contentLightMetadata->MaxFALL);
+    parts.emplace_back(light + " nits");
+  }
+  if (hints.masteringMetadata && hints.masteringMetadata->has_luminance &&
+      hints.masteringMetadata->max_luminance.num > 0)
   {
     std::string mastering = StringUtils::Format("mastering {:.0f} / {:.4g} nits",
                                                 av_q2d(hints.masteringMetadata->max_luminance),
@@ -141,24 +149,9 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints,
   }
   std::string text = StringUtils::Join(parts, " · ");
 
-  // What the decoder was opened for. Where the picture goes from there isn't known: some hardware
-  // decoders play Dolby Vision they find in the stream by themselves, and some displays, e.g. TCL
-  // TVs, show it without reporting it. Android's Dolby Vision decoders are named dvhe, dvh1 and
-  // dav1.
-  std::string output;
-  const bool dolbyVisionDecoder = decoderName.find("dvhe") != std::string::npos ||
-                                  decoderName.find("dvh1") != std::string::npos ||
-                                  decoderName.find("dav1") != std::string::npos;
-  if (dolbyVisionDecoder)
-    output = " for Dolby Vision";
-  else if (!hardwareDecoder)
-    output = ", rendered by Kodi";
-  else if (pq || (hints.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION &&
-                  hints.HasHDR10DolbyVisionBaseLayer()))
-    output = " for HDR10";
-  else if (hlg)
-    output = " for HLG";
-
+  // Where the picture goes isn't known: some hardware decoders play Dolby Vision they find in the
+  // stream by themselves, some displays, e.g. TCL TVs, show it without reporting it, and Kodi can
+  // tone map a picture decoded in hardware
   std::vector<std::string> formats;
   if (display.SupportsHDR10())
     formats.emplace_back("HDR10");
@@ -169,7 +162,6 @@ std::string KODI::DEBUG_HDR::Describe(const CDVDStreamInfo& hints,
   if (display.SupportsDolbyVision())
     formats.emplace_back("DV");
 
-  text += StringUtils::Format("\ndecoder: {}{} · display reports: {}", decoderName, output,
-                              formats.empty() ? "SDR" : StringUtils::Join(formats, ", "));
+  text += "\ndisplay reports: " + (formats.empty() ? "no HDR format" : StringUtils::Join(formats, ", "));
   return text;
 }
