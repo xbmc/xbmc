@@ -1448,16 +1448,6 @@ void CPeripheralCecAdapter::SetConfigurationFromLibCEC(const CEC::libcec_configu
       bChanged |= SetSetting("cec_hdmi_port", config.iHDMIPort, false);
   }
 
-  // set the physical address, when baseDevice or iHDMIPort are not set
-  if (!bPAAutoDetected && (m_configuration.baseDevice == CECDEVICE_UNKNOWN ||
-                           m_configuration.iHDMIPort < CEC_MIN_HDMI_PORTNUMBER ||
-                           m_configuration.iHDMIPort > CEC_MAX_HDMI_PORTNUMBER))
-  {
-    m_configuration.iPhysicalAddress = config.iPhysicalAddress;
-    bChanged |=
-        SetSetting("physical_address", StringUtils::Format("{:x}", config.iPhysicalAddress), false);
-  }
-
   // set the devices to wake when starting
   m_configuration.wakeDevices = config.wakeDevices;
   bChanged |= WriteLogicalAddresses(config.wakeDevices, "wake_devices", "wake_devices_advanced");
