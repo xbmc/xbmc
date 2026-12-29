@@ -66,9 +66,15 @@ bool CFTPDirectory::GetDirectory(const CURL& url2, CFileItemList &items)
       if( name == ".." || name == "." )
         continue;
 
-      // server returned filename could in utf8 or non-utf8 encoding
-      // we need utf8, so convert it to utf8 anyway
-      g_charsetConverter.unknownToUTF8(name);
+      // When the server's encoding is explicitly configured, do not guess UTF-8.
+      // An invalid name cannot be converted back to the server's original path.
+      if (serverNotUseUTF8)
+      {
+        if (!g_charsetConverter.stringCharsetToUtf8(parse.getName(), name, true))
+          continue;
+      }
+      else
+        g_charsetConverter.unknownToUTF8(name);
 
       // convert got empty result, ignore it
       if (name.empty())
