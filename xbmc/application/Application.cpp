@@ -180,6 +180,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -2619,34 +2620,34 @@ void CApplication::SeekTime( double dTime )
     if (!appPlayer->CanSeek())
       return;
 
+    // A whole millisecond such as 64.023 s can land one double below the integer.
+    // Allow one step towards the next value, then truncate genuine fractions.
+    const auto timeMs = static_cast<int64_t>(
+        std::nextafter(dTime * 1000.0, std::numeric_limits<double>::infinity()));
     if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
     {
-      // find the item in the stack we are seeking to, and load the new
-      // file if necessary, and calculate the correct seek within the new
-      // file.  Otherwise, just fall through to the usual routine if the
-      // time is higher than our total time.
-      int partNumberToPlay = stackHelper->GetStackPartNumberAtTime(
-          std::chrono::milliseconds(static_cast<int64_t>(dTime * 1000.0)));
+      // Stack part end times are exclusive. Keep a seek to the end in the last part.
+      const auto totalMs = stackHelper->GetStackTotalTime().count();
+      const auto stackMs = totalMs > 0 && timeMs >= totalMs ? totalMs - 1 : timeMs;
+      int partNumberToPlay =
+          stackHelper->GetStackPartNumberAtTime(std::chrono::milliseconds(stackMs));
       uint64_t startOfNewFile = stackHelper->GetStackPartStartTime(partNumberToPlay).count();
       if (partNumberToPlay == stackHelper->GetCurrentPartNumber())
-        appPlayer->SeekTime(static_cast<int64_t>(dTime * 1000.0) -
-                            static_cast<int64_t>(startOfNewFile));
+        appPlayer->SeekTime(stackMs - static_cast<int64_t>(startOfNewFile));
       else
       {
         // seeking to a new file
         stackHelper->SetStackPartAsCurrent(partNumberToPlay);
         stackHelper->SetSeekingParts(true);
         CFileItem* item = new CFileItem(stackHelper->GetCurrentStackPart());
-        item->SetStartOffset(static_cast<int64_t>(dTime * 1000.0) -
-                             static_cast<int64_t>(startOfNewFile));
+        item->SetStartOffset(stackMs - static_cast<int64_t>(startOfNewFile));
         // don't just call "PlayFile" here, as we are quite likely called from the
         // player thread, so we won't be able to delete ourselves.
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 1, 0, static_cast<void*>(item));
       }
       return;
     }
-    // convert to milliseconds and perform seek
-    appPlayer->SeekTime(static_cast<int64_t>(dTime * 1000.0));
+    appPlayer->SeekTime(timeMs);
   }
 }
 
