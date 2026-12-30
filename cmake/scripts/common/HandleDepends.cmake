@@ -366,7 +366,10 @@ function(add_addon_depends addon searchpath)
               endif()
               # With a checksum to verify the download, Kodi's mirror is a safe fallback
               # for when the dependency's own site is unavailable
-              if(KODI_MIRROR AND NOT url MATCHES "^https?://mirrors\\.(kodi\\.tv|xbmc\\.org)/")
+              # (ExternalProject doesn't allow a local path in a list of URLs)
+              if(KODI_MIRROR MATCHES "^(https?|ftp)://" AND
+                 url MATCHES "^(https?|ftp)://" AND
+                 NOT url MATCHES "^https?://mirrors\\.(kodi\\.tv|xbmc\\.org)/")
                 get_filename_component(archive ${url} NAME)
                 list(APPEND urls ${KODI_MIRROR}/build-deps/sources/${archive})
               endif()
