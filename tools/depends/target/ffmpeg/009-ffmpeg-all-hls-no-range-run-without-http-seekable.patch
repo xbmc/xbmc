@@ -1,0 +1,12 @@
+diff --git a/libavformat/hls.c b/libavformat/hls.c
+--- a/libavformat/hls.c
++++ b/libavformat/hls.c
+@@ -1483,7 +1483,7 @@ static int open_input(HLSContext *c, struct playlist *pls, struct segment *seg,
+          * across following contiguous segments of the same resource so one
+          * connection serves the whole run. */
+         int64_t end_offset = seg->url_offset + seg->size;
+-        if (seg == current_segment(pls)) {
++        if (c->http_seekable && seg == current_segment(pls)) {
+             int64_t n = pls->cur_seq_no - pls->start_seq_no + 1;
+             while (n < pls->n_segments) {
+                 struct segment *ns = pls->segments[n];
