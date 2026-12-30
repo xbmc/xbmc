@@ -24,6 +24,7 @@
 #include "filesystem/File.h"
 #include "filesystem/PluginDirectory.h"
 #include "filesystem/SpecialProtocol.h"
+#include "filesystem/StackDirectory.h"
 #include "filesystem/bluray/PlaylistStructure.h"
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/generic/ILanguageInvocationHandler.h"
@@ -2047,6 +2048,81 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsWhatWasWatchedOfAStackOfDiscs)
   EXPECT_EQ(3, tag.GetPlayCount());
   EXPECT_DOUBLE_EQ(4000.0, tag.GetResumePoint().timeInSeconds);
   EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM files"));
+}
+
+// A version that is a stack of discs isn't scanned again as its movie is refreshed. Its details are
+// read from every disc, as they were by the scan.
+TEST_F(TestVideoInfoScanner, ARefreshReadsEveryDiscOfAStackKeptAsAVersion)
+{
+  CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
+      CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS, true);
+  UseTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string film{File(folder, "Film.mkv")};
+  const int idMovie{AddFilm(film)};
+  ASSERT_GT(idMovie, 0);
+  const auto playlistOf{[&folder](const std::string& part, std::chrono::hours duration)
+                        {
+                          const std::string playlist{URIUtils::GetBlurayPlaylistPath(
+                              BlurayRipOfPlaylist(Folder(folder, part), 800), 800)};
+                          XFILE::BlurayPlaylistInformation read;
+                          read.playlist = 800;
+                          read.duration = duration;
+                          read.clipStreamsRead = true;
+                          XFILE::PlayItemInformation& playItem{read.playItems.emplace_back()};
+                          playItem.outTime = duration;
+                          playItem.angleClips.emplace_back(1, "M2TS");
+                          XFILE::StreamInformation video;
+                          video.coding = XFILE::ENCODING_TYPE::VIDEO_H264;
+                          video.packetIdentifier = 0x1011;
+                          playItem.videoStreams.emplace_back(video);
+                          const std::string disc{CURL{playlist}.GetHostName()};
+                          const auto cache{CServiceBroker::GetBlurayDiscCache()};
+                          cache->SetPlaylistInfo(disc, 800, read);
+                          cache->SetClipStreamInfo(disc, XFILE::GetStreamClipFiles(read), {});
+                          return playlist;
+                        }};
+  CFileItem stack{"stack://" + playlistOf("Part 1", std::chrono::hours{1}) + " , " +
+                      playlistOf("Part 2", std::chrono::hours{2}),
+                  false};
+  File(URIUtils::AddFileToFolder(folder, "Part 1"), "Part 1.en.srt",
+       "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+  File(URIUtils::AddFileToFolder(folder, "Part 2"), "Part 2.de.srt",
+       "1\n00:00:00,000 --> 00:00:01,000\nHallo\n");
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, stack));
+  // Another, whose first part is a file in a folder with a comma, which the stack's path doubles
+  const std::string mixed{Folder(folder, "Film, mixed")};
+  const std::string cd1{URIUtils::AddFileToFolder(mixed, "Film cd1.mkv")};
+  ASSERT_TRUE(XFILE::CFile::Copy(
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/test/testdata/h264_8bit_320x240.mkv"), cd1));
+  File(mixed, "Film cd1.en.srt", "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+  std::string mixedPath;
+  ASSERT_TRUE(XFILE::CStackDirectory::ConstructStackPath(
+      {cd1, playlistOf("Part 3", std::chrono::hours{1})}, mixedPath));
+  CFileItem mixedStack{mixedPath, false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, mixedStack));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo(film, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ(m_db.GetMovieId(film), m_db.GetVideoVersionInfo(stack.GetPath()).m_idMedia);
+  CVideoInfoTag tag;
+  tag.m_iFileId = m_db.GetVideoVersionInfo(stack.GetPath()).m_idFile;
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ("h264", tag.m_streamDetails.GetVideoCodec());
+  EXPECT_EQ(3 * 60 * 60, tag.m_streamDetails.GetVideoDuration());
+  ASSERT_EQ(1, tag.m_streamDetails.GetSubtitleStreamCount());
+  EXPECT_EQ("eng", tag.m_streamDetails.GetSubtitleLanguage(1).AsIso6392B());
+  CVideoInfoTag mixedTag;
+  mixedTag.m_iFileId = m_db.GetVideoVersionInfo(mixedPath).m_idFile;
+  ASSERT_TRUE(m_db.GetStreamDetails(mixedTag));
+  EXPECT_LE(60 * 60, mixedTag.m_streamDetails.GetVideoDuration());
+  ASSERT_EQ(1, mixedTag.m_streamDetails.GetSubtitleStreamCount());
+  EXPECT_EQ("eng", mixedTag.m_streamDetails.GetSubtitleLanguage(1).AsIso6392B());
 }
 
 // The stack becomes a version of a movie beside it as it is added again. What was watched of the
