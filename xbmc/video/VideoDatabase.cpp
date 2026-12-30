@@ -78,6 +78,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -7342,8 +7343,7 @@ bool CVideoDatabase::GetStackTimes(const std::string& filePath,
       times.clear();
       for (const auto &i : timeString)
       {
-        const std::chrono::milliseconds partTime{static_cast<int64_t>(
-            std::stod(i) * 1000.0)}; // Convert from seconds to milliseconds keeping fractional part
+        const std::chrono::milliseconds partTime{std::llround(std::stod(i) * 1000.0)};
         times.emplace_back(partTime);
         timeTotal += partTime;
       }
@@ -7378,7 +7378,7 @@ void CVideoDatabase::SetStackTimes(const std::string& filePath,
     // add the items
     std::string timeString;
     for (auto time : times)
-      timeString += StringUtils::Format("{:.3f},", static_cast<float>(time.count()) / 1000.0f);
+      timeString += StringUtils::Format("{:.3f},", static_cast<double>(time.count()) / 1000.0);
     timeString.pop_back(); // remove trailing comma
 
     m_pDS->exec( PrepareSQL("insert into stacktimes (idFile,times) values (%i,'%s')\n", idFile, timeString.c_str()) );
