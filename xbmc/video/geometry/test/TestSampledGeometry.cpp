@@ -152,6 +152,62 @@ TEST(TestSampledGeometry, AMeasurementOfDifferentContentNeedsMeasuringAgain)
   EXPECT_TRUE(NeedsContentGeometry(stored, {IDENTITY.size, IDENTITY.time + 1}));
 }
 
+//! A share that is gone for a moment: the file keeps the ratio that worked, and is not asked
+//! again.
+TEST(TestSampledGeometry, AFileThatCouldNotBeReadKeepsItsStoredReading)
+{
+  ContentGeometryRecord stored;
+  stored.aspects = {2.39f, 1.78f};
+  stored.algorithmVersion = CONTENT_GEOMETRY_ALGORITHM_VERSION - 1;
+  stored.identity = IDENTITY;
+  ASSERT_TRUE(NeedsContentGeometry(stored, IDENTITY));
+
+  const ContentGeometryRecord kept{MakeContentGeometryRecord(SampledGeometry{}, IDENTITY, stored)};
+
+  EXPECT_EQ(stored.aspects, kept.aspects);
+  EXPECT_FALSE(NeedsContentGeometry(kept, IDENTITY));
+}
+
+//! What was read replaces what is stored, also where it is that the file has no bars to find.
+TEST(TestSampledGeometry, AFileThatWasReadReplacesItsStoredReading)
+{
+  ContentGeometryRecord stored;
+  stored.aspects = {1.42f};
+  stored.algorithmVersion = CONTENT_GEOMETRY_ALGORITHM_VERSION - 1;
+  stored.identity = IDENTITY;
+
+  const ContentGeometryRecord measured{MakeContentGeometryRecord(MakeScan(), IDENTITY, stored)};
+  ASSERT_EQ(1u, measured.aspects.size());
+  EXPECT_FLOAT_EQ(2.35f, measured.aspects[0]);
+
+  SampledGeometry empty{MakeScan()};
+  empty.combined = {};
+  empty.combined.rect = empty.coded;
+
+  EXPECT_FALSE(MakeContentGeometryRecord(empty, IDENTITY, stored).HasReading());
+}
+
+//! What is stored describes another file, or holds no reading: there is nothing to keep.
+TEST(TestSampledGeometry, AFileThatCouldNotBeReadStoresNoRatioWhereNoReadingOfItIsHeld)
+{
+  ContentGeometryRecord other;
+  other.aspects = {2.39f};
+  other.identity = {IDENTITY.size + 1, IDENTITY.time};
+  ContentGeometryRecord empty;
+  empty.identity = IDENTITY;
+
+  for (const std::optional<ContentGeometryRecord>& stored :
+       {std::optional<ContentGeometryRecord>{}, std::optional<ContentGeometryRecord>{other},
+        std::optional<ContentGeometryRecord>{empty}})
+  {
+    const ContentGeometryRecord record{
+        MakeContentGeometryRecord(SampledGeometry{}, IDENTITY, stored)};
+    EXPECT_FALSE(record.HasReading());
+    EXPECT_TRUE(record.identity.Matches(IDENTITY));
+    EXPECT_FALSE(NeedsContentGeometry(record, IDENTITY));
+  }
+}
+
 /*!
  * The whole point of recording an attempt that found nothing. Asked again about a file that has
  * not changed since, the answer is no - otherwise every sweep pays for an open over the network

@@ -35,4 +35,16 @@ ContentGeometryRecord MakeContentGeometryRecord(const SampledGeometry& scan,
   return record;
 }
 
+ContentGeometryRecord MakeContentGeometryRecord(const SampledGeometry& scan,
+                                                const FileIdentity& identity,
+                                                const std::optional<ContentGeometryRecord>& stored)
+{
+  if (scan.succeeded || !stored || !stored->HasReading() || !stored->identity.Matches(identity))
+    return MakeContentGeometryRecord(scan, identity);
+
+  ContentGeometryRecord kept{*stored};
+  kept.algorithmVersion = CONTENT_GEOMETRY_ALGORITHM_VERSION;
+  return kept;
+}
+
 } // namespace KODI::VIDEO::GEOMETRY

@@ -29,6 +29,8 @@
   be called that entry, as a fraction. Above it, the measurement corresponds to no real ratio
   and is treated as a failure. The default allows for content that is not coded exactly on a
   nominal ratio - 1888x1080 is 1.748, which is a correct encode of 16:9 and 1.8% away from it.
+  Live detection also takes a picture up to 4.5% narrower than 4:3 as 4:3, if the centred 4:3
+  area of the frame holds all of it, because analogue recordings have blanking at their sides.
 -->
 <aspectratios tolerance="0.02">
   <!-- A square picture is what a failed measurement looks like, not a ratio anyone delivers. -->

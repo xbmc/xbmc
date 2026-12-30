@@ -123,7 +123,13 @@ private:
 
   LineOutcome Classify(const LineSpec& line);
   bool ChromaIsNeutral(const LineSpec& line);
-  EdgeMetrics MeasureEdge(const LineSpec& bar, const LineSpec& picture, unsigned int thickness);
+  //! \p boxed when there are bars on both axes. \p outermost is the line of the bar at the edge
+  //! of the frame.
+  EdgeMetrics MeasureEdge(const LineSpec& bar,
+                          const LineSpec& picture,
+                          const LineSpec& outermost,
+                          unsigned int thickness,
+                          bool boxed);
 
   LineSpec Row(unsigned int y, unsigned int x0, unsigned int x1) const { return {true, y, x0, x1}; }
   LineSpec Column(unsigned int x, unsigned int y0, unsigned int y1) const
@@ -133,6 +139,8 @@ private:
 
   //! \brief Fold one classified bar line into the running quality figures.
   void Accumulate(const LineOutcome& outcome);
+
+  float EdgeScore(const EdgeMetrics& edge) const;
 
   //! \brief Fold the accumulated evidence and the four edges into a confidence. Evidence about
   //! the rect, never a correction to it.
@@ -286,35 +294,76 @@ LineOutcome CDetector<T>::Classify(const LineSpec& line)
   if (count == 0)
     return outcome;
 
-  //! \brief The outermost above-threshold runs, admitting only runs of minLength.
+  //! \brief The outermost above-threshold runs of minLength, and the wider span that also takes
+  //! in clearly bright shorter runs close to them, such as the thin strokes of a logo.
   struct BrightRuns
   {
-    unsigned int minLength;
-    unsigned int lowest;
-    unsigned int highest{0};
-    unsigned int start{0};
-    unsigned int length{0};
-
-    void Extend(unsigned int at)
+    //! \brief A range of samples, end exclusive.
+    struct Span
     {
-      if (length == 0)
-        start = at;
-      ++length;
+      unsigned int begin{0};
+      unsigned int end{0};
+
+      bool Empty() const { return begin == end; }
+      unsigned int Extent() const { return end - begin; }
+      void Append(const Span& other)
+      {
+        if (Empty())
+          begin = other.begin;
+        end = other.end;
+      }
+    };
+
+    unsigned int minLength;
+    unsigned int maxGap;
+    unsigned int shortRunLevel; //!< a shorter run has to be brighter than this
+    Span run{};
+    unsigned int peak{0}; //!< brightest sample of the run
+    Span outermost{}; //!< runs of minLength only
+    Span joined{}; //!< with the shorter runs near them
+    Span waiting{}; //!< shorter runs that a run of minLength may still follow
+
+    void Extend(unsigned int at, unsigned int value)
+    {
+      if (run.Empty())
+        run.begin = at;
+      run.end = at + 1;
+      peak = std::max(peak, value);
     }
 
     void Flush()
     {
-      if (length >= minLength)
+      if (run.Empty())
+        return;
+
+      if (run.Extent() >= minLength)
       {
-        lowest = std::min(lowest, start);
-        highest = std::max(highest, start + length - 1);
+        if (!waiting.Empty() && run.begin - waiting.end <= maxGap)
+          joined.Append(waiting);
+        waiting = {};
+        joined.Append(run);
+        outermost.Append(run);
       }
-      length = 0;
+      else if (peak > shortRunLevel)
+      {
+        if (!joined.Empty() && run.begin - joined.end <= maxGap)
+        {
+          joined.Append(run);
+        }
+        else
+        {
+          if (!waiting.Empty() && run.begin - waiting.end > maxGap)
+            waiting = {};
+          waiting.Append(run);
+        }
+      }
+      run = {};
+      peak = 0;
     }
   };
 
   m_histogram.Reset();
-  BrightRuns runs{m_params.minRunLength, count};
+  BrightRuns runs{m_params.minRunLength, m_params.maxRunGap, m_threshold + m_params.margin};
 
   for (unsigned int i = 0; i < count; ++i)
   {
@@ -322,7 +371,7 @@ LineOutcome CDetector<T>::Classify(const LineSpec& line)
     m_histogram.Add(value);
 
     if (value > m_threshold)
-      runs.Extend(i);
+      runs.Extend(i, value);
     else
       runs.Flush();
   }
@@ -347,17 +396,22 @@ LineOutcome CDetector<T>::Classify(const LineSpec& line)
     return outcome;
   }
 
-  if (runs.lowest > runs.highest)
+  if (runs.outermost.Empty())
     return outcome; // nothing bright enough to be an overlay
 
-  const unsigned int extent = runs.highest - runs.lowest + 1;
+  // Grain and small lights in real picture join as well, but over more of the line than a logo.
+  const bool logoSized = static_cast<float>(runs.joined.Extent()) <=
+                         m_params.maxJoinedExtent * static_cast<float>(count);
+  const auto& overlay = logoSized ? runs.joined : runs.outermost;
+
+  const unsigned int extent = overlay.Extent();
   if (static_cast<float>(extent) >= m_params.overlaySuspectExtent * static_cast<float>(count))
     return outcome;
 
   m_remainder.Reset();
   for (unsigned int i = 0; i < count; ++i)
   {
-    if (i < runs.lowest || i > runs.highest)
+    if (i < overlay.begin || i >= overlay.end)
       m_remainder.Add(luma[i]);
   }
 
@@ -391,7 +445,9 @@ void CDetector<T>::Accumulate(const LineOutcome& outcome)
 template<typename T>
 EdgeMetrics CDetector<T>::MeasureEdge(const LineSpec& bar,
                                       const LineSpec& picture,
-                                      unsigned int thickness)
+                                      const LineSpec& outermost,
+                                      unsigned int thickness,
+                                      bool boxed)
 {
   EdgeMetrics metrics;
   metrics.thickness = thickness;
@@ -400,30 +456,70 @@ EdgeMetrics CDetector<T>::MeasureEdge(const LineSpec& bar,
 
   const CSampleLine<T> barLine = Luma(bar);
   const CSampleLine<T> pictureLine = Luma(picture);
-  const unsigned int count = std::min(barLine.Count(), pictureLine.Count());
+  const CSampleLine<T> outerLine = Luma(outermost);
+  const unsigned int count = std::min({barLine.Count(), pictureLine.Count(), outerLine.Count()});
   if (count == 0)
     return metrics;
 
-  m_histogram.Reset();
-  m_remainder.Reset();
   unsigned int stepped = 0;
-  for (unsigned int i = 0; i < count; ++i)
+  unsigned int compared = 0;
+  unsigned int reaching = 0;
+  const auto compare = [&](bool skipOverlay)
   {
-    const unsigned int barValue = barLine[i];
-    const unsigned int pictureValue = pictureLine[i];
-    m_histogram.Add(barValue);
-    m_remainder.Add(pictureValue);
-    if (pictureValue > barValue + m_params.margin)
-      ++stepped;
+    m_histogram.Reset();
+    m_remainder.Reset();
+    stepped = compared = reaching = 0;
+    for (unsigned int i = 0; i < count; ++i)
+    {
+      const unsigned int barValue = barLine[i];
+      const unsigned int pictureValue = pictureLine[i];
+      if (skipOverlay && barValue > m_threshold)
+      {
+        if (outerLine[i] > m_threshold)
+          ++reaching;
+        continue;
+      }
+
+      ++compared;
+      m_histogram.Add(barValue);
+      m_remainder.Add(pictureValue);
+      if (pictureValue > barValue + m_params.margin)
+        ++stepped;
+    }
+  };
+
+  const auto measure = [&]
+  {
+    const int barCeiling = static_cast<int>(m_histogram.Percentile(0.995));
+    const int pictureLevel = static_cast<int>(m_remainder.Percentile(0.9));
+    const int step = pictureLevel - barCeiling;
+
+    EdgeMetrics measured;
+    measured.thickness = thickness;
+    measured.measured = true;
+    measured.step = step > 0 ? static_cast<float>(step) / static_cast<float>(m_fullScale) : 0.0f;
+    measured.coverage = static_cast<float>(stepped) / static_cast<float>(compared);
+    return measured;
+  };
+
+  compare(false);
+  metrics = measure();
+
+  // A logo lying across the boundary says nothing about it, and leaves the rest of it sharp. Text
+  // on black does not, and has bars on both axes. More than a logo spans is no logo, and neither
+  // is what reaches the edge of the frame, as a ticker does.
+  if (!boxed)
+  {
+    compare(true);
+    const bool logoSized = static_cast<float>(count - compared) <=
+                           m_params.maxJoinedExtent * static_cast<float>(count);
+    if (logoSized && reaching < m_params.minRunLength && stepped * 2 > compared)
+    {
+      const EdgeMetrics rest = measure();
+      if (EdgeScore(rest) > EdgeScore(metrics))
+        metrics = rest;
+    }
   }
-
-  const int barCeiling = static_cast<int>(m_histogram.Percentile(0.995));
-  const int pictureLevel = static_cast<int>(m_remainder.Percentile(0.9));
-  const int step = pictureLevel - barCeiling;
-
-  metrics.measured = true;
-  metrics.step = step > 0 ? static_cast<float>(step) / static_cast<float>(m_fullScale) : 0.0f;
-  metrics.coverage = static_cast<float>(stepped) / static_cast<float>(count);
   return metrics;
 }
 
@@ -500,15 +596,27 @@ DetectionResult CDetector<T>::Run()
   const unsigned int leftBar = left - x0;
   const unsigned int rightBar = x1 - right;
 
+  const bool boxed = topBar + bottomBar > 0 && leftBar + rightBar > 0;
+
   // Top, bottom, left, right.
   const std::array<EdgeMetrics, 4> edges{
-      MeasureEdge(Row(top - 1, left, right), Row(top, left, right), topBar),
-      MeasureEdge(Row(bottom, left, right), Row(bottom - 1, left, right), bottomBar),
-      MeasureEdge(Column(left - 1, top, bottom), Column(left, top, bottom), leftBar),
-      MeasureEdge(Column(right, top, bottom), Column(right - 1, top, bottom), rightBar)};
+      MeasureEdge(Row(top - 1, left, right), Row(top, left, right), Row(y0, left, right), topBar,
+                  boxed),
+      MeasureEdge(Row(bottom, left, right), Row(bottom - 1, left, right), Row(y1 - 1, left, right),
+                  bottomBar, boxed),
+      MeasureEdge(Column(left - 1, top, bottom), Column(left, top, bottom), Column(x0, top, bottom),
+                  leftBar, boxed),
+      MeasureEdge(Column(right, top, bottom), Column(right - 1, top, bottom),
+                  Column(x1 - 1, top, bottom), rightBar, boxed)};
 
   result.confidence = Score(edges);
   return result;
+}
+
+template<typename T>
+float CDetector<T>::EdgeScore(const EdgeMetrics& edge) const
+{
+  return std::clamp(edge.step / m_params.edgeStepReference, 0.0f, 1.0f) * edge.coverage;
 }
 
 template<typename T>
@@ -540,9 +648,6 @@ float CDetector<T>::Score(const std::array<EdgeMetrics, 4>& edges) const
                                         asymmetry(edges[2].thickness, edges[3].thickness));
   const float symmetry = 1.0f - m_params.symmetryPenalty * worstAsymmetry;
 
-  const auto score = [this](const EdgeMetrics& edge)
-  { return std::clamp(edge.step / m_params.edgeStepReference, 0.0f, 1.0f) * edge.coverage; };
-
   float confidence = 1.0f;
   bool haveEvidence = false;
   if (m_barLines > 0)
@@ -554,7 +659,7 @@ float CDetector<T>::Score(const std::array<EdgeMetrics, 4>& edges) const
   {
     if (!edge.measured)
       continue;
-    confidence = haveEvidence ? std::min(confidence, score(edge)) : score(edge);
+    confidence = haveEvidence ? std::min(confidence, EdgeScore(edge)) : EdgeScore(edge);
     haveEvidence = true;
   }
 

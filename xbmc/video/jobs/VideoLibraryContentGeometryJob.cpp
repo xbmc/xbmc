@@ -122,8 +122,10 @@ bool CVideoLibraryContentGeometryJob::Work(CVideoDatabase& db)
 
     SetText(URIUtils::GetFileName(candidate.path));
 
+    // Read again, as the file may have been measured since the candidates were listed.
     const std::optional<ContentGeometryRecord> record{MeasureContentGeometry(
-        item, *identity, SamplingDepth::Normal, []() { return StopRequested() || IsBusy(); })};
+        item, *identity, SamplingDepth::Normal, []() { return StopRequested() || IsBusy(); },
+        db.GetStoredContentGeometry(candidate.idFile))};
     if (!record)
       continue; // abandoned, not finished - take this file again once whatever interrupted it stops
 

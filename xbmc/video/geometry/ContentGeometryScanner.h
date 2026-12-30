@@ -27,12 +27,14 @@ namespace KODI::VIDEO::GEOMETRY
 std::optional<FileIdentity> MeasurableIdentity(const CFileItem& item);
 
 //! \brief Sample \p item and produce the row to store. Nothing when sampling was abandoned; a
-//! file that could not be read gives a record with no ratios.
+//! file that could not be read gives the reading \p stored holds of it, or a record with no
+//! ratios.
 std::optional<ContentGeometryRecord> MeasureContentGeometry(
     const CFileItem& item,
     const FileIdentity& identity,
     SamplingDepth depth = SamplingDepth::Normal,
-    const std::function<bool()>& cancelled = {});
+    const std::function<bool()>& cancelled = {},
+    const std::optional<ContentGeometryRecord>& stored = {});
 
 //! \brief Measure the file \p item plays, unless something already has, and store it, under
 //! the busy dialog. Blocks, so the rectangle is known before the first frame. Skips a file with

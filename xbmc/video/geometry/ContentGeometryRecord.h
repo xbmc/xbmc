@@ -30,7 +30,7 @@ namespace KODI::VIDEO::GEOMETRY
 
 //! \brief Bumped when the detector changes its results. Older records read as STALE and stay
 //! usable.
-inline constexpr int CONTENT_GEOMETRY_ALGORITHM_VERSION{1};
+inline constexpr int CONTENT_GEOMETRY_ALGORITHM_VERSION{2};
 
 //! \brief Which file a stored measurement was taken from.
 struct FileIdentity
