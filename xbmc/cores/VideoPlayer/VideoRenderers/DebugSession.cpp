@@ -75,6 +75,11 @@ void CDebugSession::Add(const Second& second)
   // A kind counts once a second
   for (const CDebugVerdict::Problem& problem : second.problems)
     ++m_problemSeconds[static_cast<size_t>(problem.kind)];
+
+  if (second.checked)
+    ++m_checkedSeconds;
+  for (const std::string& failed : second.failedChecks)
+    ++m_failedSeconds[failed];
 }
 
 void CDebugSession::Pause()
@@ -120,5 +125,11 @@ std::vector<std::string> CDebugSession::GetSummary() const
                                      m_problemSeconds[i]);
   }
   lines.push_back(verdict);
+
+  std::string check = StringUtils::Format("summary: self-check of {}s, {} failed", m_checkedSeconds,
+                                          m_failedSeconds.size());
+  for (const auto& [failed, seconds] : m_failedSeconds)
+    check += StringUtils::Format(", {} for {}s", failed, seconds);
+  lines.push_back(check);
   return lines;
 }

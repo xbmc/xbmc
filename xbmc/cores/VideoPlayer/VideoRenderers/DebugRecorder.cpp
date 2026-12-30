@@ -166,7 +166,10 @@ void CDebugRecorder::Stop()
   }
   m_current.entries.emplace_back("# stopped at " + Stamp("%H:%M:%S"));
   for (const std::string& line : m_summary.GetSummary())
+  {
+    CLog::Log(LOGINFO, "CDebugRecorder: {}", line);
     m_current.entries.emplace_back("# " + line);
+  }
   m_summary.Reset();
   Dump(true);
   m_session = false;
@@ -189,6 +192,11 @@ void CDebugRecorder::AddSecond(const std::vector<std::string>& values,
   if (!m_recording)
     return;
   m_summary.Add(second);
+  for (const std::string& note : second.checkNotes)
+  {
+    CLog::Log(LOGINFO, "CDebugRecorder: self-check: {}", note);
+    AddNote("self-check: " + note);
+  }
   std::string row =
       StringUtils::Format("S,{:.1f}", Ms(std::chrono::steady_clock::now() - m_current.start));
   for (const std::string& value : values)

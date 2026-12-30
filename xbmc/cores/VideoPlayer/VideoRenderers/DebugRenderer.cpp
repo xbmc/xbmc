@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string_view>
 #include <tuple>
@@ -109,6 +110,7 @@ struct CDebugRenderer::TextImages
   // In the frame it was laid out for
   int bottom{0}; //!< the lowest row of the text at the top, 0 without
   int lowerTop{-1}; //!< the highest row of the text at the bottom, -1 without
+  std::vector<CRect> rects; //!< of its pieces
   bool changed{false}; //!< whether libass reported a change since the last layout handed over
   std::chrono::nanoseconds time{0};
 };
@@ -215,7 +217,12 @@ private:
       for (const ASS_Image* image = images; image; image = image->next)
       {
         if ((image->color & 0xFF) != 0xFF && image->w > 0 && image->h > 0)
+        {
           rows.push_back({image->dst_y, image->dst_y + image->h});
+          result->rects.emplace_back(
+              CPoint(static_cast<float>(image->dst_x), static_cast<float>(image->dst_y)),
+              CSize(static_cast<float>(image->w), static_cast<float>(image->h)));
+        }
       }
       std::tie(result->bottom, result->lowerTop) =
           GetTextExtents(std::move(rows), job->atTop, job->atBottom);
@@ -545,11 +552,19 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   const bool bottom = m_textPosition >= 2;
   std::vector<Line*> shown;
   std::vector<Line*> other;
+  std::vector<CDebugSelfCheck::Line> checked;
   for (Line& line : lines)
   {
     const bool selected = (advancedSettings->m_videoDebugLines & (1u << line.option)) ||
                           (m_alarm && line.option == VERDICT_LINE);
-    if (!selected || hidden(line))
+    if (!selected)
+      continue;
+    const bool hide = hidden(line);
+    if (m_recording && !line.text.empty())
+      checked.push_back(
+          {line.name, !hide,
+           line.name == "verdict" ? !m_verdict.GetProblems().empty() : isProblem(line)});
+    if (hide)
       continue;
     if (advancedSettings->m_videoDebugBottomLines & (1u << line.option))
       other.push_back(&line);
@@ -590,6 +605,31 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   add(shown, bottom, "");
   add(other, !bottom, OTHER_EDGE[m_textPosition]);
   SetLines(std::move(text));
+  SetCheckedLines(std::move(checked), now - m_lastMissed <= MISSED_TIME);
+}
+
+void CDebugRenderer::SetCheckedLines(std::vector<CDebugSelfCheck::Line> lines, bool missedRefreshes)
+{
+  if (!m_recording)
+    return;
+  const auto& advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  auto& graphs = m_checkInput.graphs;
+  graphs[CDebugSelfCheck::CORES].enabled = m_coreGraph != CDebugCoreUsage::Graph::OFF;
+  graphs[CDebugSelfCheck::FRAMES].enabled = m_systemGraph;
+  graphs[CDebugSelfCheck::SYNC].enabled = m_showSyncGraph;
+  graphs[CDebugSelfCheck::NETWORK].enabled = m_showNetworkGraph;
+  graphs[CDebugSelfCheck::BUFFERS].enabled = m_showBufferGraph;
+  graphs[CDebugSelfCheck::PICTURES].enabled = m_showPictureGraph;
+  graphs[CDebugSelfCheck::THREADS].enabled = m_showThreadGraph;
+  m_checkInput.lines = std::move(lines);
+  m_checkInput.alarm = m_alarm;
+  m_checkInput.hideLines = advancedSettings->m_videoDebugHideLines;
+  m_checkInput.verdictProblems = advancedSettings->m_videoDebugVerdictProblems;
+  m_checkInput.memoryInCpuGraph = advancedSettings->m_videoDebugCpuGraphMemory;
+  m_checkInput.heatNotShown =
+      m_coreGraph != CDebugCoreUsage::Graph::HISTORY && m_systemInfo.GetThermalStatus() > 0;
+  m_checkInput.missedRefreshes = missedRefreshes;
+  m_checkInput.secondsChosen = advancedSettings->m_videoDebugGraphicsMinutes * 60;
 }
 
 void CDebugRenderer::SetInfo(DEBUG_INFO_VIDEO& video, DEBUG_INFO_RENDER& render)
@@ -637,12 +677,29 @@ void CDebugRenderer::FillRecord(KODI::DEBUG_FRAME_TIME::FrameRecord& record) con
     record.layout = *m_lastLayout;
 }
 
-CDebugSession::Second CDebugRenderer::GetRecordSecond() const
+CDebugSession::Second CDebugRenderer::GetRecordSecond()
 {
   CDebugSession::Second second;
   second.lateFrames = m_systemInfo.GetLateFrames();
   second.slowestFrameMs = m_systemInfo.GetSlowestFrame();
   second.problems = m_verdict.GetProblems();
+
+  // There are no graphics outside of the fullscreen video, and not all right after opening
+  if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() &&
+      std::chrono::steady_clock::now() - m_opened > 2 * GRAPHICS_START_TIME)
+  {
+    m_checkInput.text = m_overlayRenderer.TextRects();
+    m_checkInput.threads.clear();
+    if (const auto threads = m_threadUsage.GetEntries(); threads && m_showThreadGraph)
+      std::ranges::transform(*threads, std::back_inserter(m_checkInput.threads),
+                             &CDebugThreadUsage::Entry::name);
+    CDebugSelfCheck::Result result = m_selfCheck.Check(m_checkInput);
+    second.checked = true;
+    second.failedChecks = std::move(result.failed);
+    second.checkNotes = std::move(result.notes);
+  }
+  for (CDebugSelfCheck::GraphState& graph : m_checkInput.graphs)
+    graph.drawn = false;
   return second;
 }
 
@@ -689,6 +746,8 @@ CDebugRenderer::GraphicsLayout CDebugRenderer::PrepareGraphics(const CRect& view
       std::min(advancedSettings->m_videoDebugGraphicsMinutes * 60, maxPlotWidth / axis.pixels),
       static_cast<int>(MIN_PLOT_WIDTH * std::max(scale, 0.7f)) / axis.pixels);
   axis.seconds = std::clamp(axis.seconds, 1, static_cast<int>(DebugTimeAxis::MAX_SECONDS));
+  m_checkInput.secondsShown = axis.seconds;
+  m_checkInput.pixels = axis.pixels;
   if (m_coreGraph != CDebugCoreUsage::Graph::OFF)
   {
     const auto start = std::chrono::steady_clock::now();
@@ -758,20 +817,23 @@ void CDebugRenderer::RenderGraphics(const CRect& view, const GraphicsLayout& lay
     height += graphic.Height() > 0.0f ? graphic.Height() + margin : 0.0f;
 
   float y = layout.bottom ? view.y2 - height : view.y1 + margin;
-  const auto render = [&](const auto& graphic, const CSize& size)
+  const auto render = [&](const auto& graphic, const CSize& size, CDebugSelfCheck::Graph id)
   {
     if (size.Width() <= 0.0f)
       return;
-    graphic.RenderAt({layout.right ? view.x2 - margin - size.Width() : view.x1 + margin, y});
+    const CPoint position(layout.right ? view.x2 - margin - size.Width() : view.x1 + margin, y);
+    graphic.RenderAt(position);
+    m_checkInput.graphs[id].rect = CRect(position - view.P1(), size);
+    m_checkInput.graphs[id].drawn |= graphic.Redrew();
     y += size.Height() + margin;
   };
-  render(m_coreUsage, layout.cores);
-  render(m_systemInfo, layout.frames);
-  render(m_syncGraph, layout.sync);
-  render(m_networkGraph, layout.network);
-  render(m_bufferGraph, layout.buffers);
-  render(m_pictureGraph, layout.pictures);
-  render(m_threadGraph, layout.threads);
+  render(m_coreUsage, layout.cores, CDebugSelfCheck::CORES);
+  render(m_systemInfo, layout.frames, CDebugSelfCheck::FRAMES);
+  render(m_syncGraph, layout.sync, CDebugSelfCheck::SYNC);
+  render(m_networkGraph, layout.network, CDebugSelfCheck::NETWORK);
+  render(m_bufferGraph, layout.buffers, CDebugSelfCheck::BUFFERS);
+  render(m_pictureGraph, layout.pictures, CDebugSelfCheck::PICTURES);
+  render(m_threadGraph, layout.threads, CDebugSelfCheck::THREADS);
 }
 
 void CDebugRenderer::Render(CRect& src, CRect& dst, CRect& view)
@@ -788,6 +850,10 @@ void CDebugRenderer::Render(CRect& src, CRect& dst, CRect& view)
   m_graphBytes = 0;
   m_coresVisible = m_framesVisible = m_syncVisible = m_networkVisible = false;
   m_buffersVisible = m_picturesVisible = m_threadsVisible = false;
+  for (CDebugSelfCheck::GraphState& graph : m_checkInput.graphs)
+    graph.rect = {};
+  // Counted from the view's top left corner, as the text is
+  m_checkInput.screen = CRect(0.0f, 0.0f, view.Width(), view.Height());
   bool redrawn = false;
   if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() && !m_alarm)
   {
@@ -903,6 +969,7 @@ void CDebugRenderer::CRenderer::Render(int idx, float depth)
       m_textLowerTop = none || m_ready->lowerTop < 0
                            ? 1.0f
                            : static_cast<float>(m_ready->lowerTop) / rOpts.frameHeight;
+      m_textRects = std::move(m_ready->rects);
       if (m_ready->Empty())
       {
         m_text.reset();
@@ -952,6 +1019,7 @@ void CDebugRenderer::CRenderer::ResetText()
   m_textDropped = false;
   m_textBottom = 0.0f;
   m_textLowerTop = 1.0f;
+  m_textRects.clear();
 }
 
 std::optional<std::chrono::nanoseconds> CDebugRenderer::CRenderer::TakeLayoutTime()

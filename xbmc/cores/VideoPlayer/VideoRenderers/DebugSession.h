@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -45,6 +46,9 @@ public:
     std::optional<float> syncErrorMs;
     float correctedMs{0.0f}; //!< the error of the last correction
     std::vector<CDebugVerdict::Problem> problems;
+    bool checked{false}; //!< by CDebugSelfCheck
+    std::vector<std::string> failedChecks;
+    std::vector<std::string> checkNotes; //!< for the log and the recording
   };
 
   void Add(const Second& second);
@@ -81,4 +85,6 @@ private:
   float m_largestSyncErrorMs{0.0f};
   int m_fineSeconds{0};
   std::array<int, static_cast<size_t>(CDebugVerdict::Kind::COUNT)> m_problemSeconds{};
+  int m_checkedSeconds{0};
+  std::map<std::string, int> m_failedSeconds; //!< by failed check
 };

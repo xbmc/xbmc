@@ -16,6 +16,7 @@
 #include "DebugInfo.h"
 #include "DebugNetworkGraph.h"
 #include "DebugPictureGraph.h"
+#include "DebugSelfCheck.h"
 #include "DebugSession.h"
 #include "DebugSyncGraph.h"
 #include "DebugSystemInfo.h"
@@ -57,11 +58,16 @@ public:
   }
   void Flush();
   //! Sample everything for the recording, also what isn't shown
-  void SetRecording(bool recording) { m_recording = recording; }
+  void SetRecording(bool recording)
+  {
+    m_recording = recording;
+    m_selfCheck.Reset();
+  }
   //! Once a second while recording: the system, frame and thread values as "name=value"
   const std::vector<std::string>& GetRecordValues() const { return m_recordValues; }
-  //! What the last second adds to the recording's summary, as far as the overlay knows it
-  CDebugSession::Second GetRecordSecond() const;
+  //! What the last second adds to the recording's summary, as far as the overlay knows it. Checks
+  //! the overlay, so only once a second.
+  CDebugSession::Second GetRecordSecond();
   //! Add the overlay's parts of the last Render() to the recorded frame
   void FillRecord(KODI::DEBUG_FRAME_TIME::FrameRecord& record) const;
   //! Text without libass override tags such as colours
@@ -93,6 +99,8 @@ protected:
     float TextBottom() const { return m_textBottom; }
     //! Where the text at the bottom starts, as a share of the frame's height, 1 without
     float TextLowerTop() const { return m_textLowerTop; }
+    //! The pieces of the shown text, in the frame's pixels
+    const std::vector<CRect>& TextRects() const { return m_textRects; }
     //! How long libass took for the text that Render() last put on screen, once per layout
     std::optional<std::chrono::nanoseconds> TakeLayoutTime();
 
@@ -120,6 +128,7 @@ protected:
     unsigned int m_textWaited{0}; //!< frames the new text has waited for a frame without graphics
     float m_textBottom{0.0f};
     float m_textLowerTop{1.0f};
+    std::vector<CRect> m_textRects;
   };
 
   CRenderer m_overlayRenderer;
@@ -176,6 +185,9 @@ protected:
   bool m_showFrameGraph{false};
   bool m_recording{false};
   std::vector<std::string> m_recordValues;
+  CDebugSelfCheck m_selfCheck;
+  //! The lines as of the last SetInfo() and the graphics as of the last Render()
+  CDebugSelfCheck::Input m_checkInput;
 
 private:
   //! Where the graphics except the frame size graph go, stacked in the configured corner
@@ -196,6 +208,8 @@ private:
   //! Draw those graphics again and upload them where they changed
   GraphicsLayout PrepareGraphics(const CRect& view);
   void RenderGraphics(const CRect& view, const GraphicsLayout& layout);
+  //! What the self-check needs to know about the lines
+  void SetCheckedLines(std::vector<CDebugSelfCheck::Line> lines, bool missedRefreshes);
   //! Give libass the lines, unless they are the ones it already has
   void SetLines(std::vector<std::string> lines);
 
