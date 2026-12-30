@@ -24,6 +24,9 @@ title msys2
 
 SETLOCAL EnableDelayedExpansion
 
+:: a module path inherited from PowerShell 7 prevents Windows PowerShell from loading Get-FileHash
+set "PSModulePath="
+
 PUSHD %~dp0\..\..\..
 SET WORKSPACE=%CD%
 POPD
