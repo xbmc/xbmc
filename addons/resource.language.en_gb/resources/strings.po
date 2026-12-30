@@ -25679,7 +25679,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#39743"
-msgid "Graphic of the CPU usage and clock speed per core: the current values as bars, or the last minute as a history. The clock is white and in GHz, on Linux and Android."
+msgid "Graphic of the CPU usage and clock speed per core: the current values as bars, or the last minutes as a history. The clock is white and in GHz, on Linux and Android."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25699,7 +25699,7 @@ msgstr ""
 
 #: system/settings/settings.xml
 msgctxt "#39752"
-msgid "Graphic of the frame times over the last minute, below the CPU graphic."
+msgid "Graphic of the frame times over the last minutes, below the CPU graphic."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -25924,7 +25924,7 @@ msgstr ""
 #. Help text for setting "A/V sync graphic" of label #39791
 #: system/settings/settings.xml
 msgctxt "#39792"
-msgid "Graphic of how far the audio was ahead of the picture (above 0) or behind it over the last minute, below the frame time graphic. The dashed lines are the limit from which Kodi corrects it, a red line is a correction."
+msgid "Graphic of how far the audio was ahead of the picture (above 0) or behind it over the last minutes, below the frame time graphic. The dashed lines are the limit from which Kodi corrects it, a red line is a correction. Below it is how the pictures meet the screen's refreshes, where jumps matter."
 msgstr ""
 
 #. Option of the settings "Lines" and "Lines at the bottom": what goes to the audio device
@@ -25941,7 +25941,7 @@ msgstr ""
 #. Help text for setting "Network graphic" of label #39794
 #: system/settings/settings.xml
 msgctxt "#39795"
-msgid "Graphic of how full the cache was (blue) and how fast the file was delivered over the last minute, below the A/V sync graphic. The dashed line is the file's average bitrate. Only for files that are read through the cache."
+msgid "Graphic of how full the cache was (blue) and how fast the file was delivered over the last minutes, below the A/V sync graphic. The dashed line is the file's average bitrate. Only for files that are read through the cache."
 msgstr ""
 
 #. Option of the settings "Lines" and "Lines at the bottom": names what is wrong with playback, if anything
@@ -25986,10 +25986,62 @@ msgstr ""
 #. Help text for setting "Hide lines shown as graphics" of label #39802
 #: system/settings/settings.xml
 msgctxt "#39803"
-msgid "Hides the lines Cores, System, Frames and Network while a graphic shows their values. System is only hidden with the memory in the CPU graphic. A line comes back while it is about a playback problem."
+msgid "Hides the lines Cores, System, Frames, Network and VSync while a graphic shows their values. System is only hidden with the memory in the CPU graphic. A line comes back while it is about a playback problem."
 msgstr ""
 
-#empty strings from id 39804 to 39899
+#: system/settings/settings.xml
+msgctxt "#39806"
+msgid "Graphics: pixels per second"
+msgstr ""
+
+#. Help text for setting "Graphics: pixels per second" of label #39806
+#: system/settings/settings.xml
+msgctxt "#39807"
+msgid "How far the curves of the CPU, frame time, A/V sync and network graphics move every second, in pixels of the screen. With more pixels, the graphics get wider or show less time."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39808"
+msgid "Graphics: time shown"
+msgstr ""
+
+#. Help text for setting "Graphics: time shown" of label #39808
+#: system/settings/settings.xml
+msgctxt "#39809"
+msgid "How much time the CPU, frame time, A/V sync and network graphics show. They are at most a third of the screen wide, and show less if there is no room for it."
+msgstr ""
+
+#. Option of the setting "Graphics: time shown"
+#: system/settings/settings.xml
+msgctxt "#39810"
+msgid "1 minute"
+msgstr ""
+
+#. Option of the setting "Graphics: time shown"
+#: system/settings/settings.xml
+msgctxt "#39811"
+msgid "2 minutes"
+msgstr ""
+
+#. Option of the setting "Graphics: time shown"
+#: system/settings/settings.xml
+msgctxt "#39812"
+msgid "4 minutes"
+msgstr ""
+
+#. Option of the setting "Graphics: time shown"
+#: system/settings/settings.xml
+msgctxt "#39813"
+msgid "8 minutes"
+msgstr ""
+
+#. Option of the setting "Graphics: time shown"
+#: system/settings/settings.xml
+msgctxt "#39814"
+msgid "15 minutes"
+msgstr ""
+
+#empty strings from id 39815 to 39899
 
 #. List formatting: pattern used to join a list of exactly two items, e.g. "A and B"
 #. STR_LIST_AND_TWO

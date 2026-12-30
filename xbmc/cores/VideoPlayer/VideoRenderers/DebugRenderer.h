@@ -136,7 +136,10 @@ protected:
   //! Whether the last Render() put these graphics on screen
   bool m_coresVisible{false};
   bool m_framesVisible{false};
+  bool m_syncVisible{false};
   bool m_networkVisible{false};
+  int m_missedRefreshes{0};
+  std::chrono::steady_clock::time_point m_lastMissed;
   std::chrono::steady_clock::time_point m_opened;
   std::chrono::nanoseconds m_graphicsTime{0}; //!< of the last Render()
   //! Of the frame size, CPU and frame time graphics in the last Render(), each drawn and uploaded

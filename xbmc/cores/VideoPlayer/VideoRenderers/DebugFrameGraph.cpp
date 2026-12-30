@@ -8,6 +8,7 @@
 
 #include "DebugFrameGraph.h"
 
+#include "DebugCanvas.h"
 #include "DebugEvents.h"
 #include "DebugFrameTime.h"
 #include "ServiceBroker.h"
@@ -43,42 +44,21 @@ constexpr double LOG_MAX = 4e6;
 constexpr unsigned int SWEEP_GAP = 16;
 constexpr double AUDIO_BAND_SPLIT = 0.78; //!< share of the height for the video in band mode
 
-//! 5x7 pixel glyphs for the grid labels, one row per entry, bit 4 is the left column
-constexpr std::string_view GLYPH_CHARS = "0123456789.kBMbs/";
-constexpr int GLYPH_WIDTH = 5;
-constexpr int GLYPH_HEIGHT = 7;
-constexpr std::array<std::array<uint8_t, GLYPH_HEIGHT>, 17> GLYPHS = {{
-    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},
-    {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
-    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F},
-    {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
-    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02},
-    {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
-    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E},
-    {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
-    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E},
-    {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C},
-    {0x10, 0x10, 0x12, 0x14, 0x18, 0x14, 0x12},
-    {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E},
-    {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11},
-    {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x1E},
-    {0x00, 0x00, 0x0E, 0x10, 0x0E, 0x01, 0x1E},
-    {0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10},
-}};
-//! The longest grid label, e.g. "1000 kB"
-constexpr int LABEL_CHARS = 8;
-
-//! Size of one glyph pixel, 2 on a 1080p screen
+//! The unit of the sizes around the labels, 2 on a 1080p screen
 int FontSize(unsigned int width)
 {
   return std::max(1, static_cast<int>(width / 960));
 }
 
+std::shared_ptr<const CDebugFont> LabelFont(unsigned int width)
+{
+  return CDebugFont::Get(8 * FontSize(width));
+}
+
 //! Width of the grid labels and their boxes, including the space before them
 int LabelColumns(unsigned int width)
 {
-  return (LABEL_CHARS * (GLYPH_WIDTH + 1) + 6) * FontSize(width);
+  return 54 * FontSize(width);
 }
 
 std::string FormatSize(double bytes)
@@ -686,8 +666,7 @@ std::optional<CDebugFrameGraph::Strongest> CDebugFrameGraph::FindStrongest() con
       strongest.start =
           static_cast<int>((m_frames.count - frames.size() + strongest.end + 1 - window) % m_width);
       const int end = strongest.start + static_cast<int>(window) - 1;
-      const int labelWidth =
-          static_cast<int>(strongest.label.size()) * (GLYPH_WIDTH + 1) * font + font;
+      const int labelWidth = LabelFont(m_width)->Width(strongest.label) + font;
       const int centre = (strongest.start + end) / 2;
       const int edge = m_sweep ? 0 : static_cast<int>(m_frames.count % m_width);
       const int onScreen = ((centre - edge) % w + w) % w;
@@ -981,32 +960,29 @@ void CDebugFrameGraph::Draw(
 
   const int font = FontSize(m_width);
   // A dark box behind a label keeps it readable over the dots
+  const auto labelFont = LabelFont(m_width);
   const auto text = [&](int left, int top, const std::string& label)
   {
-    const int labelWidth = static_cast<int>(label.size()) * (GLYPH_WIDTH + 1) * font + font;
-    for (int y = top - font; y < top + (GLYPH_HEIGHT + 1) * font; ++y)
+    const int labelWidth = labelFont->Width(label) + font;
+    for (int y = top - font; y < top + labelFont->Height() + font; ++y)
       for (int x = left - font; x < left + labelWidth; ++x)
         put((x % w + w) % w, y, COLOR_BACKDROP_LABEL);
 
-    int x = left;
-    for (const char c : label)
-    {
-      const auto glyph = GLYPH_CHARS.find(c);
-      for (int row = 0; glyph != std::string_view::npos && row < GLYPH_HEIGHT; ++row)
-        for (int col = 0; col < GLYPH_WIDTH; ++col)
-          if (GLYPHS[glyph][row] & (0x10 >> col))
-            for (int dy = 0; dy < font; ++dy)
-              for (int dx = 0; dx < font; ++dx)
-                put(((x + col * font + dx) % w + w) % w, top + row * font + dy, COLOR_GRID_LABEL);
-      x += (GLYPH_WIDTH + 1) * font;
-    }
+    labelFont->Draw(label, left, top,
+                    [&](int x, int y, uint8_t coverage)
+                    {
+                      const uint32_t alpha = (COLOR_GRID_LABEL >> 24) * coverage / 255;
+                      put((x % w + w) % w, y,
+                          CDebugCanvas::Blend(COLOR_BACKDROP_LABEL,
+                                              (COLOR_GRID_LABEL & 0x00FFFFFF) | (alpha << 24)));
+                    });
   };
 
   // The labels stay at the left edge of the screen, which in scroll mode is the oldest column
   const int labelX = (m_sweep ? 0 : static_cast<int>(m_frames.count % m_width)) + 4 * font;
   for (const double size : gridSizes)
   {
-    const int top = toY(size) - (GLYPH_HEIGHT + 2) * font;
+    const int top = toY(size) - labelFont->Height() - 2 * font;
     if (top >= 0)
       text(labelX, top, FormatSize(size));
   }
@@ -1016,7 +992,7 @@ void CDebugFrameGraph::Draw(
   if (strongest)
   {
     const int peak = toY(strongest->sum / static_cast<double>(window));
-    const bool above = peak - 14 * font >= 0;
+    const bool above = peak - labelFont->Height() - 7 * font >= 0;
     const int bracketY = above ? peak - 4 * font : peak + 1 + 4 * font;
     const int tickY = above ? bracketY + 2 * font : bracketY - 2 * font;
     const int end = strongest->start + static_cast<int>(window) - 1;
@@ -1028,7 +1004,8 @@ void CDebugFrameGraph::Draw(
       vline((strongest->start + t) % w, y, tickY, COLOR_AVERAGE);
       vline((end - t) % w, y, tickY, COLOR_AVERAGE);
     }
-    text(strongest->labelLeft, above ? bracketY - 9 * font : bracketY + 2 * font, strongest->label);
+    text(strongest->labelLeft,
+         above ? bracketY - labelFont->Height() - 2 * font : bracketY + 2 * font, strongest->label);
   }
 
   if (m_sweep && count > 0)

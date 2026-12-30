@@ -225,6 +225,8 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     bool m_videoDebugHideLines; //!< the lines whose values a graphic shows
     int m_videoDebugGraphicsPosition; //!< as m_videoDebugTextPosition
     int m_videoDebugGraphicsSize; //!< in %
+    int m_videoDebugGraphicsPixels; //!< of the screen, per second
+    int m_videoDebugGraphicsMinutes;
     float m_videoDefaultLatency;
     float m_videoDefaultHdrExtraLatency;
     bool m_DXVACheckCompatibility;

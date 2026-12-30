@@ -64,16 +64,16 @@ void CDebugNetworkGraph::Update(const DEBUG_INFO_NETWORK& network,
   const double rate = network.stalledSeconds > 0.0 ? 0.0 : network.rate;
   m_history.push_back({static_cast<float>(std::clamp(cacheLevel, 0.0, 1.0)),
                        static_cast<float>(rate * 8 / 1e6), events});
-  if (m_history.size() > CDebugPlot::HISTORY_SAMPLES)
+  if (m_history.size() > DebugTimeAxis::MAX_SECONDS)
     m_history.erase(m_history.begin());
   m_changed = true;
 }
 
-CSize CDebugNetworkGraph::Prepare(const CRect& view, float size, float maxScale, float maxHeight)
+CSize CDebugNetworkGraph::Prepare(float scale, const DebugTimeAxis& axis, float maxHeight)
 {
   if (m_history.empty())
     return {};
-  return m_plot.Prepare(view, size, maxScale, maxHeight, m_changed,
+  return m_plot.Prepare(scale, axis, maxHeight, CDebugCanvas::PLOT_HEIGHT, m_changed,
                         [this]() -> CDebugPlot::DrawFunction
                         {
                           return [history = m_history,
@@ -100,8 +100,10 @@ void CDebugNetworkGraph::Draw(CDebugPlot::Canvas& canvas,
   canvas.Header(StringUtils::Format("Cache {:.0f}%", history.back().level * 100),
                 fileRate > 0.0f ? StringUtils::Format("{:.0f} of {:.0f} Mb/s", fileRate, rate)
                                 : StringUtils::Format("{:.0f} Mb/s", rate));
+  canvas.Plot(0.0f, CDebugCanvas::PLOT_HEIGHT);
+  const size_t first = canvas.First(history.size());
 
-  for (size_t i = 1; i < history.size(); ++i)
+  for (size_t i = first + 1; i < history.size(); ++i)
     canvas.Area(i, history.size(), history[i - 1].level, history[i].level, COLOR_CACHE);
 
   float top = RANGE * fileRate;
@@ -113,11 +115,13 @@ void CDebugNetworkGraph::Draw(CDebugPlot::Canvas& canvas,
   else
   {
     // Without the file's average, e.g. for live streams, the fastest second is the top
-    top = std::max(1.0f, std::ranges::max_element(history, {}, &Sample::rate)->rate);
+    top = std::max(
+        1.0f,
+        std::ranges::max_element(history.begin() + first, history.end(), {}, &Sample::rate)->rate);
   }
   canvas.Label(1.0f, StringUtils::Format("{:.0f}", top));
 
-  for (size_t i = 0; i < history.size(); ++i)
+  for (size_t i = first; i < history.size(); ++i)
   {
     if (history[i].events)
       canvas.Mark(i, history.size(), KODI::DEBUG_EVENTS::Color(history[i].events));
@@ -127,11 +131,12 @@ void CDebugNetworkGraph::Draw(CDebugPlot::Canvas& canvas,
   {
     const float rate = share * top;
     if (rate < fileRate)
-      return CDebugPlot::COLOR_HIGH;
-    return rate < TIGHT * fileRate ? CDebugPlot::COLOR_MEDIUM : CDebugPlot::COLOR_LOW;
+      return CDebugCanvas::COLOR_HIGH;
+    return rate < TIGHT * fileRate ? CDebugCanvas::COLOR_MEDIUM : CDebugCanvas::COLOR_LOW;
   };
-  for (size_t i = 0; i < history.size(); ++i)
-    canvas.Curve(i, history.size(), i > 0, i > 0 ? std::min(history[i - 1].rate / top, 1.0f) : 0.0f,
+  for (size_t i = first; i < history.size(); ++i)
+    canvas.Curve(i, history.size(), i > first,
+                 i > first ? std::min(history[i - 1].rate / top, 1.0f) : 0.0f,
                  std::min(history[i].rate / top, 1.0f), color);
 
   // How many times faster the source is than the file needs, up to the top of the plot
@@ -146,7 +151,7 @@ void CDebugNetworkGraph::Draw(CDebugPlot::Canvas& canvas,
 
   // The slowest second. It is 0 before the first measurement and while the source is stalled.
   size_t slowest = history.size();
-  for (size_t i = 0; i < history.size(); ++i)
+  for (size_t i = first; i < history.size(); ++i)
   {
     if (history[i].rate > 0.0f &&
         (slowest == history.size() || history[i].rate < history[slowest].rate))

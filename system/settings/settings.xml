@@ -2963,6 +2963,30 @@
             <formatlabel>14047</formatlabel>
           </control>
         </setting>
+        <setting id="playerdebug.graphicspixels" type="integer" label="39806" help="39807">
+          <level>3</level>
+          <default>1</default>
+          <constraints>
+            <minimum>1</minimum>
+            <step>1</step>
+            <maximum>5</maximum>
+          </constraints>
+          <control type="spinner" format="integer" />
+        </setting>
+        <setting id="playerdebug.graphicsminutes" type="integer" label="39808" help="39809">
+          <level>3</level>
+          <default>8</default>
+          <constraints>
+            <options>
+              <option label="39810">1</option>
+              <option label="39811">2</option>
+              <option label="39812">4</option>
+              <option label="39813">8</option>
+              <option label="39814">15</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
         <setting id="playerdebug.graphicsposition" type="integer" label="39734" help="39735">
           <level>3</level>
           <default>1</default>

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "DebugCanvas.h"
 #include "DebugDrawThread.h"
 #include "utils/Geometry.h"
 
@@ -37,7 +38,7 @@ public:
   {
     OFF,
     BARS, //!< one bar per core with its current usage
-    HISTORY, //!< usage of each core over the last minute
+    HISTORY, //!< usage of each core over the last minutes
   };
 
   explicit CDebugCoreUsage(CDebugDrawThread& drawThread);
@@ -52,9 +53,10 @@ public:
   void Update(Graph graph, bool memory, int lateFrames, int thermalStatus);
   //! e.g. "#0 78%  #1 64%  (total 71%)", empty if not available
   std::string GetSummary() const;
-  //! Draw the graphic at size (1 = normal) on the draw thread if it changed, fitting it into view,
-  //! and upload it once drawn. Returns its size on screen, empty if there is nothing to show.
-  CSize Prepare(const CRect& view, Graph graph, float size);
+  //! Draw the graphic at scale, 1 being for a 1080 pixel high screen, on the draw thread if it
+  //! changed, smaller if it doesn't fit into view otherwise, and upload it once drawn. Returns its
+  //! size on screen, empty if there is nothing to show.
+  CSize Prepare(const CRect& view, Graph graph, float scale, const DebugTimeAxis& axis);
   //! Whether the last Prepare() uploaded a newly drawn graphic
   bool Redrew() const { return m_redrew; }
   //! How long the draw thread took to draw what the last Prepare() uploaded
@@ -79,7 +81,7 @@ private:
     int id{0};
     //! The top of the clock's curve: the highest one if known, or else the highest one seen
     float maxClock{0.0f};
-    std::vector<Sample> samples; //!< oldest first, at most one minute
+    std::vector<Sample> samples; //!< oldest first
   };
   //! In GB
   struct Memory
@@ -94,6 +96,10 @@ private:
   static bool HasClocks(const std::vector<Core>& cores);
   //! Runs on the draw thread, from the m_draw* copies into m_pixels
   void Draw(Graph graph, float scale);
+  void DrawBars(CDebugCanvas& canvas) const;
+  void DrawHistory(CDebugCanvas& canvas) const;
+  //! The memory now: Kodi at the bottom, everything else, and what is free at the top, in GB
+  void DrawMemoryBar(CDebugCanvas& canvas, int x, int top, int bottom) const;
 
   CDebugDrawThread& m_drawThread;
   CDebugDrawJob m_job;
@@ -103,6 +109,7 @@ private:
   std::vector<int> m_drawLate;
   std::vector<int> m_drawHeat;
   int m_drawTotal{0};
+  DebugTimeAxis m_drawAxis;
   unsigned int m_drawWidth{0};
   unsigned int m_drawHeight{0};
 
@@ -119,9 +126,9 @@ private:
   std::chrono::steady_clock::time_point m_lastUpdate;
   std::chrono::steady_clock::time_point m_nextSample;
   std::vector<Core> m_history;
-  std::vector<Memory> m_memory; //!< oldest first, at most one minute, empty if not shown
-  std::vector<int> m_late; //!< late frames per sample, oldest first, at most one minute
-  std::vector<int> m_heat; //!< thermal status, oldest first, at most one minute, empty if not known
+  std::vector<Memory> m_memory; //!< oldest first, empty if not shown
+  std::vector<int> m_late; //!< late frames per sample, oldest first
+  std::vector<int> m_heat; //!< thermal status, oldest first, empty if not known
   int m_lateFrames{0}; //!< the counter at the last sample
   int m_total{0};
   bool m_changed{false};

@@ -24,6 +24,20 @@ struct DEBUG_INFO_AUDIO_SYNC
   float correctedMs{0.0f}; //!< the error of the last correction
 };
 
+//! How the pictures meet the screen's refreshes
+struct DEBUG_INFO_VSYNC
+{
+  //! The pictures' distance to the refreshes in ms, averaged over about a second, which the player
+  //! evens out. Empty if the refresh rate is no multiple of the frame rate.
+  std::optional<float> offsetMs;
+  float refreshMs{0.0f}; //!< the time between two refreshes
+  float latencyMs{0.0f}; //!< until a picture is on screen
+  // Of the clock that follows the refreshes, if playback is synchronised to them
+  double refreshRate{0.0}; //!< 0 without that clock
+  double clockSpeed{0.0}; //!< 1 is normal
+  int missed{0}; //!< refreshes since playback started
+};
+
 //! The speeds are in bytes per second and 0 if not known
 struct DEBUG_INFO_NETWORK
 {
@@ -80,6 +94,7 @@ struct DEBUG_INFO_PLAYER
   double cacheTime{0.0}; //!< seconds of playback in the cache
   uint32_t readRate{0}; //!< average read rate in bytes per second, 0 if not known
   DEBUG_INFO_AUDIO_SYNC audioSync;
+  DEBUG_INFO_VSYNC vsyncState;
   // For the network line
   uint64_t sourceBytes{0}; //!< read from the file's source, 0 without a file cache
   uint64_t sourceTimedBytes{0}; //!< the part of them that tells the speed

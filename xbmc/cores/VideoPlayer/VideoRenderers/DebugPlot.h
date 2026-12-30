@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "DebugCanvas.h"
 #include "DebugDrawThread.h"
 #include "utils/Geometry.h"
 
@@ -22,30 +23,38 @@
 class CTexture;
 
 /*!
- * \brief A small graphic of the last minute for the player debug overlay, with a line of text above
- * a plot. It is drawn on the draw thread and uploaded into the texture that isn't shown.
+ * \brief A small graphic for the player debug overlay, with a line of text above one or more plots
+ * of the last minutes. It is drawn on the draw thread and uploaded into the texture that isn't
+ * shown.
  */
 class CDebugPlot
 {
 public:
-  static constexpr size_t HISTORY_SAMPLES = 60;
-
-  static constexpr uint32_t COLOR_TEXT = 0xFFE6E6E6;
-  static constexpr uint32_t COLOR_LOW = 0xFF3DDC84;
-  static constexpr uint32_t COLOR_MEDIUM = 0xFFFFB547;
-  static constexpr uint32_t COLOR_HIGH = 0xFFE5484D;
-  static constexpr uint32_t COLOR_LINE = 0xE6FFFFFF;
-
   //! The pixels while they are drawn. Values are placed in the plot as a share of its height.
-  class Canvas
+  class Canvas : public CDebugCanvas
   {
   public:
-    Canvas(std::vector<uint32_t>& pixels, unsigned int width, unsigned int height, float scale);
+    Canvas(std::vector<uint32_t>& pixels,
+           unsigned int width,
+           unsigned int height,
+           float scale,
+           const DebugTimeAxis& axis);
 
-    //! Text above the plot, at its left and right end
+    //! Text above the plots, at the graphic's left and right end
     void Header(const std::string& left, const std::string& right);
+    //! Text below the plots
+    void Footer(const std::string& left, const std::string& right);
+    //! Go on with a plot at top below the header, for a 1080 pixel high screen
+    void Plot(float top, float height);
     //! Text beside the plot, at the height of a value
     void Label(float share, const std::string& text);
+    //! Two lines of text beside the plot
+    void Labels(const std::string& first, const std::string& second, uint32_t color);
+    //! Two lines of text where the bar would be
+    void Values(const std::string& first, const std::string& second);
+    //! Text over the plot, at the oldest samples or in the middle
+    void Current(const std::string& text);
+    void Note(const std::string& text);
     void Line(float share, uint32_t color);
     void DashedLine(float share);
     //! A line from top to bottom through a sample of count, the newest being at the right edge
@@ -64,26 +73,21 @@ public:
     void Bar(float share, const std::string& text, uint32_t color);
     //! The area below that curve
     void Area(size_t index, size_t count, float from, float to, uint32_t color);
+    //! The oldest sample of count that is shown
+    size_t First(size_t count) const { return m_axis.First(count); }
 
   private:
-    int Px(float value) const;
     int Y(float share) const;
-    int X(size_t index, size_t count) const;
-    void Fill(int x1, int y1, int x2, int y2, uint32_t color);
-    void Text(int x, int y, const std::string& text);
-    int TextWidth(const std::string& text) const;
+    int X(size_t index, size_t count) const { return m_plotX + m_axis.X(index, count); }
 
-    std::vector<uint32_t>& m_pixels;
-    int m_width;
-    int m_height;
-    float m_scale;
-    int m_font;
+    DebugTimeAxis m_axis;
+    int m_graphicWidth;
+    int m_graphicHeight;
     int m_padding;
-    int m_textHeight;
     int m_plotX;
     int m_plotWidth;
-    int m_top;
-    int m_bottom;
+    int m_top{0};
+    int m_bottom{0};
     int m_line; //!< thickness of the curve
   };
   using DrawFunction = std::function<void(Canvas&)>;
@@ -91,14 +95,15 @@ public:
   explicit CDebugPlot(CDebugDrawThread& drawThread);
   ~CDebugPlot();
 
-  //! Draw the graphic at size (1 = normal) on the draw thread if changed is set, which is reset
-  //! then, at most at maxScale (0 for no limit) to line up with the graphics above, and at most
-  //! maxHeight high, and upload it once drawn. Returns its size on screen.
+  //! Draw the graphic at scale, 1 being for a 1080 pixel high screen, on the draw thread if changed
+  //! is set, which is reset then, smaller if it is higher than maxHeight otherwise, and upload it
+  //! once drawn. Returns its size on screen.
+  //! plotsHeight: of everything below the header, for a 1080 pixel high screen
   //! draw: makes the function to draw with, which runs on the draw thread and so needs copies
-  CSize Prepare(const CRect& view,
-                float size,
-                float maxScale,
+  CSize Prepare(float scale,
+                const DebugTimeAxis& axis,
                 float maxHeight,
+                float plotsHeight,
                 bool& changed,
                 const std::function<DrawFunction()>& draw);
   //! Whether the last Prepare() uploaded a newly drawn graphic
@@ -115,6 +120,7 @@ private:
   std::vector<uint32_t> m_pixels;
   unsigned int m_drawnWidth{0};
   unsigned int m_drawnHeight{0};
+  DebugTimeAxis m_drawnAxis;
 
   unsigned int m_width{0};
   unsigned int m_height{0};

@@ -41,8 +41,12 @@ using namespace OVERLAY;
 
 namespace
 {
-//! Space around the CPU and frame time graphics, for a 1080 pixel high screen
-constexpr float GRAPHICS_MARGIN = 8.0f;
+//! A graphic with a plot is at least this wide for its text, for a 1080 pixel high screen
+constexpr float MIN_PLOT_WIDTH = 120.0f;
+//! And at most this share of the screen
+constexpr float MAX_GRAPHICS_WIDTH = 1.0f / 3.0f;
+//! For this long after missed refreshes, the VSync line stays
+constexpr auto MISSED_TIME = std::chrono::seconds(10);
 //! After opening, until every graphic had the time for its first measurement
 constexpr auto GRAPHICS_START_TIME = std::chrono::seconds(3);
 //! Its value in the playerdebug.lines options
@@ -393,7 +397,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   m_systemGraph = advancedSettings->m_videoDebugSystemGraph;
   m_showSyncGraph = advancedSettings->m_videoDebugSyncGraph;
   if (m_showSyncGraph)
-    m_syncGraph.Update(info.audioSync);
+    m_syncGraph.Update(info.audioSync, info.vsyncState);
   m_showNetworkGraph = advancedSettings->m_videoDebugNetworkGraph;
   if (m_showNetworkGraph)
     m_networkGraph.Update(info.networkState, info.cacheLevel);
@@ -480,7 +484,11 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
 
   // What a graphic shows needs no line, unless the line is about a problem. A graphic can also be
   // missing, e.g. without room for it, but not yet right after the overlay opened.
-  const bool opening = std::chrono::steady_clock::now() - m_opened < GRAPHICS_START_TIME;
+  const auto now = std::chrono::steady_clock::now();
+  const bool opening = now - m_opened < GRAPHICS_START_TIME;
+  if (info.vsyncState.missed > m_missedRefreshes)
+    m_lastMissed = now;
+  m_missedRefreshes = info.vsyncState.missed;
   const auto hidden = [&](const Line& line)
   {
     const auto shown = [&](bool enabled, bool visible) { return enabled && (visible || opening); };
@@ -493,7 +501,9 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
           (line.name == "system" && cpuGraph && advancedSettings->m_videoDebugCpuGraphMemory &&
            heatShown) ||
           (line.name == "frames" && shown(m_systemGraph, m_framesVisible)) ||
-          (line.name == "network" && shown(m_showNetworkGraph, m_networkVisible))))
+          (line.name == "network" && shown(m_showNetworkGraph, m_networkVisible)) ||
+          (line.name == "vsync" && shown(m_showSyncGraph, m_syncVisible) &&
+           now - m_lastMissed > MISSED_TIME)))
       return false;
     return std::ranges::none_of(m_verdict.GetProblems(),
                                 [&line](const CDebugVerdict::Problem& problem)
@@ -633,25 +643,33 @@ CDebugRenderer::GraphicsLayout CDebugRenderer::PrepareGraphics(const CRect& view
   GraphicsLayout layout;
   layout.right = (corner & 1) != 0;
   layout.bottom = (corner & 2) != 0;
-  float scale = 0.0f;
+  float scale = std::max(view.Height() / 1080.0f, 0.5f) * size;
+  // The seconds have a fixed width in pixels, so the time shown gives the graphics' width
+  DebugTimeAxis axis;
+  axis.pixels = std::max(1, advancedSettings->m_videoDebugGraphicsPixels);
+  const int maxPlotWidth =
+      static_cast<int>(view.Width() * MAX_GRAPHICS_WIDTH) - CDebugCanvas::Width(scale, {0, 0});
+  axis.seconds = std::max(
+      std::min(advancedSettings->m_videoDebugGraphicsMinutes * 60, maxPlotWidth / axis.pixels),
+      static_cast<int>(MIN_PLOT_WIDTH * std::max(scale, 0.7f)) / axis.pixels);
+  axis.seconds = std::clamp(axis.seconds, 1, static_cast<int>(DebugTimeAxis::MAX_SECONDS));
   if (m_coreGraph != CDebugCoreUsage::Graph::OFF)
   {
     const auto start = std::chrono::steady_clock::now();
-    layout.cores = m_coreUsage.Prepare(view, m_coreGraph, size);
+    layout.cores = m_coreUsage.Prepare(view, m_coreGraph, scale, axis);
     m_cpuTime = std::chrono::steady_clock::now() - start;
     m_cpuDraw = m_coreUsage.DrawTime();
     m_cpuDrawCpu = m_coreUsage.DrawCpuTime();
-    scale = m_coreUsage.GetScale();
+    if (m_coreUsage.GetScale() > 0.0f)
+      scale = m_coreUsage.GetScale();
   }
-  const float baseScale = std::max(view.Height() / 1080.0f, 0.5f) * size;
-  // The frame times line up with the CPU graphic above them and share its margins
-  layout.margin = GRAPHICS_MARGIN * (scale > 0.0f ? scale : baseScale);
+  // The others line up with the CPU graphic above them and share its margins
+  layout.margin = CDebugCanvas::MARGIN * scale;
   if (m_systemGraph)
   {
     const float used = layout.cores.Height() > 0.0f ? layout.cores.Height() + layout.margin : 0.0f;
     const auto start = std::chrono::steady_clock::now();
-    layout.frames =
-        m_systemInfo.Prepare(view, size, scale, view.Height() - used - 2 * layout.margin);
+    layout.frames = m_systemInfo.Prepare(scale, axis, view.Height() - used - 2 * layout.margin);
     m_framesTime = std::chrono::steady_clock::now() - start;
     m_framesDraw = m_systemInfo.DrawTime();
     m_framesDrawCpu = m_systemInfo.DrawCpuTime();
@@ -662,8 +680,7 @@ CDebugRenderer::GraphicsLayout CDebugRenderer::PrepareGraphics(const CRect& view
     for (const CSize& above : {layout.cores, layout.frames, layout.sync})
       used += above.Height() > 0.0f ? above.Height() + layout.margin : 0.0f;
     const auto start = std::chrono::steady_clock::now();
-    const CSize shown =
-        graphic.Prepare(view, size, scale, view.Height() - used - 2 * layout.margin);
+    const CSize shown = graphic.Prepare(scale, axis, view.Height() - used - 2 * layout.margin);
     // Counted with the frame time graphic
     m_framesTime += std::chrono::steady_clock::now() - start;
     return shown;
@@ -678,6 +695,7 @@ CDebugRenderer::GraphicsLayout CDebugRenderer::PrepareGraphics(const CRect& view
                    (layout.network.Width() > 0.0f && m_networkGraph.Redrew());
   m_coresVisible = layout.cores.Width() > 0.0f;
   m_framesVisible = layout.frames.Width() > 0.0f;
+  m_syncVisible = layout.sync.Width() > 0.0f;
   m_networkVisible = layout.network.Width() > 0.0f;
   return layout;
 }
@@ -715,7 +733,7 @@ void CDebugRenderer::Render(CRect& src, CRect& dst, CRect& view)
   m_graphDrawCpu = m_cpuDrawCpu = m_framesDrawCpu = {};
   m_graphRects = 0;
   m_graphBytes = 0;
-  m_coresVisible = m_framesVisible = m_networkVisible = false;
+  m_coresVisible = m_framesVisible = m_syncVisible = m_networkVisible = false;
   bool redrawn = false;
   if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo())
   {

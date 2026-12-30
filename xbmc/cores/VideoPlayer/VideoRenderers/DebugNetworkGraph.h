@@ -34,7 +34,7 @@ public:
               double cacheLevel,
               Clock::time_point now = Clock::now());
   //! See CDebugPlot::Prepare(), empty if there is nothing to show, e.g. without a file cache
-  CSize Prepare(const CRect& view, float size, float maxScale, float maxHeight);
+  CSize Prepare(float scale, const DebugTimeAxis& axis, float maxHeight);
   bool Redrew() const { return m_plot.Redrew(); }
   void RenderAt(const CPoint& position) const { m_plot.RenderAt(position); }
   //! Free the samples, pixels and textures, e.g. when the overlay is closed

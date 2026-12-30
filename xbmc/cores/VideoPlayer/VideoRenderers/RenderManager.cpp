@@ -837,7 +837,17 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
           {
             info.vsync += StringUtils::Format("VSync: refresh:{:.3f} missed:{} speed:{:.3f}%",
                                               refreshrate, missedvblanks, clockspeed * 100);
+            info.vsyncState.refreshRate = refreshrate;
+            info.vsyncState.clockSpeed = clockspeed;
+            info.vsyncState.missed = missedvblanks;
           }
+
+          DEBUG_INFO_VSYNC& vsync = info.vsyncState;
+          if (m_clockSync.m_enabled)
+            vsync.offsetMs = static_cast<float>(m_clockSync.m_syncOffset / 1000);
+          if (const float fps = CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS(); fps > 0)
+            vsync.refreshMs = 1000.0f / fps;
+          vsync.latencyMs = static_cast<float>(m_displayLatency / DVD_TIME_BASE * 1000);
 
           // Fed in FrameMove(), which runs on the render thread too
           info.cadence = m_debugCadence.GetSummary();
@@ -1128,7 +1138,8 @@ void CRenderManager::UpdateRecording()
       "system={} "
       "frames={} "
       "textsize={}% "
-      "textpos={} hidelines={} graphicssize={}% graphicspos={}",
+      "textpos={} hidelines={} graphicssize={}% graphicspos={} "
+      "graphicspixels={} graphicsminutes={}",
       advancedSettings->m_videoDebugLines, advancedSettings->m_videoDebugGraph.load(),
       advancedSettings->m_videoDebugGraphLogScale ? "log" : "lin",
       advancedSettings->m_videoDebugGraphSweep ? "sweep" : "scroll",
@@ -1141,7 +1152,8 @@ void CRenderManager::UpdateRecording()
       advancedSettings->m_videoDebugSystem, advancedSettings->m_videoDebugFrames,
       advancedSettings->m_videoDebugTextSize, advancedSettings->m_videoDebugTextPosition,
       advancedSettings->m_videoDebugHideLines, advancedSettings->m_videoDebugGraphicsSize,
-      advancedSettings->m_videoDebugGraphicsPosition);
+      advancedSettings->m_videoDebugGraphicsPosition, advancedSettings->m_videoDebugGraphicsPixels,
+      advancedSettings->m_videoDebugGraphicsMinutes);
 
   if (m_debugMediaPath.empty())
     return;

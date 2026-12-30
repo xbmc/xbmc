@@ -6,6 +6,7 @@ set(SOURCES BaseRenderer.cpp
             RenderFlags.cpp
             RenderManager.cpp
             DebugCadence.cpp
+            DebugCanvas.cpp
             DebugCoreUsage.cpp
             DebugDrawThread.cpp
             DebugFrameTime.cpp
@@ -33,6 +34,7 @@ set(HEADERS BaseRenderer.h
             RenderInfo.h
             RenderManager.h
             DebugCadence.h
+            DebugCanvas.h
             DebugCoreUsage.h
             DebugDrawThread.h
             DebugEvents.h

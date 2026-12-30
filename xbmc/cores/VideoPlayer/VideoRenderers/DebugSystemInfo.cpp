@@ -43,19 +43,14 @@ constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
 // Two thirds of a second after the Threads line and a third after the Cores line, see
 // DebugThreadUsage.cpp
 constexpr auto SAMPLE_PHASE = std::chrono::milliseconds(667);
-constexpr size_t HISTORY_SAMPLES = 60;
 #if defined(TARGET_ANDROID)
 // Android returns NaN for the thermal headroom if it is asked for more often
 constexpr auto HEADROOM_INTERVAL = std::chrono::seconds(10);
 #endif
 
-constexpr uint32_t COLOR_BACKDROP = 0xAA000000;
-constexpr uint32_t COLOR_TRACK = 0x26FFFFFF;
-constexpr uint32_t COLOR_TEXT = 0xFFE6E6E6;
-constexpr uint32_t COLOR_LOW = 0xFF3DDC84;
-constexpr uint32_t COLOR_MEDIUM = 0xFFFFB547;
-constexpr uint32_t COLOR_HIGH = 0xFFE5484D;
-constexpr uint32_t COLOR_LINE = 0xE6FFFFFF;
+constexpr uint32_t COLOR_LOW = CDebugCanvas::COLOR_LOW;
+constexpr uint32_t COLOR_MEDIUM = CDebugCanvas::COLOR_MEDIUM;
+constexpr uint32_t COLOR_HIGH = CDebugCanvas::COLOR_HIGH;
 constexpr uint32_t COLOR_GPU = 0xFF3F8CFF;
 constexpr uint32_t COLOR_MAX = 0x30FFFFFF;
 
@@ -64,56 +59,6 @@ constexpr std::string_view ASS_LOW = "{\\c&H84DC3D&}";
 constexpr std::string_view ASS_MEDIUM = "{\\c&H47B5FF&}";
 constexpr std::string_view ASS_HIGH = "{\\c&H4D48E5&}";
 constexpr std::string_view ASS_RESET = "{\\c}";
-
-// Sizes for a 1080 pixel high screen
-constexpr float MARGIN = 8.0f;
-constexpr float PADDING = 12.0f;
-// Laid out like the CPU cores history above it, two rows high
-constexpr float PLOT_WIDTH = 300.0f;
-constexpr float PLOT_HEIGHT = 96.0f;
-constexpr float TOTAL_WIDTH = 48.0f;
-
-//! 5x7 pixel digits, '.', '%' and the letters of the heading, one row per entry, bit 4 is the left column
-constexpr std::string_view GLYPH_CHARS = "0123456789.%maxslte";
-constexpr int GLYPH_WIDTH = 5;
-constexpr int GLYPH_HEIGHT = 7;
-constexpr std::array<std::array<uint8_t, GLYPH_HEIGHT>, 19> GLYPHS = {{
-    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
-    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
-    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
-    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
-    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}, {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03},
-    {0x00, 0x00, 0x1A, 0x15, 0x15, 0x15, 0x15}, {0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F},
-    {0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11}, {0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E},
-    {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}, {0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06},
-    {0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E},
-}};
-constexpr float FONT = 2.0f;
-// The text doesn't get smaller than one pixel per dot, so a smaller graphic has no room for it
-constexpr float MIN_SCALE = 0.15f;
-constexpr float LABEL_WIDTH = 3 * (GLYPH_WIDTH + 1) * FONT;
-
-uint32_t Blend(uint32_t dst, uint32_t src)
-{
-  const uint32_t a = src >> 24;
-  if (a == 0xFF)
-    return src;
-
-  const uint32_t da = dst >> 24;
-  const uint32_t outA = a + da * (255 - a) / 255;
-  if (outA == 0)
-    return 0;
-
-  uint32_t out = outA << 24;
-  for (int shift = 0; shift < 24; shift += 8)
-  {
-    const uint32_t s = (src >> shift) & 0xFF;
-    const uint32_t d = (dst >> shift) & 0xFF;
-    out |= ((s * a + d * da * (255 - a) / 255) / outA) << shift;
-  }
-  return out;
-}
 
 //! Share of the frame budget: up to 60% is fine, up to 90% tight, above that frames drop
 uint32_t BudgetColor(float ms, float budgetMs)
@@ -389,7 +334,7 @@ void CDebugSystemInfo::Update(bool timeFrames)
   if (frames.frames > 0)
   {
     m_history.push_back(m_current);
-    if (m_history.size() > HISTORY_SAMPLES)
+    if (m_history.size() > DebugTimeAxis::MAX_SECONDS)
       m_history.erase(m_history.begin());
     m_changed = true;
   }
@@ -573,24 +518,23 @@ std::string CDebugSystemInfo::GetBackgroundSummary() const
                              m_layoutMaxMs, drawing(0), drawing(1), drawing(2));
 }
 
-CSize CDebugSystemInfo::Prepare(const CRect& view, float size, float maxScale, float maxHeight)
+CSize CDebugSystemInfo::Prepare(float scale, const DebugTimeAxis& axis, float maxHeight)
 {
   m_scale = 0.0f;
   m_redrew = false;
   m_drawTime = {};
   m_drawCpu = {};
-  if (m_history.empty() || m_budgetMs <= 0.0f || view.IsEmpty())
+  if (m_history.empty() || m_budgetMs <= 0.0f)
     return {};
 
-  const float width = 4 * PADDING + LABEL_WIDTH + PLOT_WIDTH + TOTAL_WIDTH;
-  const float height = 2.5f * PADDING + GLYPH_HEIGHT * FONT + PLOT_HEIGHT;
-  const float scale =
-      std::min({maxScale > 0.0f ? maxScale : std::max(view.Height() / 1080.0f, 0.5f) * size,
-                (view.Width() - 2 * MARGIN) / width, maxHeight / height});
-  if (scale < MIN_SCALE)
+  constexpr float height =
+      2 * CDebugCanvas::PADDING + CDebugCanvas::HEADER_HEIGHT + CDebugCanvas::PLOT_HEIGHT;
+  scale = std::min(scale, maxHeight / height);
+  if (scale < CDebugCanvas::MIN_SCALE)
     return {};
-  const auto w = static_cast<unsigned int>(std::lround(width * scale));
+  const auto w = static_cast<unsigned int>(CDebugCanvas::Width(scale, axis));
   const auto h = static_cast<unsigned int>(std::lround(height * scale));
+  m_changed = m_changed || axis != m_drawAxis;
 
   // A finished drawing goes to the texture that isn't shown, unless the size changed since
   if (m_job.TakeDone() && m_drawWidth == m_width && m_drawHeight == m_height && m_textures[0])
@@ -638,6 +582,7 @@ CSize CDebugSystemInfo::Prepare(const CRect& view, float size, float maxScale, f
     m_redrawDue = false;
     m_drawHistory = m_history;
     m_drawBudgetMs = m_budgetMs;
+    m_drawAxis = axis;
     m_drawWidth = w;
     m_drawHeight = h;
     m_job.Start(m_drawThread, [this, scale] { Draw(scale); });
@@ -710,93 +655,26 @@ void CDebugSystemInfo::Reset()
 
 void CDebugSystemInfo::Draw(float scale)
 {
-  const int w = static_cast<int>(m_drawWidth);
-  const int h = static_cast<int>(m_drawHeight);
-  const auto px = [scale](float value) { return static_cast<int>(std::lround(value * scale)); };
-  const int font = std::max(1, px(FONT));
+  CDebugCanvas canvas(m_pixels, m_drawWidth, m_drawHeight, scale);
+  const auto px = [&canvas](float value) { return canvas.Px(value); };
+  const int padding = px(CDebugCanvas::PADDING);
+  const int gap = px(CDebugCanvas::GAP);
+  const int line = canvas.Thickness(1.0f);
+  const int textHeight = canvas.TextHeight();
+  const int plotX = 2 * padding + px(CDebugCanvas::LABEL_WIDTH);
+  const int plotWidth = m_drawAxis.Width();
+  const int top = px(CDebugCanvas::PADDING + CDebugCanvas::HEADER_HEIGHT);
+  const int bottom = static_cast<int>(m_drawHeight) - padding;
+  const size_t count = m_drawHistory.size();
+  const size_t first = m_drawAxis.First(count);
 
-  m_pixels.assign(static_cast<size_t>(w) * h, COLOR_BACKDROP);
-
-  // Most areas are filled over the same background, so the last blend can usually be reused
-  uint32_t lastDst = 0;
-  uint32_t lastColor = 0;
-  uint32_t lastBlend = 0;
-  const auto fill = [&](int x1, int y1, int x2, int y2, uint32_t color)
-  {
-    for (int y = std::max(y1, 0); y < std::min(y2, h); ++y)
-    {
-      uint32_t* const row = m_pixels.data() + static_cast<size_t>(y) * w;
-      const int from = std::max(x1, 0);
-      const int to = std::min(x2, w);
-      // An opaque colour simply replaces the pixels
-      if ((color >> 24) == 0xFF)
-      {
-        std::fill(row + from, row + std::max(from, to), color);
-        continue;
-      }
-      for (int x = from; x < to; ++x)
-      {
-        uint32_t& pixel = row[x];
-        if (pixel != lastDst || color != lastColor)
-        {
-          lastDst = pixel;
-          lastColor = color;
-          lastBlend = Blend(pixel, color);
-        }
-        pixel = lastBlend;
-      }
-    }
-  };
-  const auto textWidth = [&](const std::string& text)
-  { return static_cast<int>(text.size()) * (GLYPH_WIDTH + 1) * font - font; };
-  const auto text = [&](int x, int y, const std::string& str, uint32_t color = COLOR_TEXT)
-  {
-    for (const char c : str)
-    {
-      const auto glyph = GLYPH_CHARS.find(c);
-      if (glyph != std::string_view::npos)
-      {
-        for (int row = 0; row < GLYPH_HEIGHT; ++row)
-          for (int col = 0; col < GLYPH_WIDTH; ++col)
-            if (GLYPHS[glyph][row] & (0x10 >> col))
-              fill(x + col * font, y + row * font, x + (col + 1) * font, y + (row + 1) * font,
-                   color);
-      }
-      x += (GLYPH_WIDTH + 1) * font;
-    }
-  };
-  const auto dashedLine = [&](int x1, int x2, int y)
-  {
-    const int dash = std::max(1, px(6.0f));
-    const int gap = std::max(1, px(4.0f));
-    const int thickness = std::max(1, px(1.5f));
-    for (int x = x1; x < x2; x += dash + gap)
-      fill(x, y, std::min(x + dash, x2), y + thickness, COLOR_LINE);
-  };
-
-  const auto outline = [&](int x1, int y1, int x2, int y2)
-  {
-    const int t = std::max(1, px(2.0f));
-    fill(x1, y1, x2, y1 + t, COLOR_TEXT);
-    fill(x1, y2 - t, x2, y2, COLOR_TEXT);
-    fill(x1, y1, x1 + t, y2, COLOR_TEXT);
-    fill(x2 - t, y1, x2, y2, COLOR_TEXT);
-  };
-
-  const int padding = px(PADDING);
-  const int textHeight = GLYPH_HEIGHT * font;
-  const int plotX = padding + px(LABEL_WIDTH) + padding;
-  const int totalWidth = px(TOTAL_WIDTH);
-  const int plotWidth = w - plotX - padding - totalWidth - padding;
-  const int top = padding + textHeight + padding / 2;
-  const int bottom = h - padding;
-
-  // The slowest frame and the late frames of the last minute
+  // The slowest frame and the late frames of the time shown
   float slowestMs = 0.0f;
-  uint32_t slowestColor = COLOR_TEXT;
+  uint32_t slowestColor = CDebugCanvas::COLOR_TEXT;
   int late = 0;
-  for (const Sample& sample : m_drawHistory)
+  for (size_t i = first; i < count; ++i)
   {
+    const Sample& sample = m_drawHistory[i];
     late += sample.late;
     if (sample.maxMs > slowestMs)
     {
@@ -804,61 +682,50 @@ void CDebugSystemInfo::Draw(float scale)
       slowestColor = BudgetColor(sample.maxMs, sample.budgetMs);
     }
   }
-  text(padding, padding, StringUtils::Format("max {:.0f} ms", slowestMs), slowestColor);
-  const std::string lateText = StringUtils::Format("late {}", late);
-  text(w - padding - textWidth(lateText), padding, lateText, late > 0 ? COLOR_HIGH : COLOR_TEXT);
+  canvas.Text(padding, padding, StringUtils::Format("max {:.0f} ms", slowestMs), slowestColor);
+  canvas.TextRight(static_cast<int>(m_drawWidth) - padding, padding,
+                   StringUtils::Format("late {}", late),
+                   late > 0 ? COLOR_HIGH : CDebugCanvas::COLOR_TEXT);
 
-  fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
+  canvas.Fill(plotX, top, plotX + plotWidth, bottom, CDebugCanvas::COLOR_TRACK);
 
   // The scale ends at twice the frame budget, so the budget is in the middle
   const float rangeMs = 2 * m_drawBudgetMs;
-  const auto toY = [&](float ms, int rangeTop)
+  const auto toY = [&](float ms)
   {
-    return bottom - static_cast<int>(
-                        std::lround((bottom - rangeTop) * std::clamp(ms / rangeMs, 0.0f, 1.0f)));
+    return bottom -
+           static_cast<int>(std::lround((bottom - top) * std::clamp(ms / rangeMs, 0.0f, 1.0f)));
   };
-  // Newest sample at the right edge, interpolated between seconds like the CPU history
-  const auto sampleX = [&](size_t index)
-  {
-    return static_cast<int>(
-        std::lround(static_cast<float>(index + HISTORY_SAMPLES - m_drawHistory.size()) *
-                    (plotWidth - 1) / static_cast<float>(HISTORY_SAMPLES - 1)));
-  };
+  // Interpolated between seconds like the CPU history
   const auto at = [&](float position, float Sample::* value)
   {
-    const auto index = std::min(static_cast<size_t>(position), m_drawHistory.size() - 1);
+    const auto index = std::min(static_cast<size_t>(position), count - 1);
     const float fraction = position - static_cast<float>(index);
     const float from = m_drawHistory[index].*value;
-    return index + 1 < m_drawHistory.size()
-               ? from + (m_drawHistory[index + 1].*value - from) * fraction
-               : from;
+    return index + 1 < count ? from + (m_drawHistory[index + 1].*value - from) * fraction : from;
   };
   int prevY = -1;
   int prevGpuY = -1;
-  for (int x = 0; x < plotWidth; ++x)
+  for (int x = std::max(m_drawAxis.X(0, count), 0); x < plotWidth; ++x)
   {
-    const float position = static_cast<float>(x) * (HISTORY_SAMPLES - 1) /
-                               static_cast<float>(std::max(plotWidth - 1, 1)) -
-                           static_cast<float>(HISTORY_SAMPLES - m_drawHistory.size());
-    if (position < 0.0f)
-      continue;
+    const float position = std::max(m_drawAxis.Position(x, count), 0.0f);
     const float average = at(position, &Sample::averageMs);
-    const int y = toY(average, top);
+    const int y = toY(average);
     const uint32_t color = BudgetColor(average, at(position, &Sample::budgetMs));
     // The slowest frame of each second as a light band above the average
-    fill(plotX + x, toY(at(position, &Sample::maxMs), top), plotX + x + 1, y, COLOR_MAX);
-    fill(plotX + x, y, plotX + x + 1, bottom, (COLOR_LOW & 0x00FFFFFF) | 0x5A000000);
+    canvas.Fill(plotX + x, toY(at(position, &Sample::maxMs)), plotX + x + 1, y, COLOR_MAX);
+    canvas.Fill(plotX + x, y, plotX + x + 1, bottom, (COLOR_LOW & 0x00FFFFFF) | 0x5A000000);
     const int fromY = prevY < 0 ? y : prevY;
-    fill(plotX + x, std::min(fromY, y), plotX + x + 1, std::max(fromY, y) + px(2.0f), color);
+    canvas.Fill(plotX + x, std::min(fromY, y), plotX + x + 1, std::max(fromY, y) + line, color);
     prevY = y;
 
     const float gpu = at(position, &Sample::gpuMs);
     if (gpu >= 0.0f)
     {
-      const int gpuY = toY(gpu, top);
+      const int gpuY = toY(gpu);
       const int fromGpuY = prevGpuY < 0 ? gpuY : prevGpuY;
-      fill(plotX + x, std::min(fromGpuY, gpuY), plotX + x + 1, std::max(fromGpuY, gpuY) + px(2.0f),
-           COLOR_GPU);
+      canvas.Fill(plotX + x, std::min(fromGpuY, gpuY), plotX + x + 1,
+                  std::max(fromGpuY, gpuY) + line, COLOR_GPU);
       prevGpuY = gpuY;
     }
     else
@@ -866,37 +733,37 @@ void CDebugSystemInfo::Draw(float scale)
   }
 
   // Events as lines through the second they happened in
-  for (size_t i = 0; i < m_drawHistory.size(); ++i)
+  for (size_t i = first; i < count; ++i)
   {
     if (m_drawHistory[i].events)
     {
-      const int x = plotX + sampleX(i);
-      fill(x, top, x + std::max(1, px(2.0f)), bottom,
-           KODI::DEBUG_EVENTS::Color(m_drawHistory[i].events));
+      const int x = plotX + m_drawAxis.X(i, count);
+      canvas.Fill(x, top, x + line, bottom, KODI::DEBUG_EVENTS::Color(m_drawHistory[i].events));
     }
   }
 
-  dashedLine(plotX, plotX + plotWidth, toY(m_drawBudgetMs, top));
-  // The budget in ms above its line, at the left where the oldest samples are
-  const std::string budget = StringUtils::Format("{:.1f}", m_drawBudgetMs);
-  text(plotX + font, toY(m_drawBudgetMs, top) - textHeight - font, budget);
+  const int budgetY = toY(m_drawBudgetMs);
+  canvas.DashedLine(plotX, plotX + plotWidth, budgetY);
+  canvas.TextRight(plotX - padding / 2, budgetY - textHeight / 2,
+                   StringUtils::Format("{:.1f}", m_drawBudgetMs));
 
   // A red dot where the slowest frame of a second missed the budget, i.e. a frame was dropped
-  const int dot = std::max(2, px(3.0f));
-  for (size_t i = 0; i < m_drawHistory.size(); ++i)
+  const int dot = std::max(2, px(2.0f));
+  for (size_t i = first; i < count; ++i)
   {
     if (m_drawHistory[i].overBudget == 0)
       continue;
     // Kept inside the plot, also for frames beyond the top of the scale
-    const int x = std::clamp(plotX + sampleX(i), plotX + dot, plotX + plotWidth - dot);
-    const int y = std::clamp(toY(m_drawHistory[i].maxMs, top), top + dot, bottom - dot);
-    fill(x - dot, y - dot, x + dot, y + dot, COLOR_HIGH);
+    const int x = std::clamp(plotX + m_drawAxis.X(i, count), plotX + dot, plotX + plotWidth - dot);
+    const int y = std::clamp(toY(m_drawHistory[i].maxMs), top + dot, bottom - dot);
+    canvas.Fill(x - dot, y - dot, x + dot, y + dot, COLOR_HIGH);
   }
 
   // How busy the last second was, like the CPU total: the GPU where it can be timed, otherwise
   // the render thread
   const int x = plotX + plotWidth + padding;
-  const int barTop = top + textHeight + font;
+  const int right = x + px(CDebugCanvas::BAR_WIDTH);
+  const int barTop = top + textHeight + gap;
   const Sample& last = m_drawHistory.back();
   const float percent = last.gpuPercent >= 0.0f ? last.gpuPercent : last.busyPercent;
   if (percent < 0.0f)
@@ -904,10 +771,9 @@ void CDebugSystemInfo::Draw(float scale)
   const int currentTop =
       bottom -
       static_cast<int>(std::lround((bottom - barTop) * std::clamp(percent / 100, 0.0f, 1.0f)));
-  fill(x, barTop, x + totalWidth, bottom, COLOR_TRACK);
-  fill(x, currentTop, x + totalWidth, bottom, BudgetColor(percent, 100.0f));
-  outline(x, currentTop, x + totalWidth, bottom);
-  const std::string value = StringUtils::Format("{:.0f}%", percent);
-  text(x + (totalWidth - textWidth(value)) / 2, std::max(currentTop - textHeight - font, top),
-       value);
+  canvas.Fill(x, barTop, right, bottom, CDebugCanvas::COLOR_TRACK);
+  canvas.Fill(x, currentTop, right, bottom, BudgetColor(percent, 100.0f));
+  canvas.Outline(x, currentTop, right, bottom);
+  canvas.TextCentered(x, right, std::max(currentTop - textHeight - gap, top),
+                      StringUtils::Format("{:.0f}%", percent));
 }

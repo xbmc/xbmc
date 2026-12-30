@@ -9,7 +9,6 @@
 #include "DebugSyncGraph.h"
 
 #include "DebugEvents.h"
-#include "DebugInfo.h"
 #include "DebugInterval.h"
 #include "utils/StringUtils.h"
 
@@ -27,14 +26,25 @@ constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
 constexpr auto SAMPLE_PHASE = std::chrono::milliseconds(200);
 
 constexpr uint32_t COLOR_ZERO = 0x73FFFFFF;
+constexpr uint32_t COLOR_VSYNC = 0xFF3F8CFF;
 
 // The scale and colours when audio is resampled, which has no limit for corrections
 constexpr float DEFAULT_LIMIT_MS = 50.0f;
 // The plot goes this far beyond the limit
 constexpr float RANGE = 1.5f;
+
+// The two plots and the line of text for the clock below them, for a 1080 pixel high screen
+constexpr float AUDIO_HEIGHT = 44.0f;
+constexpr float VSYNC_TOP = AUDIO_HEIGHT + 6.0f;
+constexpr float VSYNC_HEIGHT = 34.0f;
+constexpr float CLOCK_HEIGHT = CDebugCanvas::TEXT_HEIGHT + 6.0f;
+// A jump by this share of the time between two refreshes within a second may be seen
+constexpr float VSYNC_JUMP = 0.25f;
 } // namespace
 
-void CDebugSyncGraph::Update(const DEBUG_INFO_AUDIO_SYNC& sync, Clock::time_point now)
+void CDebugSyncGraph::Update(const DEBUG_INFO_AUDIO_SYNC& sync,
+                             const DEBUG_INFO_VSYNC& vsync,
+                             Clock::time_point now)
 {
   if (now < m_nextSample)
     return;
@@ -60,22 +70,26 @@ void CDebugSyncGraph::Update(const DEBUG_INFO_AUDIO_SYNC& sync, Clock::time_poin
   m_corrections = sync.corrections;
   m_limitMs = sync.limitMs;
   // After a correction the error is near zero, so that second shows the one that was corrected
-  m_history.push_back({corrected ? sync.correctedMs : sync.errorMs, corrected, events});
-  if (m_history.size() > CDebugPlot::HISTORY_SAMPLES)
+  m_history.push_back(
+      {corrected ? sync.correctedMs : sync.errorMs, corrected, events, vsync.offsetMs});
+  m_vsync = vsync;
+  if (m_history.size() > DebugTimeAxis::MAX_SECONDS)
     m_history.erase(m_history.begin());
   m_changed = true;
 }
 
-CSize CDebugSyncGraph::Prepare(const CRect& view, float size, float maxScale, float maxHeight)
+CSize CDebugSyncGraph::Prepare(float scale, const DebugTimeAxis& axis, float maxHeight)
 {
   if (m_history.empty())
     return {};
-  return m_plot.Prepare(view, size, maxScale, maxHeight, m_changed,
+  const float height = VSYNC_TOP + VSYNC_HEIGHT + (m_vsync.refreshRate > 0.0 ? CLOCK_HEIGHT : 0.0f);
+  return m_plot.Prepare(scale, axis, maxHeight, height, m_changed,
                         [this]() -> CDebugPlot::DrawFunction
                         {
                           return [history = m_history, limitMs = m_limitMs,
-                                  corrections = m_corrections](CDebugPlot::Canvas& canvas)
-                          { Draw(canvas, history, limitMs, corrections); };
+                                  corrections = m_corrections,
+                                  vsync = m_vsync](CDebugPlot::Canvas& canvas)
+                          { Draw(canvas, history, limitMs, corrections, vsync); };
                         });
 }
 
@@ -86,13 +100,15 @@ void CDebugSyncGraph::Reset()
   m_nextSample = {};
   m_history = {};
   m_corrections = 0;
+  m_vsync = {};
   m_changed = false;
 }
 
 void CDebugSyncGraph::Draw(CDebugPlot::Canvas& canvas,
                            const std::vector<Sample>& history,
                            float limitMs,
-                           int corrections)
+                           int corrections,
+                           const DEBUG_INFO_VSYNC& vsync)
 {
   const bool hasLimit = limitMs > 0.0f;
   if (!hasLimit)
@@ -105,6 +121,8 @@ void CDebugSyncGraph::Draw(CDebugPlot::Canvas& canvas,
   canvas.Header(latest == history.rend() ? "A/V -"
                                          : StringUtils::Format("A/V {:+.0f} ms", *latest->errorMs),
                 StringUtils::Format("{} fixed", corrections));
+  canvas.Plot(0.0f, AUDIO_HEIGHT);
+  const size_t first = canvas.First(history.size());
 
   canvas.Line(share(0.0f), COLOR_ZERO);
   canvas.Label(share(0.0f), "0");
@@ -118,11 +136,11 @@ void CDebugSyncGraph::Draw(CDebugPlot::Canvas& canvas,
   }
 
   // Corrections and events through the second they happened in, below the curve
-  for (size_t i = 0; i < history.size(); ++i)
+  for (size_t i = first; i < history.size(); ++i)
   {
     if (history[i].corrected || history[i].events)
       canvas.Mark(i, history.size(),
-                  history[i].corrected ? CDebugPlot::COLOR_HIGH
+                  history[i].corrected ? CDebugCanvas::COLOR_HIGH
                                        : KODI::DEBUG_EVENTS::Color(history[i].events));
   }
 
@@ -131,8 +149,8 @@ void CDebugSyncGraph::Draw(CDebugPlot::Canvas& canvas,
   {
     const float error = std::abs(value - 0.5f) * 2 * RANGE;
     if (error > 1.0f)
-      return CDebugPlot::COLOR_HIGH;
-    return error > 0.5f ? CDebugPlot::COLOR_MEDIUM : CDebugPlot::COLOR_LOW;
+      return CDebugCanvas::COLOR_HIGH;
+    return error > 0.5f ? CDebugCanvas::COLOR_MEDIUM : CDebugCanvas::COLOR_LOW;
   };
   if (hasLimit && latest != history.rend())
   {
@@ -141,13 +159,41 @@ void CDebugSyncGraph::Draw(CDebugPlot::Canvas& canvas,
                color(share(*latest->errorMs)));
   }
 
-  for (size_t i = 0; i < history.size(); ++i)
+  for (size_t i = first; i < history.size(); ++i)
   {
     if (!history[i].errorMs)
       continue;
     // The curve starts over where nothing was measured
-    const bool joined = i > 0 && history[i - 1].errorMs;
+    const bool joined = i > first && history[i - 1].errorMs;
     canvas.Curve(i, history.size(), joined, joined ? share(*history[i - 1].errorMs) : 0.0f,
                  share(*history[i].errorMs), color);
   }
+
+  // The height is the time from one refresh to the next in both directions
+  canvas.Plot(VSYNC_TOP, VSYNC_HEIGHT);
+  canvas.Labels("VS", "ms", COLOR_VSYNC);
+  canvas.Values(StringUtils::Format("{:.0f}", vsync.latencyMs), "lat.");
+  if (vsync.offsetMs && vsync.refreshMs > 0.0f)
+  {
+    canvas.Line(0.5f, COLOR_ZERO);
+    const auto vsyncShare = [&vsync](float ms) { return 0.5f + ms / (2 * vsync.refreshMs); };
+    for (size_t i = first; i < history.size(); ++i)
+    {
+      if (!history[i].vsyncMs)
+        continue;
+      const bool joined = i > first && history[i - 1].vsyncMs;
+      const float from = joined ? *history[i - 1].vsyncMs : *history[i].vsyncMs;
+      const bool jumped = std::abs(*history[i].vsyncMs - from) > VSYNC_JUMP * vsync.refreshMs;
+      canvas.Curve(i, history.size(), joined, vsyncShare(from), vsyncShare(*history[i].vsyncMs),
+                   [jumped](float)
+                   { return jumped ? CDebugCanvas::COLOR_MEDIUM : CDebugCanvas::COLOR_LOW; });
+    }
+    canvas.Current(StringUtils::Format("{:+.1f}", *vsync.offsetMs));
+  }
+  else
+    canvas.Note("refresh rate not matched");
+
+  if (vsync.refreshRate > 0.0)
+    canvas.Footer(StringUtils::Format("{:.3f} Hz, missed {}", vsync.refreshRate, vsync.missed),
+                  StringUtils::Format("speed {:.3f}%", vsync.clockSpeed * 100));
 }

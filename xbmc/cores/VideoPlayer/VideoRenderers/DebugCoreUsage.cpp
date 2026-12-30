@@ -38,15 +38,12 @@ constexpr auto MAX_SAMPLE_GAP = std::chrono::seconds(3);
 constexpr auto SAMPLE_PHASE = std::chrono::milliseconds(333);
 // CCPUInfo repeats its last values within half a second, and the draw thread may be busy for a while
 constexpr auto MIN_SAMPLE_DISTANCE = std::chrono::milliseconds(750);
-constexpr size_t HISTORY_SAMPLES = 60;
 
-constexpr uint32_t COLOR_BACKDROP = 0xAA000000;
-constexpr uint32_t COLOR_TRACK = 0x26FFFFFF;
-constexpr uint32_t COLOR_TEXT = 0xFFE6E6E6;
-constexpr uint32_t COLOR_LOW = 0xFF3DDC84;
-constexpr uint32_t COLOR_MEDIUM = 0xFFFFB547;
-constexpr uint32_t COLOR_HIGH = 0xFFE5484D;
-constexpr uint32_t COLOR_LINE = 0xE6FFFFFF;
+constexpr uint32_t COLOR_TRACK = CDebugCanvas::COLOR_TRACK;
+constexpr uint32_t COLOR_TEXT = CDebugCanvas::COLOR_TEXT;
+constexpr uint32_t COLOR_LOW = CDebugCanvas::COLOR_LOW;
+constexpr uint32_t COLOR_MEDIUM = CDebugCanvas::COLOR_MEDIUM;
+constexpr uint32_t COLOR_HIGH = CDebugCanvas::COLOR_HIGH;
 constexpr uint32_t COLOR_SEPARATOR = 0x5AFFFFFF;
 constexpr uint32_t COLOR_CLOCK = 0xFFFFFFFF;
 constexpr uint32_t COLOR_LABEL = 0x8C000000; //!< behind a text on a curve
@@ -56,64 +53,20 @@ constexpr uint32_t COLOR_OTHER = 0xFF76828C;
 constexpr std::array<uint32_t, 4> CORE_COLORS = {0xFF3DDC84, 0xFF3F8CFF, 0xFFFFB547, 0xFFFF6AD5};
 
 // Sizes for a 1080 pixel high screen
-constexpr float MARGIN = 8.0f;
-constexpr float PADDING = 12.0f;
-constexpr float BAR_WIDTH = 44.0f;
-constexpr float BAR_GAP = 14.0f;
-constexpr float BAR_HEIGHT = 150.0f;
-constexpr float ROW_HEIGHT = 44.0f;
-constexpr float ROW_GAP = 8.0f;
-constexpr float PLOT_WIDTH = 300.0f;
-constexpr float TOTAL_GAP = 26.0f; //!< between the last core's bar and the total's in bars mode
-//! Of the memory's bar and, in history mode, the total's. The graphics below have the same column,
-//! so their seconds line up.
-constexpr float TOTAL_WIDTH = 48.0f;
-constexpr float MEMORY_HEIGHT = 80.0f; //!< in history mode
-constexpr float LATE_WIDTH = 4.0f; //!< of the mark for late frames
-constexpr float LATE_HEIGHT = 6.0f;
-
-//! 5x7 pixel digits, '#', '%', '.', the letters of RAM and TMP, and a sigma written as 'S', one row per entry, bit 4 is the
-//! left column
-constexpr std::string_view GLYPH_CHARS = "0123456789#%S.RAMTP";
-constexpr int GLYPH_WIDTH = 5;
-constexpr int GLYPH_HEIGHT = 7;
-constexpr std::array<std::array<uint8_t, GLYPH_HEIGHT>, 19> GLYPHS = {{
-    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
-    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
-    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
-    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
-    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
-    {0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A}, {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03},
-    {0x1F, 0x10, 0x08, 0x04, 0x08, 0x10, 0x1F}, {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C},
-    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},
-    {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}, {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04},
-    {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10},
-}};
-//! Size of one glyph pixel
-constexpr float FONT = 2.0f;
-constexpr float TEXT_HEIGHT = GLYPH_HEIGHT * FONT;
-constexpr float LABEL_WIDTH = 3 * (GLYPH_WIDTH + 1) * FONT;
-
-uint32_t Blend(uint32_t dst, uint32_t src)
-{
-  const uint32_t a = src >> 24;
-  if (a == 0xFF)
-    return src;
-
-  const uint32_t da = dst >> 24;
-  const uint32_t outA = a + da * (255 - a) / 255;
-  if (outA == 0)
-    return 0;
-
-  uint32_t out = outA << 24;
-  for (int shift = 0; shift < 24; shift += 8)
-  {
-    const uint32_t s = (src >> shift) & 0xFF;
-    const uint32_t d = (dst >> shift) & 0xFF;
-    out |= ((s * a + d * da * (255 - a) / 255) / outA) << shift;
-  }
-  return out;
-}
+constexpr float PADDING = CDebugCanvas::PADDING;
+constexpr float TEXT_HEIGHT = CDebugCanvas::TEXT_HEIGHT;
+constexpr float GAP = CDebugCanvas::GAP;
+// In bars mode
+constexpr float BAR_GAP = 10.0f;
+constexpr float BAR_HEIGHT = 110.0f;
+constexpr float TOTAL_GAP = 20.0f; //!< between the last core's bar and the total's
+constexpr float BAR_LABEL_GAP = 4.0f; //!< above a text below a bar
+// In history mode
+constexpr float ROW_HEIGHT = 27.0f;
+constexpr float ROW_GAP = 3.0f;
+constexpr float MEMORY_HEIGHT = 48.0f;
+constexpr float LATE_WIDTH = 2.0f; //!< of the mark for late frames
+constexpr float LATE_HEIGHT = 4.0f;
 
 uint32_t UsageColor(float percent)
 {
@@ -135,7 +88,7 @@ template<class T>
 void AddSample(std::vector<T>& samples, const T& sample)
 {
   samples.push_back(sample);
-  if (samples.size() > HISTORY_SAMPLES)
+  if (samples.size() > DebugTimeAxis::MAX_SECONDS)
     samples.erase(samples.begin());
 }
 } // namespace
@@ -294,7 +247,10 @@ std::string CDebugCoreUsage::GetSummary() const
   return summary + StringUtils::Format("(total {}%)", m_total);
 }
 
-CSize CDebugCoreUsage::Prepare(const CRect& view, Graph graph, float size)
+CSize CDebugCoreUsage::Prepare(const CRect& view,
+                               Graph graph,
+                               float scale,
+                               const DebugTimeAxis& axis)
 {
   m_scale = 0.0f;
   m_redrew = false;
@@ -305,30 +261,31 @@ CSize CDebugCoreUsage::Prepare(const CRect& view, Graph graph, float size)
 
   const float cores = static_cast<float>(m_history.size());
   const bool memory = !m_memory.empty();
+  // The bars' width, or 0 for the history, whose plot has a fixed width in pixels
   float width = 0.0f;
   float height = 0.0f;
   if (graph == Graph::BARS)
   {
-    width = 2 * PADDING + (cores + 1) * BAR_WIDTH + (cores - 1) * BAR_GAP + TOTAL_GAP +
-            (memory ? TOTAL_GAP + TOTAL_WIDTH : 0.0f);
-    height = 2 * PADDING + 2 * (TEXT_HEIGHT + 6) + BAR_HEIGHT +
-             (HasClocks(m_history) ? TEXT_HEIGHT + 4 : 0.0f);
+    width = 2 * PADDING + (cores + 1) * CDebugCanvas::BAR_WIDTH + (cores - 1) * BAR_GAP +
+            TOTAL_GAP + (memory ? TOTAL_GAP + CDebugCanvas::BAR_WIDTH : 0.0f);
+    height = 2 * PADDING + (TEXT_HEIGHT + GAP) + BAR_HEIGHT + BAR_LABEL_GAP + TEXT_HEIGHT +
+             (HasClocks(m_history) ? BAR_LABEL_GAP + TEXT_HEIGHT : 0.0f);
+    scale = std::min(scale, (view.Width() - 2 * CDebugCanvas::MARGIN) / width);
   }
   else
   {
-    width = 4 * PADDING + LABEL_WIDTH + PLOT_WIDTH + TOTAL_WIDTH;
     height = 2 * PADDING + cores * ROW_HEIGHT + (cores - 1) * ROW_GAP +
-             (memory ? PADDING + MEMORY_HEIGHT : 0.0f) +
+             (memory ? ROW_GAP + MEMORY_HEIGHT : 0.0f) +
              (m_heat.empty() ? 0.0f : ROW_GAP + TEXT_HEIGHT);
   }
   // Shrink the graphic if it would not fit on the screen with many cores
-  const float scale =
-      std::min({std::max(view.Height() / 1080.0f, 0.5f) * size, (view.Width() - 2 * MARGIN) / width,
-                (view.Height() - 2 * MARGIN) / height});
+  scale = std::min(scale, (view.Height() - 2 * CDebugCanvas::MARGIN) / height);
   if (scale <= 0.0f)
     return {};
-  const auto w = static_cast<unsigned int>(std::lround(width * scale));
+  const auto w = static_cast<unsigned int>(width > 0.0f ? std::lround(width * scale)
+                                                        : CDebugCanvas::Width(scale, axis));
   const auto h = static_cast<unsigned int>(std::lround(height * scale));
+  m_changed = m_changed || axis != m_drawAxis;
 
   // A finished drawing goes to the texture that isn't shown, unless the size changed since
   if (m_job.TakeDone() && m_drawWidth == m_width && m_drawHeight == m_height && m_textures[0])
@@ -370,6 +327,7 @@ CSize CDebugCoreUsage::Prepare(const CRect& view, Graph graph, float size)
     m_drawLate = m_late;
     m_drawHeat = m_heat;
     m_drawTotal = m_total;
+    m_drawAxis = axis;
     m_drawWidth = w;
     m_drawHeight = h;
     m_job.Start(m_drawThread, [this, graph, scale] { Draw(graph, scale); });
@@ -422,218 +380,155 @@ void CDebugCoreUsage::Reset()
 
 void CDebugCoreUsage::Draw(Graph graph, float scale)
 {
-  const int w = static_cast<int>(m_drawWidth);
-  const int h = static_cast<int>(m_drawHeight);
-  const auto px = [scale](float value) { return static_cast<int>(std::lround(value * scale)); };
-  const int font = std::max(1, px(FONT));
-
-  m_pixels.assign(static_cast<size_t>(w) * h, COLOR_BACKDROP);
-
-  // Most areas are filled over the same background, so the last blend can usually be reused
-  uint32_t lastDst = 0;
-  uint32_t lastColor = 0;
-  uint32_t lastBlend = 0;
-  const auto fill = [&](int x1, int y1, int x2, int y2, uint32_t color)
-  {
-    for (int y = std::max(y1, 0); y < std::min(y2, h); ++y)
-    {
-      uint32_t* const row = m_pixels.data() + static_cast<size_t>(y) * w;
-      const int from = std::max(x1, 0);
-      const int to = std::min(x2, w);
-      // An opaque colour simply replaces the pixels
-      if ((color >> 24) == 0xFF)
-      {
-        std::fill(row + from, row + std::max(from, to), color);
-        continue;
-      }
-      for (int x = from; x < to; ++x)
-      {
-        uint32_t& pixel = row[x];
-        if (pixel != lastDst || color != lastColor)
-        {
-          lastDst = pixel;
-          lastColor = color;
-          lastBlend = Blend(pixel, color);
-        }
-        pixel = lastBlend;
-      }
-    }
-  };
-  const auto textWidth = [&](const std::string& text)
-  { return static_cast<int>(text.size()) * (GLYPH_WIDTH + 1) * font - font; };
-  const auto text = [&](int x, int y, const std::string& str, uint32_t color = COLOR_TEXT)
-  {
-    for (const char c : str)
-    {
-      const auto glyph = GLYPH_CHARS.find(c);
-      if (glyph != std::string_view::npos)
-      {
-        for (int row = 0; row < GLYPH_HEIGHT; ++row)
-          for (int col = 0; col < GLYPH_WIDTH; ++col)
-            if (GLYPHS[glyph][row] & (0x10 >> col))
-              fill(x + col * font, y + row * font, x + (col + 1) * font, y + (row + 1) * font,
-                   color);
-      }
-      x += (GLYPH_WIDTH + 1) * font;
-    }
-  };
-
-  const auto dashedLine = [&](int x1, int x2, int y, uint32_t color)
-  {
-    const int dash = std::max(1, px(6.0f));
-    const int gap = std::max(1, px(4.0f));
-    const int thickness = std::max(1, px(1.5f));
-    for (int x = x1; x < x2; x += dash + gap)
-      fill(x, y, std::min(x + dash, x2), y + thickness, color);
-  };
-  const auto outline = [&](int x1, int y1, int x2, int y2)
-  {
-    const int t = std::max(1, px(2.0f));
-    fill(x1, y1, x2, y1 + t, COLOR_TEXT);
-    fill(x1, y2 - t, x2, y2, COLOR_TEXT);
-    fill(x1, y1, x1 + t, y2, COLOR_TEXT);
-    fill(x2 - t, y1, x2, y2, COLOR_TEXT);
-  };
-
-  const int padding = px(PADDING);
-  const int textHeight = GLYPH_HEIGHT * font;
-  const float total = std::clamp(static_cast<float>(m_drawTotal), 0.0f, 100.0f);
-  const std::string totalValue = StringUtils::Format("{}%", static_cast<int>(total));
-  const auto clockText = [](const Core& core)
-  {
-    const float clock = core.samples.back().clock;
-    return clock > 0.0f ? StringUtils::Format("{:.1f}", static_cast<double>(clock)) : std::string();
-  };
-
-  // The memory now: Kodi at the bottom, everything else, and what is free at the top, in GB
-  const auto memoryBar = [&](int x, int top, int bottom)
-  {
-    const Memory& now = m_drawMemory.back();
-    const float all = now.kodi + now.other + now.free;
-    const auto toY = [&](float size)
-    { return bottom - static_cast<int>(std::lround((bottom - top) * size / all)); };
-    const int right = x + px(TOTAL_WIDTH);
-    const int kodiTop = toY(now.kodi);
-    const int otherTop = toY(now.kodi + now.other);
-    fill(x, top, right, bottom, COLOR_TRACK);
-    fill(x, kodiTop, right, bottom, COLOR_KODI);
-    fill(x, otherTop, right, kodiTop, COLOR_OTHER);
-
-    // Each value in the middle of its part, moved up or down where one is too small for it
-    const int step = textHeight + font;
-    const auto middle = [&](int from, int to) { return (from + to - textHeight) / 2; };
-    int kodiY = std::min(middle(kodiTop, bottom), bottom - step);
-    int otherY = std::min(middle(otherTop, kodiTop), kodiY - step);
-    const int freeY = std::max(std::min(middle(top, otherTop), otherY - step), top + font);
-    otherY = std::max(otherY, freeY + step);
-    kodiY = std::max(kodiY, otherY + step);
-
-    const auto value = [&](float size, int y, int from, int to, uint32_t color, uint32_t outside)
-    {
-      const std::string str =
-          size < 0.095f
-              ? StringUtils::Format("{:.0f}M", static_cast<double>(size) * 1024)
-              : StringUtils::Format("{:.{}f}", static_cast<double>(size), size < 99.95f ? 1 : 0);
-      const int textX = (x + right - textWidth(str)) / 2;
-      const bool inside = y >= from && y + textHeight <= to;
-      if (!inside)
-        fill(textX - font, y - font / 2, textX + textWidth(str) + font, y + textHeight + font / 2,
-             COLOR_BACKDROP);
-      text(textX, y, str, inside ? color : outside);
-    };
-    // Orange from twice the free memory the verdict warns at
-    const float low = CDebugVerdict::LowMemory(all);
-    const uint32_t freeColor = now.free < low       ? COLOR_HIGH
-                               : now.free < 2 * low ? COLOR_MEDIUM
-                                                    : COLOR_TEXT;
-    value(now.kodi, kodiY, kodiTop, bottom, COLOR_KODI_TEXT, COLOR_KODI);
-    value(now.other, otherY, otherTop, kodiTop, COLOR_CLOCK, COLOR_TEXT);
-    value(now.free, freeY, top, otherTop, freeColor, freeColor);
-  };
-
+  CDebugCanvas canvas(m_pixels, m_drawWidth, m_drawHeight, scale);
   if (graph == Graph::BARS)
+    DrawBars(canvas);
+  else
+    DrawHistory(canvas);
+}
+
+void CDebugCoreUsage::DrawMemoryBar(CDebugCanvas& canvas, int x, int top, int bottom) const
+{
+  const Memory& now = m_drawMemory.back();
+  const float all = now.kodi + now.other + now.free;
+  const auto toY = [&](float size)
+  { return bottom - static_cast<int>(std::lround((bottom - top) * size / all)); };
+  const int right = x + canvas.Px(CDebugCanvas::BAR_WIDTH);
+  const int kodiTop = toY(now.kodi);
+  const int otherTop = toY(now.kodi + now.other);
+  canvas.Fill(x, top, right, bottom, COLOR_TRACK);
+  canvas.Fill(x, kodiTop, right, bottom, COLOR_KODI);
+  canvas.Fill(x, otherTop, right, kodiTop, COLOR_OTHER);
+
+  // Each value in the middle of its part, moved up or down where one is too small for it
+  const int gap = canvas.Px(GAP);
+  const int textHeight = canvas.TextHeight();
+  const int step = textHeight + gap;
+  const auto middle = [&](int from, int to) { return (from + to - textHeight) / 2; };
+  int kodiY = std::min(middle(kodiTop, bottom), bottom - step);
+  int otherY = std::min(middle(otherTop, kodiTop), kodiY - step);
+  const int freeY = std::max(std::min(middle(top, otherTop), otherY - step), top + gap);
+  otherY = std::max(otherY, freeY + step);
+  kodiY = std::max(kodiY, otherY + step);
+
+  const auto value = [&](float size, int y, int from, int to, uint32_t color, uint32_t outside)
   {
-    const int barTop = padding + textHeight + px(6.0f);
-    const int barBottom = barTop + px(BAR_HEIGHT);
-    for (size_t core = 0; core < m_drawHistory.size(); ++core)
+    const std::string str =
+        size < 0.095f
+            ? StringUtils::Format("{:.0f}M", static_cast<double>(size) * 1024)
+            : StringUtils::Format("{:.{}f}", static_cast<double>(size), size < 99.95f ? 1 : 0);
+    const bool inside = y >= from && y + textHeight <= to;
+    if (!inside)
     {
-      const Core& data = m_drawHistory[core];
-      const float usage = std::clamp(data.samples.back().usage, 0.0f, 100.0f);
-      // Rounded from the absolute position, so the error does not add up over many cores
-      const float barLeft = PADDING + static_cast<float>(core) * (BAR_WIDTH + BAR_GAP);
-      const int x = px(barLeft);
-      const int barWidth = px(barLeft + BAR_WIDTH) - x;
-      const int top = barBottom - static_cast<int>(std::lround((barBottom - barTop) * usage / 100));
-      fill(x, barTop, x + barWidth, barBottom, COLOR_TRACK);
-      fill(x, top, x + barWidth, barBottom, UsageColor(usage));
-
-      const std::string clock = clockText(data);
-      if (!clock.empty())
-      {
-        const int mark =
-            barBottom - static_cast<int>(std::lround((barBottom - barTop) *
-                                                     data.samples.back().clock / data.maxClock));
-        fill(x - px(3.0f), mark, x + barWidth + px(3.0f), mark + std::max(1, px(3.0f)),
-             COLOR_CLOCK);
-        text(x + (barWidth - textWidth(clock)) / 2, barBottom + px(10.0f) + textHeight, clock,
-             COLOR_CLOCK);
-      }
-
-      const std::string value = StringUtils::Format("{:.0f}%", static_cast<double>(usage));
-      const int valueX = x + (barWidth - textWidth(value)) / 2;
-      const int valueY = std::max(top - textHeight - font, padding);
-      // The clock's mark can be behind it
-      if (!clock.empty())
-        fill(valueX - font, valueY - font / 2, valueX + textWidth(value) + font,
-             valueY + textHeight + font / 2, COLOR_LABEL);
-      text(valueX, valueY, value);
-      const std::string label = StringUtils::Format("#{}", data.id);
-      text(x + (barWidth - textWidth(label)) / 2, barBottom + px(6.0f), label);
+      const int half = canvas.TextWidth(str) / 2 + gap;
+      canvas.Fill((x + right) / 2 - half, y - gap / 2, (x + right) / 2 + half,
+                  y + textHeight + gap / 2, CDebugCanvas::COLOR_BACKDROP);
     }
+    canvas.TextCentered(x, right, y, str, inside ? color : outside);
+  };
+  // Orange from twice the free memory the verdict warns at
+  const float low = CDebugVerdict::LowMemory(all);
+  const uint32_t freeColor = now.free < low       ? COLOR_HIGH
+                             : now.free < 2 * low ? COLOR_MEDIUM
+                                                  : COLOR_TEXT;
+  value(now.kodi, kodiY, kodiTop, bottom, COLOR_KODI_TEXT, COLOR_KODI);
+  value(now.other, otherY, otherTop, kodiTop, COLOR_CLOCK, COLOR_TEXT);
+  value(now.free, freeY, top, otherTop, freeColor, freeColor);
+}
 
-    // The average of all cores across their bars, and the total in a bar of its own
-    const float coresRight =
-        PADDING + static_cast<float>(m_drawHistory.size()) * (BAR_WIDTH + BAR_GAP) - BAR_GAP;
-    const int totalTop =
-        barBottom - static_cast<int>(std::lround((barBottom - barTop) * total / 100));
-    dashedLine(padding - px(4.0f), px(coresRight + 4.0f), totalTop, COLOR_LINE);
+void CDebugCoreUsage::DrawBars(CDebugCanvas& canvas) const
+{
+  constexpr float BAR_WIDTH = CDebugCanvas::BAR_WIDTH;
+  const auto px = [&canvas](float value) { return canvas.Px(value); };
+  const int padding = px(PADDING);
+  const int gap = px(GAP);
+  const int textHeight = canvas.TextHeight();
+  const int barTop = padding + textHeight + gap;
+  const int barBottom = barTop + px(BAR_HEIGHT);
+  const int labelY = barBottom + px(BAR_LABEL_GAP);
+  const float total = std::clamp(static_cast<float>(m_drawTotal), 0.0f, 100.0f);
+  const auto toY = [&](float usage)
+  { return barBottom - static_cast<int>(std::lround((barBottom - barTop) * usage / 100)); };
 
-    const int separator = px(coresRight + TOTAL_GAP / 2);
-    fill(separator, barTop, separator + std::max(1, px(1.0f)), barBottom, COLOR_SEPARATOR);
+  for (size_t core = 0; core < m_drawHistory.size(); ++core)
+  {
+    const Core& data = m_drawHistory[core];
+    const float usage = std::clamp(data.samples.back().usage, 0.0f, 100.0f);
+    // Rounded from the absolute position, so the error does not add up over many cores
+    const float barLeft = PADDING + static_cast<float>(core) * (BAR_WIDTH + BAR_GAP);
+    const int x = px(barLeft);
+    const int right = px(barLeft + BAR_WIDTH);
+    const int top = toY(usage);
+    canvas.Fill(x, barTop, right, barBottom, COLOR_TRACK);
+    canvas.Fill(x, top, right, barBottom, UsageColor(usage));
 
-    const int x = px(coresRight + TOTAL_GAP);
-    const int barWidth = px(coresRight + TOTAL_GAP + BAR_WIDTH) - x;
-    fill(x, barTop, x + barWidth, barBottom, COLOR_TRACK);
-    fill(x, totalTop, x + barWidth, barBottom, UsageColor(total));
-    outline(x, totalTop, x + barWidth, barBottom);
-    text(x + (barWidth - textWidth(totalValue)) / 2,
-         std::max(totalTop - textHeight - font, padding), totalValue);
-    text(x + (barWidth - textWidth("S")) / 2, barBottom + px(6.0f), "S");
-    if (!m_drawMemory.empty())
+    const std::string value = StringUtils::Format("{:.0f}%", static_cast<double>(usage));
+    const int valueY = std::max(top - textHeight - gap, padding);
+    const float clock = data.samples.back().clock;
+    if (clock > 0.0f)
     {
-      const int memoryX = px(coresRight + 2 * TOTAL_GAP + BAR_WIDTH);
-      memoryBar(memoryX, barTop, barBottom);
-      text(memoryX + (px(TOTAL_WIDTH) - textWidth("RAM")) / 2, barBottom + px(6.0f), "RAM");
+      const int mark =
+          barBottom - static_cast<int>(std::lround((barBottom - barTop) * clock / data.maxClock));
+      canvas.Fill(x - gap, mark, right + gap, mark + canvas.Thickness(2.0f), COLOR_CLOCK);
+      canvas.TextCentered(x, right, labelY + textHeight + px(BAR_LABEL_GAP),
+                          StringUtils::Format("{:.1f}", static_cast<double>(clock)),
+                          CDebugCanvas::COLOR_UNIT);
+      // The mark can be behind the value
+      const int half = canvas.TextWidth(value) / 2 + gap;
+      canvas.Fill((x + right) / 2 - half, valueY - gap / 2, (x + right) / 2 + half,
+                  valueY + textHeight + gap / 2, COLOR_LABEL);
     }
-    return;
+    canvas.TextCentered(x, right, valueY, value);
+    canvas.TextCentered(x, right, labelY, StringUtils::Format("#{}", data.id));
   }
 
-  const int plotX = padding + px(LABEL_WIDTH) + padding;
-  const bool memory = !m_drawMemory.empty();
-  const int totalWidth = px(TOTAL_WIDTH);
-  const int plotWidth = w - plotX - padding - totalWidth - padding;
+  // The average of all cores across their bars, and the total in a bar of its own
+  const float coresRight =
+      PADDING + static_cast<float>(m_drawHistory.size()) * (BAR_WIDTH + BAR_GAP) - BAR_GAP;
+  const int totalTop = toY(total);
+  canvas.DashedLine(padding - px(3.0f), px(coresRight + 3.0f), totalTop);
+
+  const int separator = px(coresRight + TOTAL_GAP / 2);
+  canvas.Fill(separator, barTop, separator + canvas.Thickness(1.0f), barBottom, COLOR_SEPARATOR);
+
+  const int x = px(coresRight + TOTAL_GAP);
+  const int right = px(coresRight + TOTAL_GAP + BAR_WIDTH);
+  canvas.Fill(x, barTop, right, barBottom, COLOR_TRACK);
+  canvas.Fill(x, totalTop, right, barBottom, UsageColor(total));
+  canvas.Outline(x, totalTop, right, barBottom);
+  canvas.TextCentered(x, right, std::max(totalTop - textHeight - gap, padding),
+                      StringUtils::Format("{:.0f}%", static_cast<double>(total)));
+  canvas.TextCentered(x, right, labelY, "all");
+  if (!m_drawMemory.empty())
+  {
+    const int memoryX = px(coresRight + 2 * TOTAL_GAP + BAR_WIDTH);
+    DrawMemoryBar(canvas, memoryX, barTop, barBottom);
+    canvas.TextCentered(memoryX, memoryX + px(BAR_WIDTH), labelY, "RAM");
+  }
+}
+
+void CDebugCoreUsage::DrawHistory(CDebugCanvas& canvas) const
+{
+  const auto px = [&canvas](float value) { return canvas.Px(value); };
+  const int padding = px(PADDING);
+  const int gap = px(GAP);
+  const int line = canvas.Thickness(1.0f);
+  const int textHeight = canvas.TextHeight();
+  const int plotX = 2 * padding + px(CDebugCanvas::LABEL_WIDTH);
+  const int plotWidth = m_drawAxis.Width();
+  const int labelRight = plotX - padding / 2;
+
   // A red mark at the bottom of the curves in each second with late frames
   const auto lateMarks = [&](int bottom)
   {
-    for (size_t i = 0; i < m_drawLate.size(); ++i)
+    const int width = canvas.Thickness(LATE_WIDTH);
+    for (size_t i = m_drawAxis.First(m_drawLate.size()); i < m_drawLate.size(); ++i)
     {
       if (m_drawLate[i] == 0)
         continue;
-      const size_t position = HISTORY_SAMPLES - m_drawLate.size() + i;
-      const int width = std::max(1, px(LATE_WIDTH));
-      const int x = plotX + static_cast<int>(position * static_cast<size_t>(plotWidth - width) /
-                                             (HISTORY_SAMPLES - 1));
-      fill(x, bottom - px(LATE_HEIGHT), x + width, bottom, COLOR_HIGH);
+      const int x =
+          plotX + std::clamp(m_drawAxis.X(i, m_drawLate.size()) - width / 2, 0, plotWidth - width);
+      canvas.Fill(x, bottom - px(LATE_HEIGHT), x + width, bottom, COLOR_HIGH);
     }
   };
   for (size_t core = 0; core < m_drawHistory.size(); ++core)
@@ -644,30 +539,32 @@ void CDebugCoreUsage::Draw(Graph graph, float scale)
     const float rowTop = PADDING + static_cast<float>(core) * (ROW_HEIGHT + ROW_GAP);
     const int top = px(rowTop);
     const int bottom = px(rowTop + ROW_HEIGHT);
+    const float clock = samples.back().clock;
 
-    fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
-    const std::string clock = clockText(data);
-    const int labelGap = clock.empty() ? 0 : px(8.0f);
-    const int labelTop =
-        (top + bottom - (clock.empty() ? textHeight : 2 * textHeight + labelGap)) / 2;
-    text(padding, labelTop, StringUtils::Format("#{}", data.id));
-    text(padding, labelTop + textHeight + labelGap, clock, COLOR_CLOCK);
+    canvas.Fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
+    const std::string label = StringUtils::Format("#{}", data.id);
+    if (clock > 0.0f)
+    {
+      canvas.TextRight(labelRight, (top + bottom) / 2 - textHeight - gap / 2, label);
+      canvas.TextRight(labelRight, (top + bottom) / 2 + gap,
+                       StringUtils::Format("{:.1f}", static_cast<double>(clock)),
+                       CDebugCanvas::COLOR_UNIT);
+    }
+    else
+      canvas.TextRight(labelRight, (top + bottom - textHeight) / 2, label);
 
     // The newest sample is at the right edge
     const auto toY = [&](float usage)
     {
-      return bottom -
-             static_cast<int>(std::lround((bottom - top) * std::clamp(usage, 0.0f, 100.0f) / 100));
+      return bottom - line -
+             static_cast<int>(
+                 std::lround((bottom - top - line) * std::clamp(usage, 0.0f, 100.0f) / 100));
     };
+    const int firstX = std::max(m_drawAxis.X(0, samples.size()), 0);
     int prevY = -1;
-    int firstX = plotWidth;
-    for (int x = 0; x < plotWidth; ++x)
+    for (int x = firstX; x < plotWidth; ++x)
     {
-      const float position = static_cast<float>(x) * (HISTORY_SAMPLES - 1) /
-                                 static_cast<float>(std::max(plotWidth - 1, 1)) -
-                             static_cast<float>(HISTORY_SAMPLES - samples.size());
-      if (position < 0.0f)
-        continue;
+      const float position = std::max(m_drawAxis.Position(x, samples.size()), 0.0f);
       const auto index = std::min(static_cast<size_t>(position), samples.size() - 1);
       const float fraction = position - static_cast<float>(index);
       const float usage =
@@ -675,55 +572,47 @@ void CDebugCoreUsage::Draw(Graph graph, float scale)
               ? samples[index].usage + (samples[index + 1].usage - samples[index].usage) * fraction
               : samples[index].usage;
       const int y = toY(usage);
-      firstX = std::min(firstX, x);
-      fill(plotX + x, y, plotX + x + 1, bottom, (color & 0x00FFFFFF) | 0x5A000000);
+      canvas.Fill(plotX + x, y, plotX + x + 1, bottom, (color & 0x00FFFFFF) | 0x5A000000);
       const int fromY = prevY < 0 ? y : prevY;
-      fill(plotX + x, std::min(fromY, y), plotX + x + 1, std::max(fromY, y) + px(2.0f), color);
+      canvas.Fill(plotX + x, std::min(fromY, y), plotX + x + 1, std::max(fromY, y) + line, color);
       prevY = y;
     }
 
     // This core's average over the samples shown
+    const size_t first = m_drawAxis.First(samples.size());
     float sum = 0.0f;
-    for (const Sample& sample : samples)
-      sum += sample.usage;
-    dashedLine(plotX + firstX, plotX + plotWidth, toY(sum / static_cast<float>(samples.size())),
-               color);
+    for (size_t i = first; i < samples.size(); ++i)
+      sum += samples[i].usage;
+    canvas.DashedLine(plotX + firstX, plotX + plotWidth,
+                      toY(sum / static_cast<float>(samples.size() - first)), color);
 
     lateMarks(bottom);
 
     // The clock in steps, with its maximum at the top
-    const int thickness = std::max(1, px(2.0f));
     prevY = -1;
     for (int x = firstX; x < plotWidth; ++x)
     {
-      const float position = static_cast<float>(x) * (HISTORY_SAMPLES - 1) /
-                                 static_cast<float>(std::max(plotWidth - 1, 1)) -
-                             static_cast<float>(HISTORY_SAMPLES - samples.size());
-      const auto index =
-          std::min(static_cast<size_t>(std::lround(std::max(position, 0.0f))), samples.size() - 1);
+      const float position = std::max(m_drawAxis.Position(x, samples.size()), 0.0f);
+      const auto index = std::min(static_cast<size_t>(std::lround(position)), samples.size() - 1);
       if (samples[index].clock <= 0.0f)
       {
         prevY = -1;
         continue;
       }
-      const int y = bottom - thickness -
-                    static_cast<int>(std::lround((bottom - top - thickness) * samples[index].clock /
-                                                 data.maxClock));
+      const int y = toY(100.0f * samples[index].clock / data.maxClock);
       const int fromY = prevY < 0 ? y : prevY;
-      fill(plotX + x, std::min(fromY, y), plotX + x + 1, std::max(fromY, y) + thickness,
-           COLOR_CLOCK);
+      canvas.Fill(plotX + x, std::min(fromY, y), plotX + x + 1, std::max(fromY, y) + line,
+                  COLOR_CLOCK);
       prevY = y;
     }
 
+    // At the oldest samples, as it would hide the newest ones, and below a clock at its maximum
     const std::string value =
         StringUtils::Format("{:.0f}%", static_cast<double>(samples.back().usage));
-    const int valueX = plotX + plotWidth - textWidth(value) - 2 * font;
-    // Below a clock at its maximum
-    const int valueY = top + (clock.empty() ? font : px(6.0f));
-    if (!clock.empty())
-      fill(valueX - font, valueY - font / 2, plotX + plotWidth, valueY + textHeight + font / 2,
-           COLOR_LABEL);
-    text(valueX, valueY, value);
+    const int valueY = top + line + 2 * gap;
+    canvas.Fill(plotX, valueY - gap, plotX + canvas.TextWidth(value) + 2 * gap,
+                valueY + textHeight + gap, COLOR_LABEL);
+    canvas.Text(plotX + gap, valueY, value);
   }
 
   // The total of all cores in a bar as high as all rows, made of one segment per core in its
@@ -731,61 +620,56 @@ void CDebugCoreUsage::Draw(Graph graph, float scale)
   // usage divided by the number of cores. The segments come from the same samples as the rows,
   // the label is the system's total.
   const int x = plotX + plotWidth + padding;
-  const int barTop = padding + textHeight + font;
+  const int right = x + px(CDebugCanvas::BAR_WIDTH);
+  const int barTop = padding + textHeight + gap;
   const int barBottom =
       px(PADDING + static_cast<float>(m_drawHistory.size()) * (ROW_HEIGHT + ROW_GAP) - ROW_GAP);
   const auto toBarY = [&](float usage)
   { return barBottom - static_cast<int>(std::lround((barBottom - barTop) * usage / 100)); };
-  fill(x, barTop, x + totalWidth, barBottom, COLOR_TRACK);
+  canvas.Fill(x, barTop, right, barBottom, COLOR_TRACK);
   float stacked = 0.0f;
   for (size_t core = 0; core < m_drawHistory.size(); ++core)
   {
     const float share = std::clamp(m_drawHistory[core].samples.back().usage, 0.0f, 100.0f) /
                         static_cast<float>(m_drawHistory.size());
     // Rounded from the running sum, so the segments meet without gaps
-    fill(x, toBarY(std::min(stacked + share, 100.0f)), x + totalWidth, toBarY(stacked),
-         CORE_COLORS[core % CORE_COLORS.size()]);
+    canvas.Fill(x, toBarY(std::min(stacked + share, 100.0f)), right, toBarY(stacked),
+                CORE_COLORS[core % CORE_COLORS.size()]);
     stacked += share;
   }
   const int totalTop = toBarY(std::min(stacked, 100.0f));
-  outline(x, totalTop, x + totalWidth, barBottom);
-  text(x + (totalWidth - textWidth(totalValue)) / 2,
-       std::max(totalTop - textHeight - font, padding / 2), totalValue);
+  canvas.Outline(x, totalTop, right, barBottom);
+  canvas.TextCentered(x, right, std::max(totalTop - textHeight - gap, padding),
+                      StringUtils::Format("{}%", std::clamp(m_drawTotal, 0, 100)));
 
   // The temperature in the System line's colours
   if (!m_drawHeat.empty())
   {
-    const int bottom = h - padding;
+    const int bottom = static_cast<int>(m_drawHeight) - padding;
     const int top = bottom - textHeight;
-    text(padding, top, "TMP");
-    fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
-    for (size_t i = 0; i < m_drawHeat.size(); ++i)
+    canvas.TextRight(labelRight, top, "TMP");
+    canvas.Fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
+    for (size_t i = m_drawAxis.First(m_drawHeat.size()); i < m_drawHeat.size(); ++i)
     {
-      const auto toX = [&](size_t sample)
-      { return plotX + static_cast<int>(sample * plotWidth / HISTORY_SAMPLES); };
-      const size_t position = HISTORY_SAMPLES - m_drawHeat.size() + i;
-      fill(toX(position), top, toX(position + 1), bottom,
-           m_drawHeat[i] == 0   ? COLOR_LOW
-           : m_drawHeat[i] <= 2 ? COLOR_MEDIUM
-                                : COLOR_HIGH);
+      const int end = m_drawAxis.X(i, m_drawHeat.size()) + 1;
+      canvas.Fill(plotX + std::max(end - m_drawAxis.pixels, 0), top, plotX + end, bottom,
+                  m_drawHeat[i] == 0   ? COLOR_LOW
+                  : m_drawHeat[i] <= 2 ? COLOR_MEDIUM
+                                       : COLOR_HIGH);
     }
   }
 
-  if (!memory)
+  if (m_drawMemory.empty())
     return;
 
-  // The memory over the last minute, stacked like the bar beside it, which has the values
-  const int top = barBottom + padding;
+  // The memory, stacked like the bar beside it, which has the values
+  const int top = barBottom + px(ROW_GAP);
   const int bottom = top + px(MEMORY_HEIGHT);
-  text(padding, (top + bottom - textHeight) / 2, "RAM");
-  fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
-  for (int column = 0; column < plotWidth; ++column)
+  canvas.TextRight(labelRight, (top + bottom - textHeight) / 2, "RAM");
+  canvas.Fill(plotX, top, plotX + plotWidth, bottom, COLOR_TRACK);
+  for (int column = std::max(m_drawAxis.X(0, m_drawMemory.size()), 0); column < plotWidth; ++column)
   {
-    const float position = static_cast<float>(column) * (HISTORY_SAMPLES - 1) /
-                               static_cast<float>(std::max(plotWidth - 1, 1)) -
-                           static_cast<float>(HISTORY_SAMPLES - m_drawMemory.size());
-    if (position < 0.0f)
-      continue;
+    const float position = std::max(m_drawAxis.Position(column, m_drawMemory.size()), 0.0f);
     const auto index = std::min(static_cast<size_t>(position), m_drawMemory.size() - 1);
     const Memory& from = m_drawMemory[index];
     const Memory& to = m_drawMemory[std::min(index + 1, m_drawMemory.size() - 1)];
@@ -795,9 +679,9 @@ void CDebugCoreUsage::Draw(Graph graph, float scale)
     const float used = std::lerp(from.kodi + from.other, to.kodi + to.other, fraction);
     const auto toMemoryY = [&](float size)
     { return bottom - static_cast<int>(std::lround((bottom - top) * size / all)); };
-    fill(plotX + column, toMemoryY(kodi), plotX + column + 1, bottom, COLOR_KODI);
-    fill(plotX + column, toMemoryY(used), plotX + column + 1, toMemoryY(kodi), COLOR_OTHER);
+    canvas.Fill(plotX + column, toMemoryY(kodi), plotX + column + 1, bottom, COLOR_KODI);
+    canvas.Fill(plotX + column, toMemoryY(used), plotX + column + 1, toMemoryY(kodi), COLOR_OTHER);
   }
   lateMarks(bottom);
-  memoryBar(x, top, bottom);
+  DrawMemoryBar(canvas, x, top, bottom);
 }

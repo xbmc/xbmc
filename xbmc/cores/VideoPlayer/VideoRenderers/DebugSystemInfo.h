@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "DebugCanvas.h"
 #include "DebugDrawThread.h"
 #include "utils/Geometry.h"
 
@@ -71,10 +72,10 @@ public:
   std::string GetOverlaySummary() const;
   //! The overlay's own threads: laying out the text and drawing the graphics, empty if not known
   std::string GetBackgroundSummary() const;
-  //! Draw the frame time history at size (1 = normal) on the draw thread if it changed, at most at
-  //! maxScale (0 for no limit) to line up with the CPU graphic, and at most maxHeight high, and
-  //! upload it once drawn. Returns its size on screen, empty if there is nothing to show.
-  CSize Prepare(const CRect& view, float size, float maxScale, float maxHeight);
+  //! Draw the frame time history at scale, 1 being for a 1080 pixel high screen, on the draw thread
+  //! if it changed, smaller if it is higher than maxHeight otherwise, and upload it once drawn.
+  //! Returns its size on screen, empty if there is nothing to show.
+  CSize Prepare(float scale, const DebugTimeAxis& axis, float maxHeight);
   //! Whether the last Prepare() uploaded a newly drawn graphic
   bool Redrew() const { return m_redrew; }
   //! How long the draw thread took to draw what the last Prepare() uploaded
@@ -117,6 +118,7 @@ private:
   // Owned by the running job, set before it starts
   std::vector<Sample> m_drawHistory;
   float m_drawBudgetMs{0.0f};
+  DebugTimeAxis m_drawAxis;
   unsigned int m_drawWidth{0};
   unsigned int m_drawHeight{0};
 
@@ -164,7 +166,7 @@ private:
   unsigned int m_graphMaxRectsShown{0};
   size_t m_graphMaxBytesShown{0};
   Sample m_current;
-  //! Oldest first, at most one minute
+  //! Oldest first
   std::vector<Sample> m_history;
   // Since the overlay was shown, for the rate per minute
   int m_lateTotal{0};
