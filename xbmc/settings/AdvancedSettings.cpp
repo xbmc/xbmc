@@ -186,6 +186,7 @@ void CAdvancedSettings::Initialize()
     return;
 
   m_audioApplyDrc = -1.0f;
+  m_recoveryTime = 0;
 
   //default hold time of 25 ms, this allows a 20 hertz sine to pass undistorted
   m_limiterHold = 0.025f;
@@ -679,6 +680,10 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
                       20, 80);
     XMLUtils::GetBoolean(pElement, "allowmultichannelfloat", m_AllowMultiChannelFloat);
     XMLUtils::GetBoolean(pElement, "superviseaudiodelay", m_superviseAudioDelay);
+    // Limited to 750 ms because CActiveAE::FlushStream, which a seek uses, gives up after 1 s,
+    // and a flush has to wait while the sink is being opened. When a device fails to open,
+    // the first listed device is tried and this wait runs again, which can exceed that 1 s.
+    XMLUtils::GetInt(pElement, "recoverytime", m_recoveryTime, 0, 750);
   }
 
   pElement = pRootElement->FirstChildElement("x11");

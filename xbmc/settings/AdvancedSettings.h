@@ -192,6 +192,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     unsigned int m_maxPassthroughOffSyncDuration = 50; // when 50 ms off adjust
     bool m_AllowMultiChannelFloat = false; // Android only switch to be removed in v22
     bool m_superviseAudioDelay = false; // Android only to correct broken audio firmwares
+    int m_recoveryTime = 0; // Time to recover the sink. Default: disabled 0 ms
 
     int   m_videoVDPAUScaling;
     float m_videoNonLinStretchRatio;
