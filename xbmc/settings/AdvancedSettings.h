@@ -223,6 +223,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     unsigned int m_videoDebugBottomLines;
     bool m_videoDebugHighlight;
     bool m_videoDebugHideLines; //!< the lines whose values a graphic shows
+    bool m_videoDebugVerdictProblems; //!< show the verdict only while there is a problem
     int m_videoDebugGraphicsPosition; //!< as m_videoDebugTextPosition
     int m_videoDebugGraphicsSize; //!< in %
     int m_videoDebugGraphicsPixels; //!< of the screen, per second

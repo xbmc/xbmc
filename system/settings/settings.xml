@@ -2881,6 +2881,11 @@
           <default>true</default>
           <control type="toggle" />
         </setting>
+        <setting id="playerdebug.verdictproblems" type="boolean" label="39804" help="39805">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
       </group>
       <group id="2" label="39702">
         <setting id="playerdebug.textsize" type="integer" label="39722" help="39723">

@@ -1138,7 +1138,7 @@ void CRenderManager::UpdateRecording()
       "system={} "
       "frames={} "
       "textsize={}% "
-      "textpos={} hidelines={} graphicssize={}% graphicspos={} "
+      "textpos={} hidelines={} verdictproblems={} graphicssize={}% graphicspos={} "
       "graphicspixels={} graphicsminutes={}",
       advancedSettings->m_videoDebugLines, advancedSettings->m_videoDebugGraph.load(),
       advancedSettings->m_videoDebugGraphLogScale ? "log" : "lin",
@@ -1151,9 +1151,9 @@ void CRenderManager::UpdateRecording()
       advancedSettings->m_videoDebugThreads, advancedSettings->m_videoDebugThreadsCores,
       advancedSettings->m_videoDebugSystem, advancedSettings->m_videoDebugFrames,
       advancedSettings->m_videoDebugTextSize, advancedSettings->m_videoDebugTextPosition,
-      advancedSettings->m_videoDebugHideLines, advancedSettings->m_videoDebugGraphicsSize,
-      advancedSettings->m_videoDebugGraphicsPosition, advancedSettings->m_videoDebugGraphicsPixels,
-      advancedSettings->m_videoDebugGraphicsMinutes);
+      advancedSettings->m_videoDebugHideLines, advancedSettings->m_videoDebugVerdictProblems,
+      advancedSettings->m_videoDebugGraphicsSize, advancedSettings->m_videoDebugGraphicsPosition,
+      advancedSettings->m_videoDebugGraphicsPixels, advancedSettings->m_videoDebugGraphicsMinutes);
 
   if (m_debugMediaPath.empty())
     return;

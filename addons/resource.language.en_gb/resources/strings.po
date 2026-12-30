@@ -25990,6 +25990,17 @@ msgid "Hides the lines Cores, System, Frames, Network and VSync while a graphic 
 msgstr ""
 
 #: system/settings/settings.xml
+msgctxt "#39804"
+msgid "Verdict only for problems"
+msgstr ""
+
+#. Help text for setting "Verdict only for problems" of label #39804
+#: system/settings/settings.xml
+msgctxt "#39805"
+msgid "Shows the line Verdict only while it names a playback problem. It is always in the recording."
+msgstr ""
+
+#: system/settings/settings.xml
 msgctxt "#39806"
 msgid "Graphics: pixels per second"
 msgstr ""

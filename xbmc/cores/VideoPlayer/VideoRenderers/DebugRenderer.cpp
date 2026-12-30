@@ -491,6 +491,9 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   m_missedRefreshes = info.vsyncState.missed;
   const auto hidden = [&](const Line& line)
   {
+    if (line.name == "verdict")
+      return advancedSettings->m_videoDebugVerdictProblems && m_verdict.GetProblems().empty();
+
     const auto shown = [&](bool enabled, bool visible) { return enabled && (visible || opening); };
     const bool cpuGraph = shown(m_coreGraph != CDebugCoreUsage::Graph::OFF, m_coresVisible);
     // The bars don't show the temperature
