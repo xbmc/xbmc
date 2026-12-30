@@ -1633,6 +1633,9 @@ bool CApplication::Cleanup()
     CEventServer::RemoveInstance();
     CServiceBroker::GetPlaylistPlayer().Clear();
 
+    // its thread looks items up in the databases, which go in DeinitStageTwo()
+    m_pAnnouncementManager->Deinitialize();
+
     if (m_ServiceManager)
       m_ServiceManager->DeinitStageTwo();
 
@@ -1676,7 +1679,6 @@ bool CApplication::Cleanup()
     CServiceBroker::UnregisterAppMessenger();
 
     CServiceBroker::UnregisterAnnouncementManager();
-    m_pAnnouncementManager->Deinitialize();
     m_pAnnouncementManager.reset();
 
     CServiceBroker::UnregisterJobManager();
