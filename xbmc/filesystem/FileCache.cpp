@@ -372,17 +372,22 @@ void CFileCache::Process()
         continue;
     }
 
-    // variable read factor based on cache level
-    if (useAdaptativeReadFactor)
-    {
-      // cache level [0.0 - 1.0]; unknown forward capacity reads as an empty cache
-      const double level =
-          m_maxForward > 0 ? static_cast<double>(m_writePos - m_readPos) / m_maxForward : 0.0;
-      readFactor = static_cast<float>(level * -2.5 + 4.0); // read factor [4.0x - 1.5x]
-    }
-
     while (m_writeRate)
     {
+      // variable read factor based on cache level
+      if (useAdaptativeReadFactor)
+      {
+        // cache level, above 1.0 while the back buffer is thin; unknown forward
+        // capacity reads as an empty cache
+        const double level =
+            m_maxForward > 0 ? static_cast<double>(m_writePos - m_readPos) / m_maxForward : 0.0;
+        // Forward data can exceed the nominal forward capacity while the back
+        // buffer is thin. Clamp the level so the factor stays at 1.5x there
+        // instead of falling to zero.
+        readFactor =
+            static_cast<float>(std::min(1.0, level) * -4.5 + 6.0); // read factor [6.0x - 1.5x]
+      }
+
       if (m_writePos - m_readPos < m_writeRate * readFactor)
       {
         limiter.Reset(m_writePos);
