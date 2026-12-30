@@ -14,7 +14,9 @@ import android.os.Build;
 import android.os.Build.VERSION_CODES;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Process;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.View;
@@ -38,6 +40,8 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   private XBMCJsonRPC mJsonRPC = null;
   private View mDecorView = null;
   private Handler handler = new Handler(Looper.myLooper());
+  // Kodi renders, and clocks its video, by the frame callback, which a busy UI thread would hold up.
+  private static final Handler sFrameHandler = createFrameHandler();
 
   private class DelayedIntent
   {
@@ -84,6 +88,13 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   {
     super();
     MainActivity = this;
+  }
+
+  private static Handler createFrameHandler()
+  {
+    HandlerThread thread = new HandlerThread("FrameCallback", Process.THREAD_PRIORITY_VIDEO);
+    thread.start();
+    return new Handler(thread.getLooper());
   }
 
   public Rect getDisplayRect()
@@ -219,8 +230,15 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
     super.onStart();
     mActivityRunning = true;
 
-    Choreographer.getInstance().removeFrameCallback(this);
-    Choreographer.getInstance().postFrameCallback(this);
+    sFrameHandler.post(new Runnable()
+    {
+      @Override
+      public void run()
+      {
+        Choreographer.getInstance().removeFrameCallback(Main.this);
+        Choreographer.getInstance().postFrameCallback(Main.this);
+      }
+    });
   }
 
   @Override
