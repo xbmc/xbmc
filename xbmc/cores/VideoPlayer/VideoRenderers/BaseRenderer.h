@@ -129,6 +129,7 @@ public:
   \param view is the entire target rendering area for the video (including black bars)
   */
   void GetVideoRect(CRect& source, CRect& dest, CRect& view) const;
+  void SetContainerCrop(const CRectInt& crop) { m_containerCrop = crop; }
   float GetAspectRatio() const;
   unsigned int GetOrientation() const { return m_renderOrientation; }
 
@@ -157,7 +158,7 @@ protected:
 
   //! \brief The content geometry's part of ManageRenderArea(): cut to the frame's own
   //! measurement, fit the mask opening, then honour a maintained ratio.
-  CRect ApplyContentGeometry(float& contentRatio);
+  CRect ApplyContentGeometry(float& contentRatio, const CRect& codedSource);
   virtual void ReorderDrawPoints();
   virtual EShaderFormat GetShaderFormat();
   void MarkDirty();
@@ -182,6 +183,8 @@ protected:
 
   CRect m_destRect;
   CRect m_sourceRect;
+  virtual bool SupportsContainerCrop() const { return false; }
+  CRectInt m_containerCrop;
   CRect m_viewRect;
   CRectInt m_frameContentRect;
 
