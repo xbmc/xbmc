@@ -18,9 +18,12 @@
 class CVideoTagLoaderNFO : public KODI::VIDEO::IVideoInfoTagLoader
 {
 public:
+  //! \param snapshot The listing a scan took of a folder itself, where it still holds it: a listing
+  //! left in the directory cache by anything else may be older than an nfo
   CVideoTagLoaderNFO(const CFileItem& item,
                      ADDON::ScraperPtr info,
-                     bool lookInFolder);
+                     bool lookInFolder,
+                     KODI::VIDEO::SnapshotLookup snapshot = {});
 
   ~CVideoTagLoaderNFO() override = default;
 
@@ -55,6 +58,7 @@ protected:
   std::string FindNFO(const CFileItem& item, bool movieFolder) const;
 
   std::string m_path; //!< Path to nfo file
+  KODI::VIDEO::SnapshotLookup m_snapshot;
 
 private:
   // Cache of the parsed nfo file, populated on the first call to Load()
