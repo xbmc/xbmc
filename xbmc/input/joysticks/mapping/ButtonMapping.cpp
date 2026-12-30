@@ -272,7 +272,12 @@ CAxisDetector& CButtonMapping::GetAxis(
       isGcController = true;
 #endif
 
-    if (m_frameCount >= 2 && !isGcController)
+    if (isGcController)
+    {
+      // GameController axes rest at zero even if the first event is a full press.
+      config.bKnown = true;
+    }
+    else if (m_frameCount >= 2)
     {
       config.bLateDiscovery = true;
       OnLateDiscovery(axisIndex);

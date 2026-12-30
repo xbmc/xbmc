@@ -10,8 +10,13 @@
 
 #include "ServiceBroker.h"
 #include "addons/kodi-dev-kit/include/kodi/addon-instance/peripheral/PeripheralUtils.h"
+#include "games/controllers/ControllerIDs.h"
+#include "games/controllers/DefaultController.h"
+#include "input/joysticks/interfaces/IButtonMap.h"
+#include "peripherals/Peripherals.h"
 #include "peripherals/bus/PeripheralBus.h"
 #include "peripherals/devices/PeripheralJoystick.h"
+#include "peripherals/events/EventLockHandle.h"
 #include "threads/CriticalSection.h"
 #include "utils/log.h"
 
@@ -20,11 +25,16 @@
 
 #include <mutex>
 
+#import <GameController/GameController.h>
+#import <dispatch/dispatch.h>
+
 #define JOYSTICK_PROVIDER_DARWIN_GCController "GCController"
 
 struct PeripheralBusGCControllerWrapper
 {
   CBPeripheralBusGCControllerManager* callbackClass;
+  dispatch_source_t batteryTimer;
+  dispatch_semaphore_t batteryTimerStopped{dispatch_semaphore_create(0)};
 };
 
 PERIPHERALS::CPeripheralBusGCController::CPeripheralBusGCController(CPeripherals& manager)
@@ -41,6 +51,7 @@ PERIPHERALS::CPeripheralBusGCController::CPeripheralBusGCController(CPeripherals
 
 PERIPHERALS::CPeripheralBusGCController::~CPeripheralBusGCController()
 {
+  Clear();
 }
 
 bool PERIPHERALS::CPeripheralBusGCController::InitializeProperties(CPeripheral& peripheral)
@@ -73,6 +84,7 @@ bool PERIPHERALS::CPeripheralBusGCController::InitializeProperties(CPeripheral& 
 
   joystick.SetRequestedPort(deviceId);
   joystick.SetProvider(JOYSTICK_PROVIDER_DARWIN_GCController);
+  joystick.SetBattery([m_peripheralGCController->callbackClass.input_GC GetBattery:deviceId]);
 
   auto controllerType = [m_peripheralGCController->callbackClass GetControllerType:deviceId];
 
@@ -107,10 +119,131 @@ bool PERIPHERALS::CPeripheralBusGCController::InitializeProperties(CPeripheral& 
   return true;
 }
 
+bool PERIPHERALS::CPeripheralBusGCController::InitializeButtonMap(
+    const CPeripheral& peripheral, KODI::JOYSTICK::IButtonMap& buttonMap) const
+{
+  using namespace KODI::JOYSTICK;
+  using Layout = KODI::GAME::CDefaultController;
+
+  if (peripheral.Type() != PERIPHERAL_JOYSTICK ||
+      buttonMap.ControllerID() != KODI::GAME::DEFAULT_CONTROLLER_ID)
+    return false;
+
+  const int player = static_cast<const CPeripheralJoystick&>(peripheral).RequestedPort();
+  GCController* controller =
+      [m_peripheralGCController->callbackClass.input_GC controllerForDevice:player];
+  const auto mapButton = [&](const char* name, auto button)
+  { buttonMap.AddScalar(name, {PRIMITIVE_TYPE::BUTTON, static_cast<unsigned int>(button)}); };
+
+  if (GCExtendedGamepad* gamepad = controller.extendedGamepad)
+  {
+    using Button = GCCONTROLLER_EXTENDED_GAMEPAD_BUTTON;
+    using Axis = GCCONTROLLER_EXTENDED_GAMEPAD_AXIS;
+    mapButton(Layout::FEATURE_UP, Button::UP);
+    mapButton(Layout::FEATURE_DOWN, Button::DOWN);
+    mapButton(Layout::FEATURE_LEFT, Button::LEFT);
+    mapButton(Layout::FEATURE_RIGHT, Button::RIGHT);
+    mapButton(Layout::FEATURE_A, Button::A);
+    mapButton(Layout::FEATURE_B, Button::B);
+    mapButton(Layout::FEATURE_X, Button::X);
+    mapButton(Layout::FEATURE_Y, Button::Y);
+    mapButton(Layout::FEATURE_LEFT_BUMPER, Button::LEFTSHOULDER);
+    mapButton(Layout::FEATURE_RIGHT_BUMPER, Button::RIGHTSHOULDER);
+    mapButton(Layout::FEATURE_START, Button::MENU);
+    if (@available(iOS 12.1, tvOS 12.1, macOS 10.14.1, *))
+    {
+      if (gamepad.leftThumbstickButton)
+        mapButton(Layout::FEATURE_LEFT_THUMB, Button::LEFTTHUMBSTICKBUTTON);
+      if (gamepad.rightThumbstickButton)
+        mapButton(Layout::FEATURE_RIGHT_THUMB, Button::RIGHTTHUMBSTICKBUTTON);
+    }
+    if (@available(iOS 13.0, tvOS 13.0, macOS 10.15, *))
+    {
+      if (gamepad.buttonOptions)
+        mapButton(Layout::FEATURE_BACK, Button::OPTION);
+    }
+    if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
+    {
+      if (gamepad.buttonHome)
+        mapButton(Layout::FEATURE_GUIDE, Button::HOME);
+    }
+
+    const auto semiaxis = [](Axis axis, SEMIAXIS_DIRECTION direction)
+    { return CDriverPrimitive{static_cast<unsigned int>(axis), 0, direction, 1}; };
+    buttonMap.AddScalar(Layout::FEATURE_LEFT_TRIGGER,
+                        semiaxis(Axis::LEFTTRIGGER, SEMIAXIS_DIRECTION::POSITIVE));
+    buttonMap.AddScalar(Layout::FEATURE_RIGHT_TRIGGER,
+                        semiaxis(Axis::RIGHTTRIGGER, SEMIAXIS_DIRECTION::POSITIVE));
+    const auto mapStick = [&](const char* name, Axis x, Axis y)
+    {
+      buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::UP,
+                               semiaxis(y, SEMIAXIS_DIRECTION::POSITIVE));
+      buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::DOWN,
+                               semiaxis(y, SEMIAXIS_DIRECTION::NEGATIVE));
+      buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::RIGHT,
+                               semiaxis(x, SEMIAXIS_DIRECTION::POSITIVE));
+      buttonMap.AddAnalogStick(name, ANALOG_STICK_DIRECTION::LEFT,
+                               semiaxis(x, SEMIAXIS_DIRECTION::NEGATIVE));
+    };
+    mapStick(Layout::FEATURE_LEFT_STICK, Axis::LEFTTHUMB_X, Axis::LEFTTHUMB_Y);
+    mapStick(Layout::FEATURE_RIGHT_STICK, Axis::RIGHTTHUMB_X, Axis::RIGHTTHUMB_Y);
+  }
+  else if (controller.microGamepad)
+  {
+    using Button = GCCONTROLLER_MICRO_GAMEPAD_BUTTON;
+    mapButton(Layout::FEATURE_UP, Button::UP);
+    mapButton(Layout::FEATURE_DOWN, Button::DOWN);
+    mapButton(Layout::FEATURE_LEFT, Button::LEFT);
+    mapButton(Layout::FEATURE_RIGHT, Button::RIGHT);
+    mapButton(Layout::FEATURE_START, Button::MENU);
+    mapButton(Layout::FEATURE_A, Button::A);
+    mapButton(Layout::FEATURE_X, Button::X);
+  }
+  else
+    return false;
+
+  buttonMap.SaveButtonMap();
+  return true;
+}
+
 void PERIPHERALS::CPeripheralBusGCController::Initialise(void)
 {
   CPeripheralBus::Initialise();
   TriggerDeviceScan();
+
+  if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
+  {
+    auto& timer = m_peripheralGCController->batteryTimer;
+    if (timer)
+      return;
+
+    constexpr int64_t interval = 5 * NSEC_PER_SEC;
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, DISPATCH_TARGET_QUEUE_DEFAULT);
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, interval), interval,
+                              NSEC_PER_SEC / 2);
+    dispatch_source_set_event_handler(timer, ^{
+      RefreshBatteries();
+    });
+    const auto stopped = m_peripheralGCController->batteryTimerStopped;
+    dispatch_source_set_cancel_handler(timer, ^{
+      dispatch_semaphore_signal(stopped);
+    });
+    dispatch_activate(timer);
+  }
+}
+
+void PERIPHERALS::CPeripheralBusGCController::Clear()
+{
+  auto& timer = m_peripheralGCController->batteryTimer;
+  if (timer)
+  {
+    // Cancellation completes after any in-flight refresh has returned.
+    dispatch_source_cancel(timer);
+    dispatch_semaphore_wait(m_peripheralGCController->batteryTimerStopped, DISPATCH_TIME_FOREVER);
+    timer = nil;
+  }
+
+  CPeripheralBus::Clear();
 }
 
 bool PERIPHERALS::CPeripheralBusGCController::PerformDeviceScan(PeripheralScanResults& results)
@@ -119,6 +252,17 @@ bool PERIPHERALS::CPeripheralBusGCController::PerformDeviceScan(PeripheralScanRe
   results = m_scanResults;
 
   return true;
+}
+
+void PERIPHERALS::CPeripheralBusGCController::RefreshBatteries()
+{
+  if ([m_peripheralGCController->callbackClass.input_GC UpdateBatteries:*this])
+  {
+    // Input callbacks can also notify peripheral observers while holding the event lock.
+    const auto eventLock = m_manager.RegisterEventLock();
+    m_manager.SetChanged();
+    m_manager.NotifyObservers(ObservableMessagePeripheralsChanged);
+  }
 }
 
 void PERIPHERALS::CPeripheralBusGCController::SetScanResults(

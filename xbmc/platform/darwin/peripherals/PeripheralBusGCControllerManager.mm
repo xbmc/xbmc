@@ -125,9 +125,8 @@
   int axisCount = 0;
   if (controllerType == GCCONTROLLER_TYPE::EXTENDED)
   {
-    // Base GCController axis = X/Y Left, X/Y Right thumb
-    // Potentially L/R trigger are axis buttons - not implemented
-    axisCount = 4;
+    // Two axes per thumbstick and one per trigger
+    axisCount = 6;
   }
   else if (controllerType == GCCONTROLLER_TYPE::MICRO)
     axisCount = 0;
@@ -140,7 +139,7 @@
   int buttonCount = 0;
   if (controllerType == GCCONTROLLER_TYPE::EXTENDED)
   {
-    // Base GCController buttons = Menu, 4 dpad, 2 trigger, 2 shoulder, 4 face
+    // Menu, 4 dpad, 2 shoulder, 4 face, plus the reserved trigger indices 9 and 11
     // As of *OS 13, there are possibly 3 optional buttons - Options, Left/Right Thumbstick button
     buttonCount = 13;
     buttonCount += [self.input_GC checkOptionalButtons:deviceId];
