@@ -77,6 +77,7 @@ void CLiveGeometryMonitor::OnStreamOpened()
 
   m_settingsReadMs = 0;
   m_stereoMode.clear();
+  m_readable = true;
   m_unreadableLogged = false;
   m_reducedLogged = false;
   SetState("waiting for a frame");
@@ -91,6 +92,10 @@ CRectInt CLiveGeometryMonitor::OnPicture(const VideoPicture& picture,
                                          const CDVDStreamInfo& hints,
                                          int speed)
 {
+  FrameRef planes;
+  m_readable = CVideoFileGeometry::BuildGeometryFrameRef(picture, hints, planes) ||
+               (picture.videoBuffer && picture.videoBuffer->CanReduceForAnalysis());
+
   // Every frame is measured; only the rules are re-read on a cadence.
   const int64_t now = CTimeUtils::MonotonicMs();
   if (m_settingsReadMs == 0 || now - m_settingsReadMs >= SETTINGS_REFRESH_MS)

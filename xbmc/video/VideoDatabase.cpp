@@ -6811,6 +6811,7 @@ bool CVideoDatabase::GetVideoSettings(int idFile, CVideoSettings &settings)
       settings.m_Contrast = m_pDS->fv("Contrast").get_asFloat();
       settings.m_Hue = m_pDS->fv("Hue").get_asFloat();
       settings.m_Saturation = m_pDS->fv("Saturation").get_asFloat();
+      settings.m_CustomZoomAmount = m_pDS->fv("ZoomAmount").get_asFloat();
       settings.m_CustomPixelRatio = m_pDS->fv("PixelRatio").get_asFloat();
       settings.m_CustomNonLinStretch = m_pDS->fv("NonLinStretch").get_asBool();
       settings.m_NoiseReduction = m_pDS->fv("NoiseReduction").get_asFloat();
@@ -6895,14 +6896,14 @@ void CVideoDatabase::SetVideoSettings(int idFile, const CVideoSettings &setting)
           "ResumeTime=%i,StereoMode=%i,StereoInvert=%i,VideoStream=%i,"
           "TonemapMethod=%i,TonemapParam=%f,Orientation=%i,CenterMixLevel=%i,"
           "Hue=%f,Saturation=%f,"
-          "DeclaredAspect=%f,DeclaredOn='%s',DetectedWhenDeclared=%f "
+          "DeclaredAspect=%f,DeclaredOn='%s',DetectedWhenDeclared=%f,ZoomAmount=%f "
           "where idFile=%i\n",
           setting.m_ResumeTime, setting.m_StereoMode, setting.m_StereoInvert, setting.m_VideoStream,
           setting.m_ToneMapMethod, static_cast<double>(setting.m_ToneMapParam),
           setting.m_Orientation, setting.m_CenterMixLevel, static_cast<double>(setting.m_Hue),
           static_cast<double>(setting.m_Saturation), static_cast<double>(setting.m_declaredAspect),
           setting.m_declaredOn.c_str(), static_cast<double>(setting.m_detectedWhenDeclared),
-          idFile);
+          static_cast<double>(setting.m_CustomZoomAmount), idFile);
       strSQL += strSQL2;
       m_pDS->exec(strSQL);
       return ;
@@ -6916,11 +6917,11 @@ void CVideoDatabase::SetVideoSettings(int idFile, const CVideoSettings &setting)
                "ResumeTime,"
                "Sharpness,NoiseReduction,NonLinStretch,PostProcess,ScalingMethod,StereoMode,"
                "StereoInvert,VideoStream,TonemapMethod,TonemapParam,Orientation,CenterMixLevel,"
-               "Hue,Saturation,DeclaredAspect,DeclaredOn,DetectedWhenDeclared) "
+               "Hue,Saturation,DeclaredAspect,DeclaredOn,DetectedWhenDeclared,ZoomAmount) "
                "VALUES ";
       strSQL += PrepareSQL(
           "(%i,%i,%i,%f,%f,%i,%i,%f,%i,%f,%f,%f,%f,%f,%i,%f,%f,%i,%i,%i,%i,%i,%i,%i,%f,%i,%i,%f,"
-          "%f,%f,'%s',%f)",
+          "%f,%f,'%s',%f,%f)",
           idFile, setting.m_InterlaceMethod, setting.m_ViewMode,
           static_cast<double>(setting.m_CustomPixelRatio),
           static_cast<double>(setting.m_CustomVerticalShift), setting.m_AudioStream,
@@ -6935,7 +6936,8 @@ void CVideoDatabase::SetVideoSettings(int idFile, const CVideoSettings &setting)
           setting.m_ToneMapMethod, static_cast<double>(setting.m_ToneMapParam),
           setting.m_Orientation, setting.m_CenterMixLevel, static_cast<double>(setting.m_Hue),
           static_cast<double>(setting.m_Saturation), static_cast<double>(setting.m_declaredAspect),
-          setting.m_declaredOn.c_str(), static_cast<double>(setting.m_detectedWhenDeclared));
+          setting.m_declaredOn.c_str(), static_cast<double>(setting.m_detectedWhenDeclared),
+          static_cast<double>(setting.m_CustomZoomAmount));
       m_pDS->exec(strSQL);
     }
   }

@@ -73,6 +73,10 @@ public:
   //! \brief One line of state for the player's debug overlay. Safe from any thread.
   std::string GetDebugInfo() const;
 
+  //! \brief Whether the last picture could be read, with live detection on or off. True until
+  //! there is one. Safe from any thread.
+  bool CanReadPictures() const { return m_readable; }
+
 private:
   void Post(const LiveGeometryUpdate& update);
 
@@ -112,6 +116,7 @@ private:
   float m_displayAspect{0.0f};
   float m_configuredPixelRatio{0.0f};
 
+  std::atomic<bool> m_readable{true};
   bool m_unreadableLogged{false};
   bool m_reducedLogged{false};
 

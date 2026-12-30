@@ -1003,7 +1003,10 @@ msgctxt "#215"
 msgid "Soften"
 msgstr ""
 
-#empty string with id 216
+#: xbmc/video/dialogs/GUIDialogVideoSettings.cpp
+msgctxt "#216"
+msgid "Zoom amount"
+msgstr ""
 
 #: xbmc/video/dialogs/GUIDialogVideoSettings.cpp
 msgctxt "#217"

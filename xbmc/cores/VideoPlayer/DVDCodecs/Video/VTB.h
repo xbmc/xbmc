@@ -40,6 +40,7 @@ public:
                                     unsigned int sourceWidth,
                                     unsigned int sourceHeight,
                                     unsigned int targetWidth) override;
+  bool CanReduceForAnalysis() const override { return true; }
 
   GLuint m_fence = 0;
 protected:

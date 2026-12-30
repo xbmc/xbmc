@@ -321,6 +321,23 @@ bool CPlayerController::OnAction(const CAction &action)
         return true;
       }
 
+      case ACTION_ZOOM_IN:
+      case ACTION_ZOOM_OUT:
+      {
+        if (!appPlayer->Supports(RENDERFEATURE_ZOOM))
+        {
+          break;
+        }
+
+        CVideoSettings vs = appPlayer->GetVideoSettings();
+        const float step = action.GetID() == ACTION_ZOOM_IN ? 0.01f : -0.01f;
+        vs.m_CustomZoomAmount = std::clamp(vs.m_CustomZoomAmount + step, 0.5f, 2.0f);
+        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomZoomAmount, vs.m_CustomPixelRatio,
+                                     vs.m_CustomVerticalShift, vs.m_CustomNonLinStretch);
+        ShowSlider(action.GetID(), 216, vs.m_CustomZoomAmount, 0.5f, 0.1f, 2.0f);
+        return true;
+      }
+
       case ACTION_INCREASE_PAR:
       {
         CVideoSettings vs = appPlayer->GetVideoSettings();
@@ -328,7 +345,7 @@ bool CPlayerController::OnAction(const CAction &action)
         if (vs.m_CustomPixelRatio > 2.f)
           vs.m_CustomPixelRatio = 2.f;
         vs.m_ViewMode = ViewModeCustom;
-        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomPixelRatio,
+        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomZoomAmount, vs.m_CustomPixelRatio,
                                      vs.m_CustomVerticalShift, vs.m_CustomNonLinStretch);
         ShowSlider(action.GetID(), 217, vs.m_CustomPixelRatio, 0.5f, 0.1f, 2.0f);
         return true;
@@ -341,7 +358,7 @@ bool CPlayerController::OnAction(const CAction &action)
         if (vs.m_CustomPixelRatio < 0.5f)
           vs.m_CustomPixelRatio = 0.5f;
         vs.m_ViewMode = ViewModeCustom;
-        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomPixelRatio,
+        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomZoomAmount, vs.m_CustomPixelRatio,
                                      vs.m_CustomVerticalShift, vs.m_CustomNonLinStretch);
         ShowSlider(action.GetID(), 217, vs.m_CustomPixelRatio, 0.5f, 0.1f, 2.0f);
         return true;
@@ -354,7 +371,7 @@ bool CPlayerController::OnAction(const CAction &action)
         if (vs.m_CustomVerticalShift < -2.0f)
           vs.m_CustomVerticalShift = -2.0f;
         vs.m_ViewMode = ViewModeCustom;
-        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomPixelRatio,
+        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomZoomAmount, vs.m_CustomPixelRatio,
                                      vs.m_CustomVerticalShift, vs.m_CustomNonLinStretch);
         ShowSlider(action.GetID(), 225, vs.m_CustomVerticalShift, -2.0f, 0.1f, 2.0f);
         return true;
@@ -367,7 +384,7 @@ bool CPlayerController::OnAction(const CAction &action)
         if (vs.m_CustomVerticalShift > 2.0f)
           vs.m_CustomVerticalShift = 2.0f;
         vs.m_ViewMode = ViewModeCustom;
-        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomPixelRatio,
+        appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomZoomAmount, vs.m_CustomPixelRatio,
                                      vs.m_CustomVerticalShift, vs.m_CustomNonLinStretch);
         ShowSlider(action.GetID(), 225, vs.m_CustomVerticalShift, -2.0f, 0.1f, 2.0f);
         return true;

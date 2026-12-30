@@ -102,6 +102,9 @@ public:
   //! \brief Live content geometry state for the debug overlay; empty when a player does not
   //! sample.
   virtual std::string GetContentGeometryInfo() { return {}; }
+
+  //! \brief Whether the decoded pictures can be read, which live content geometry needs.
+  virtual bool CanReadPictures() const { return false; }
 };
 
 class CDVDAudioCodec;
