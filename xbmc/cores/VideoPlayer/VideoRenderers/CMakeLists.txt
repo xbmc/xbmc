@@ -47,7 +47,8 @@ if(TARGET ${APP_NAME_LC}::OpenGLES AND ("android" IN_LIST CORE_PLATFORM_NAME_LC 
   list(APPEND SOURCES LinuxRendererGLES.cpp
                       OverlayRendererGLES.cpp)
   list(APPEND HEADERS LinuxRendererGLES.h
-                      OverlayRendererGLES.cpp)
+                      OverlayRendererGLES.cpp
+                      RepeatedVideoFrameGLES.h)
 endif()
 
 core_add_library(videorenderers)
