@@ -253,7 +253,11 @@ void CRendererDRMPRIME::Update()
 void CRendererDRMPRIME::RenderUpdate(
     int index, int index2, bool clear, unsigned int flags, unsigned int alpha)
 {
-  if (m_iLastRenderBuffer == index && m_videoLayerBridge)
+  // The GUI pass lays the picture out through Update(), and is skipped while the GUI is idle.
+  ManageRenderArea();
+
+  if (m_iLastRenderBuffer == index && m_videoLayerBridge && m_sourceRect == m_shownSourceRect &&
+      m_planeDestRect == m_shownDestRect)
   {
     m_videoLayerBridge->UpdateVideoPlane();
     return;
@@ -288,6 +292,8 @@ void CRendererDRMPRIME::RenderUpdate(
   m_videoLayerBridge->SetVideoPlane(buffer, source, m_planeDestRect);
 
   m_iLastRenderBuffer = index;
+  m_shownSourceRect = m_sourceRect;
+  m_shownDestRect = m_planeDestRect;
 }
 
 bool CRendererDRMPRIME::ConfigChanged(const VideoPicture& picture)
