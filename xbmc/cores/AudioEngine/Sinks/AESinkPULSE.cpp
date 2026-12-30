@@ -1175,13 +1175,15 @@ unsigned int CAESinkPULSE::AddPackets(uint8_t **data, unsigned int frames, unsig
 
 void CAESinkPULSE::Drain()
 {
-  if (!m_IsAllocated)
+  // A paused stream has nothing to drain, and PipeWire's PulseAudio server never answers such a
+  // request, which would block the sink for 30 seconds
+  if (!m_IsAllocated || m_IsStreamPaused)
     return;
 
   pa_threaded_mainloop_lock(m_MainLoop);
   WaitForOperation(pa_stream_drain(m_Stream, NULL, NULL), m_MainLoop, "Drain");
-  WaitForOperation(pa_stream_cork(m_Stream, 1, NULL, NULL), m_MainLoop, "Pause");
-  m_IsStreamPaused = true;
+  if (WaitForOperation(pa_stream_cork(m_Stream, 1, NULL, NULL), m_MainLoop, "Pause"))
+    m_IsStreamPaused = true;
   pa_threaded_mainloop_unlock(m_MainLoop);
 }
 
