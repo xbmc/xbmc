@@ -3410,6 +3410,84 @@ TEST_F(TestVideoInfoScanner, ARefreshReadsTheNfoOfTheNewDefault)
   EXPECT_EQ(idRefreshed, m_db.GetVideoVersionInfo(first).m_idMedia);
 }
 
+// The nfo of the new default's disc puts the movie on a playlist that was an extra of it, or another
+// version. That becomes the movie's own file.
+TEST_F(TestVideoInfoScanner, ARefreshedMovieTakesTheFileOfItsOwnExtraByItsNfo)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string first{File(folder, "Film.mkv")};
+  const std::string disc{BlurayRip(Folder(folder, "Disc"))};
+  File(URIUtils::GetDirectory(disc), "index.nfo",
+       "<movie><title>New</title><playlist>800</playlist></movie>");
+  const std::string film{URIUtils::GetBlurayPlaylistPath(disc, 800)};
+  const int idMovie{AddFilm(first)};
+  ASSERT_GT(idMovie, 0);
+  CFileItem version{URIUtils::GetBlurayPlaylistPath(disc, 801), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CFileItem extra{film, false};
+  ASSERT_TRUE(
+      m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie,
+                         m_db.AddOrValidateVideoVersionType("Interview", VideoAssetType::EXTRA),
+                         VideoAssetType::EXTRA, extra));
+  ASSERT_TRUE(m_db.SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie,
+                                          m_db.GetVideoVersionInfo(version.GetPath()).m_idFile));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ("New", tag.m_strTitle);
+  EXPECT_EQ(film, tag.m_strFileNameAndPath);
+  EXPECT_TRUE(m_db.GetVideoVersionInfo(film).IsAsset(VideoAssetType::VERSION));
+  EXPECT_EQ(tag.m_iDbId, m_db.GetVideoVersionInfo(first).m_idMedia);
+}
+
+#ifdef HAVE_LIBBLURAY
+// A stack of discs is put on playlists that were an extra of the movie, or another version
+TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsTakesTheFileOfItsOwnVersionOrExtra)
+{
+  UseTestScraper();
+  FilmFound();
+  for (const VideoAssetType type : {VideoAssetType::VERSION, VideoAssetType::EXTRA})
+  {
+    SCOPED_TRACE(static_cast<int>(type));
+    const std::string folder{
+        Folder(Folder(m_root, std::to_string(static_cast<int>(type))), "Film (2010)")};
+    const std::string first{BlurayRipOfPlaylist(Folder(folder, "Part 1"), 800)};
+    const std::string second{BlurayRipOfPlaylist(Folder(folder, "Part 2"), 801)};
+    const std::string discs{"stack://" + first + " , " + second};
+    const int idMovie{AddFilm(discs)};
+    ASSERT_GT(idMovie, 0);
+    m_db.SetPlayCount(CFileItem{discs, false}, 3);
+    CFileItem asset{"stack://" + URIUtils::GetBlurayPlaylistPath(first, 800) + " , " +
+                        URIUtils::GetBlurayPlaylistPath(second, 801),
+                    false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                   type, asset));
+    CFileItem cut{File(folder, "Cut.mkv"), false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::VERSION, cut));
+    CVideoInfoTag listed;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idMovie));
+
+    ASSERT_TRUE(Refresh(listed));
+
+    ASSERT_EQ(1, CountMovies());
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+    EXPECT_EQ(asset.GetPath(), tag.m_strFileNameAndPath);
+    EXPECT_EQ(3, tag.GetPlayCount());
+    EXPECT_EQ(tag.m_iDbId, m_db.GetVideoVersionInfo(asset.GetPath()).m_idMedia);
+    EXPECT_EQ(tag.m_iDbId, m_db.GetVideoVersionInfo(cut.GetPath()).m_idMedia);
+    ASSERT_TRUE(m_db.DeleteMovie(tag.m_iDbId));
+  }
+}
+#endif
+
 // The disc of the default version is no other file, so an item opened in the file view is still
 // looked up by it
 TEST_F(TestVideoInfoScanner, ARefreshOfADiscInTheFileViewIsStillOfTheDisc)
