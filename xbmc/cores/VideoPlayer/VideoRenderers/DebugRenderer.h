@@ -142,6 +142,8 @@ protected:
   bool m_showPictureGraph{false};
   CDebugThreadGraph m_threadGraph{m_drawThread};
   bool m_showThreadGraph{false};
+  //! Only lines about problems are shown, and no graphics
+  bool m_alarm{false};
   //! Whether the last Render() put these graphics on screen
   bool m_coresVisible{false};
   bool m_framesVisible{false};

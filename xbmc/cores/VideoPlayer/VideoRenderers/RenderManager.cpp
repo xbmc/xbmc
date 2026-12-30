@@ -1142,7 +1142,7 @@ void CRenderManager::UpdateRecording()
   const std::string settings = StringUtils::Format(
       "settings: lines={:#x} graph={} scale={} mode={} height={}% frametypes={} audio={} "
       "cpugraph={} ram={} frametimegraph={} syncgraph={} networkgraph={} buffergraph={} "
-      "picturegraph={} threadgraph={} threads={} cores={} "
+      "picturegraph={} threadgraph={} alarm={} threads={} cores={} "
       "system={} "
       "frames={} "
       "textsize={}% "
@@ -1157,7 +1157,7 @@ void CRenderManager::UpdateRecording()
       advancedSettings->m_videoDebugCpuGraphMemory, advancedSettings->m_videoDebugSystemGraph,
       advancedSettings->m_videoDebugSyncGraph, advancedSettings->m_videoDebugNetworkGraph,
       advancedSettings->m_videoDebugBufferGraph, advancedSettings->m_videoDebugPictureGraph,
-      advancedSettings->m_videoDebugThreadGraph,
+      advancedSettings->m_videoDebugThreadGraph, advancedSettings->m_videoDebugAlarm,
       advancedSettings->m_videoDebugThreads, advancedSettings->m_videoDebugThreadsCores,
       advancedSettings->m_videoDebugSystem, advancedSettings->m_videoDebugFrames,
       advancedSettings->m_videoDebugTextSize, advancedSettings->m_videoDebugTextPosition,

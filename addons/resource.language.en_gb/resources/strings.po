@@ -26053,6 +26053,17 @@ msgid "15 minutes"
 msgstr ""
 
 #: system/settings/settings.xml
+msgctxt "#39815"
+msgid "Alarm mode"
+msgstr ""
+
+#. Help text for setting "Alarm mode" of label #39815
+#: system/settings/settings.xml
+msgctxt "#39816"
+msgid "Shows nothing while playback is fine. With a problem, the line Verdict appears, and those of the chosen lines that show more about it. No graphics are shown."
+msgstr ""
+
+#: system/settings/settings.xml
 msgctxt "#39817"
 msgid "Buffer graphic"
 msgstr ""

@@ -411,8 +411,9 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   if (m_showPictureGraph)
     m_pictureGraph.Update(info.cadenceState, info.pictures);
   m_showThreadGraph = advancedSettings->m_videoDebugThreadGraph;
+  m_alarm = advancedSettings->m_videoDebugAlarm;
   const bool judge = m_recording || advancedSettings->m_videoDebugHighlight ||
-                     advancedSettings->m_videoDebugHideLines ||
+                     advancedSettings->m_videoDebugHideLines || m_alarm ||
                      (advancedSettings->m_videoDebugLines & (1u << VERDICT_LINE));
   const bool timeFrames = advancedSettings->m_videoDebugFrames || m_systemGraph || judge ||
                           m_coreGraph == CDebugCoreUsage::Graph::HISTORY;
@@ -509,6 +510,10 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   };
   const auto hidden = [&](const Line& line)
   {
+    // Shown at first in the alarm mode, too, so it doesn't look as if nothing was opened
+    if (m_alarm)
+      return line.name == "verdict" ? m_verdict.GetProblems().empty() && !opening
+                                    : !isProblem(line);
     if (line.name == "verdict")
       return advancedSettings->m_videoDebugVerdictProblems && m_verdict.GetProblems().empty();
 
@@ -542,7 +547,9 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
   std::vector<Line*> other;
   for (Line& line : lines)
   {
-    if (!(advancedSettings->m_videoDebugLines & (1u << line.option)) || hidden(line))
+    const bool selected = (advancedSettings->m_videoDebugLines & (1u << line.option)) ||
+                          (m_alarm && line.option == VERDICT_LINE);
+    if (!selected || hidden(line))
       continue;
     if (advancedSettings->m_videoDebugBottomLines & (1u << line.option))
       other.push_back(&line);
@@ -598,6 +605,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_VIDEO& video, DEBUG_INFO_RENDER& render)
   m_showBufferGraph = false;
   m_showPictureGraph = false;
   m_showThreadGraph = false;
+  m_alarm = false;
 
   std::vector<std::string> lines = {video.videoSource, video.metaPrim, video.metaLight,
                                     video.shader,      video.render,   render.renderFlags,
@@ -781,7 +789,7 @@ void CDebugRenderer::Render(CRect& src, CRect& dst, CRect& view)
   m_coresVisible = m_framesVisible = m_syncVisible = m_networkVisible = false;
   m_buffersVisible = m_picturesVisible = m_threadsVisible = false;
   bool redrawn = false;
-  if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo())
+  if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() && !m_alarm)
   {
     // When the CPU or frame time graphic is drawn again in this frame, new packets in the frame
     // size graph wait for the next frame, so both don't add up to one slow frame. The frame size

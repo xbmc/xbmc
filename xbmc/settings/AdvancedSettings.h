@@ -216,6 +216,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     bool m_videoDebugBufferGraph;
     bool m_videoDebugPictureGraph;
     bool m_videoDebugThreadGraph;
+    bool m_videoDebugAlarm; //!< show nothing but the lines about playback problems
     //! Player Debug Info lines to show, one bit per line, numbered by the option values of
     //! playerdebug.lines in settings.xml
     unsigned int m_videoDebugLines;

@@ -228,6 +228,7 @@ void CAdvancedSettings::LoadPlayerDebugSettings(const CSettings& settings)
   m_videoDebugBufferGraph = settings.GetBool("playerdebug.buffergraph");
   m_videoDebugPictureGraph = settings.GetBool("playerdebug.picturegraph");
   m_videoDebugThreadGraph = settings.GetBool("playerdebug.threadgraph");
+  m_videoDebugAlarm = settings.GetBool("playerdebug.alarm");
 
   m_videoDebugGraph = settings.GetBool("playerdebug.framesizegraph");
   m_videoDebugGraphLogScale = settings.GetInt("playerdebug.framesizescale") == 0;
@@ -385,6 +386,7 @@ void CAdvancedSettings::Initialize(CSettingsManager& settingsMgr)
                                       "playerdebug.buffergraph",
                                       "playerdebug.picturegraph",
                                       "playerdebug.threadgraph",
+                                      "playerdebug.alarm",
                                       "playerdebug.framesizegraph",
                                       "playerdebug.framesizescale",
                                       "playerdebug.framesizemode",
@@ -483,6 +485,7 @@ void CAdvancedSettings::Initialize()
   m_videoDebugBufferGraph = false;
   m_videoDebugPictureGraph = false;
   m_videoDebugThreadGraph = false;
+  m_videoDebugAlarm = false;
   m_videoDebugLines = ~0u;
   m_videoDebugTextSize = 100;
   m_videoDebugTextBackdrop = 0;

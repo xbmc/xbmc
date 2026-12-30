@@ -2886,6 +2886,11 @@
           <default>false</default>
           <control type="toggle" />
         </setting>
+        <setting id="playerdebug.alarm" type="boolean" label="39815" help="39816">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
       </group>
       <group id="2" label="39702">
         <setting id="playerdebug.textsize" type="integer" label="39722" help="39723">
