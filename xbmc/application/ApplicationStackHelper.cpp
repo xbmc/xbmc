@@ -12,6 +12,7 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "Util.h"
 #include "cores/IPlayer.h"
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "filesystem/Directory.h"
@@ -230,8 +231,7 @@ void CApplicationStackHelper::GetStackPartAndOptions(CFileItem& item,
       if (KODI::VIDEO::LIBRARY::GetResumeBookMark(path, bookmark))
       {
         updated = ProcessNextPartInBookmark(item, bookmark);
-        start = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::duration<double>(bookmark.timeInSeconds));
+        start = std::chrono::milliseconds(CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds));
         options.starttime = bookmark.timeInSeconds;
         options.state = bookmark.playerState;
         item.SetStartOffset(STARTOFFSET_RESUME);

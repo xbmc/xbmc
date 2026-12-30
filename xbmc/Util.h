@@ -14,7 +14,9 @@
 #include "utils/Digest.h"
 #include "utils/RegExp.h"
 
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -267,6 +269,14 @@ public:
    * \brief Thread-safe random number generation
    */
   static int GetRandomNumber();
+
+  // A whole millisecond such as 64.023 s can land one double below the integer.
+  // Allow one step towards the next value, then truncate genuine fractions.
+  static int64_t ConvertSeekTimeToMs(double seconds)
+  {
+    return static_cast<int64_t>(
+        std::nextafter(seconds * 1000.0, std::numeric_limits<double>::infinity()));
+  }
 
   static int64_t ConvertSecsToMilliSecs(double secs) { return static_cast<int64_t>(secs * 1000); }
   static double ConvertMilliSecsToSecs(int64_t offset) { return offset / 1000.0; }

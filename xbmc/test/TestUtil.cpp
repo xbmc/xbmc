@@ -51,6 +51,15 @@ using ::testing::WithParamInterface;
 
 using namespace KODI::VIDEO;
 
+TEST(TestUtil, ConvertSeekTimeToMs)
+{
+  EXPECT_EQ(0, CUtil::ConvertSeekTimeToMs(0.0));
+  EXPECT_EQ(64022, CUtil::ConvertSeekTimeToMs(64.022999));
+  EXPECT_EQ(64023, CUtil::ConvertSeekTimeToMs(64.023));
+  EXPECT_EQ(64023, CUtil::ConvertSeekTimeToMs(64.023001));
+  EXPECT_EQ(64105, CUtil::ConvertSeekTimeToMs(64.105708));
+}
+
 TEST(TestUtil, GetQualifiedFilename)
 {
   std::string file = "../foo";

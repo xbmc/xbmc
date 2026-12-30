@@ -178,9 +178,7 @@
 
 #include <array>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -2620,10 +2618,7 @@ void CApplication::SeekTime( double dTime )
     if (!appPlayer->CanSeek())
       return;
 
-    // A whole millisecond such as 64.023 s can land one double below the integer.
-    // Allow one step towards the next value, then truncate genuine fractions.
-    const auto timeMs = static_cast<int64_t>(
-        std::nextafter(dTime * 1000.0, std::numeric_limits<double>::infinity()));
+    const auto timeMs = CUtil::ConvertSeekTimeToMs(dTime);
     if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
     {
       // Stack part end times are exclusive. Keep a seek to the end in the last part.

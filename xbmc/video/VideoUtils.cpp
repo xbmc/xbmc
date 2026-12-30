@@ -465,13 +465,13 @@ std::optional<std::tuple<int64_t, unsigned int>> GetStackResumeOffsetAndPartNumb
       {
         // Resumes within the part (time relative to it) or from its start
         const int64_t offset{GetNextPartPlayerStateFromBookmark(bookmark)
-                                 ? CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds)
+                                 ? CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)
                                  : 0};
         return std::make_optional(
             std::make_tuple(offset, static_cast<unsigned int>(*nextPart + 1)));
       }
 
-      int64_t offset{CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds)};
+      int64_t offset{CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)};
       unsigned int partNumber{1};
       std::vector<std::chrono::milliseconds> times;
       if (LIBRARY::GetStackTimes(path, times))
@@ -506,7 +506,7 @@ int64_t GetStackPartResumeOffset(const CFileItem& item, unsigned int partNumber)
           return 0;
 
         return GetNextPartPlayerStateFromBookmark(bookmark)
-                   ? CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds)
+                   ? CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)
                    : 0;
       }
 
@@ -514,12 +514,12 @@ int64_t GetStackPartResumeOffset(const CFileItem& item, unsigned int partNumber)
       if (LIBRARY::GetStackTimes(path, times) && partNumber <= times.size())
       {
         offset = 0;
-        const int64_t offsetToCheck{CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds)};
+        const int64_t offsetToCheck{CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)};
         const uint64_t partBegin{
             partNumber == 1 ? 0 : static_cast<uint64_t>(times[partNumber - 2].count())};
         const uint64_t partEnd{static_cast<uint64_t>(times[partNumber - 1].count())};
-        if (static_cast<uint64_t>(offsetToCheck) <= partEnd &&
-            static_cast<uint64_t>(offsetToCheck) > partBegin)
+        if (static_cast<uint64_t>(offsetToCheck) < partEnd &&
+            static_cast<uint64_t>(offsetToCheck) >= partBegin)
         {
           offset = offsetToCheck;
         }
