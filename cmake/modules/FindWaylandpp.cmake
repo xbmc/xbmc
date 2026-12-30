@@ -37,7 +37,9 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
       set(CMAKE_FIND_LIBRARY_PREFIXES "")
       set(CMAKE_FIND_LIBRARY_SUFFIXES "")
     endif()
-    if(PREFER_TOOLCHAIN_PATH AND _name MATCHES "^wayland-(client|cursor|egl)$")
+    if(PREFER_TOOLCHAIN_PATH AND
+       (_name MATCHES "^wayland-(client|cursor|egl)$" OR
+        (_exact AND _name MATCHES "^libwayland-(client|cursor|egl)[.]a$")))
       find_library(_waylandpp_library NAMES "${_name}"
                    HINTS ${PREFER_TOOLCHAIN_PATH}
                    PATH_SUFFIXES usr/lib NO_DEFAULT_PATH)
