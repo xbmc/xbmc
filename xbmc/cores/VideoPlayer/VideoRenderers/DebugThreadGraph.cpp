@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <string_view>
@@ -31,13 +32,20 @@ int Rows(int count)
   return (std::max(count - CURVES, 0) + TEXTS_PER_ROW - 1) / TEXTS_PER_ROW;
 }
 
+const CDebugThreadUsage::Entry* Find(
+    const std::shared_ptr<const CDebugThreadUsage::Entries>& entries, std::string_view name)
+{
+  if (!entries)
+    return nullptr;
+  const auto entry = std::ranges::find(*entries, name, &CDebugThreadUsage::Entry::name);
+  return entry != entries->end() ? &*entry : nullptr;
+}
+
 float Percent(const std::shared_ptr<const CDebugThreadUsage::Entries>& entries,
               std::string_view name)
 {
-  if (!entries)
-    return 0.0f;
-  const auto entry = std::ranges::find(*entries, name, &CDebugThreadUsage::Entry::name);
-  return entry != entries->end() ? entry->percent : 0.0f;
+  const auto* entry = Find(entries, name);
+  return entry ? entry->percent : 0.0f;
 }
 } // namespace
 
@@ -116,10 +124,9 @@ void CDebugThreadGraph::Draw(CDebugPlot::Canvas& canvas, const History& history,
   std::vector<std::pair<std::string, uint32_t>> values;
   for (size_t curve = 0; curve < curves; ++curve)
   {
-    names.emplace_back(busiest[curve].first, COLORS[curve]);
-    values.emplace_back(
-        StringUtils::Format("{:.0f}%", Percent(history.back(), busiest[curve].first)),
-        COLORS[curve]);
+    const auto* now = Find(history.back(), busiest[curve].first);
+    names.emplace_back(now ? now->Label() : std::string(busiest[curve].first), COLORS[curve]);
+    values.emplace_back(StringUtils::Format("{:.0f}%", now ? now->percent : 0.0f), COLORS[curve]);
   }
   // The busiest one last, over the others
   for (size_t curve = curves; curve-- > 0;)
@@ -143,9 +150,10 @@ void CDebugThreadGraph::Draw(CDebugPlot::Canvas& canvas, const History& history,
   {
     if (static_cast<int>(others.size()) >= count - CURVES)
       break;
-    if (std::ranges::find(names, entry.name, &std::pair<std::string, uint32_t>::first) ==
-        names.end())
-      others.push_back(StringUtils::Format("{} {:.0f}%", entry.name, entry.percent));
+    const auto end = busiest.begin() + static_cast<std::ptrdiff_t>(curves);
+    if (std::find_if(busiest.begin(), end,
+                     [&entry](const auto& thread) { return thread.first == entry.name; }) == end)
+      others.push_back(StringUtils::Format("{} {:.0f}%", entry.Label(), entry.percent));
   }
   for (size_t i = 0; i < others.size(); i += TEXTS_PER_ROW)
     canvas.Row(CDebugCanvas::PLOT_HEIGHT + 5.0f +

@@ -28,8 +28,11 @@ class CDebugThreadUsage
 public:
   struct Entry
   {
-    std::string name; //!< e.g. "VideoPlayerVide x13"
-    float percent{0.0f}; //!< of one core
+    std::string name; //!< e.g. "VideoPlayerVide"
+    int count{1}; //!< threads with that name
+    float percent{0.0f}; //!< of all of them, of one core
+
+    std::string Label() const; //!< e.g. "VideoPlayerVide x13"
   };
   using Entries = std::vector<Entry>; //!< busiest first
 

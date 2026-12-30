@@ -33,6 +33,11 @@ struct ThreadGroup
 };
 } // namespace
 
+std::string CDebugThreadUsage::Entry::Label() const
+{
+  return count > 1 ? StringUtils::Format("{} x{}", name, count) : name;
+}
+
 std::string CDebugThreadUsage::GetSummary(int maxEntries)
 {
   const auto now = std::chrono::steady_clock::now();
@@ -59,7 +64,7 @@ std::string CDebugThreadUsage::GetSummary(int maxEntries)
 
   std::string summary;
   for (size_t i = 0; m_entries && i < m_entries->size() && static_cast<int>(i) < maxEntries; ++i)
-    summary += StringUtils::Format("{}{} {:.0f}%", i > 0 ? ", " : "", (*m_entries)[i].name,
+    summary += StringUtils::Format("{}{} {:.0f}%", i > 0 ? ", " : "", (*m_entries)[i].Label(),
                                    (*m_entries)[i].percent);
   return summary;
 }
@@ -126,9 +131,7 @@ void CDebugThreadUsage::Update()
     if (usage < 1.0)
       break;
 
-    entries.push_back(
-        {group.count > 1 ? StringUtils::Format("{} x{}", group.name, group.count) : group.name,
-         static_cast<float>(usage)});
+    entries.push_back({group.name, group.count, static_cast<float>(usage)});
   }
   m_readEntries = std::make_shared<const Entries>(std::move(entries));
 }
