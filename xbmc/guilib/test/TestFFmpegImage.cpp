@@ -173,6 +173,38 @@ TEST(TestFFmpegImage, GrayProfileIsLeftAlone)
   EXPECT_EQ(Decode("icc-gray.jpg").Rows(), untagged);
 }
 
+TEST(TestFFmpegImage, GreyscaleMatchesColour)
+{
+  // the JPEG decoder does the halving itself, 30 needs swscale and a wider stride
+  for (const unsigned int size : {SIZE, SIZE / 2, 30u})
+  {
+    std::vector<unsigned char> data{ReadFixture("icc-gray-untagged.jpg")};
+    CFFmpegImage image("image/jpeg");
+    ASSERT_TRUE(image.LoadImageFromMemory(data.data(), data.size(), size, size));
+    ASSERT_TRUE(image.IsGreyscale());
+    std::vector<uint8_t> grey(size * size);
+    ASSERT_TRUE(image.Decode(grey.data(), size, size, size, XB_FMT_A8));
+
+    const Pixels colour{Decode("icc-gray-untagged.jpg", size, size)};
+    ASSERT_TRUE(colour.data);
+    for (unsigned int i = 0; i < size * size; ++i)
+      ASSERT_NEAR(grey[i], *colour.At(i % size, i / size), 1) << "size " << size << " pixel " << i;
+  }
+}
+
+TEST(TestFFmpegImage, GreyscaleIsNotOfferedForOtherImages)
+{
+  for (const char* name : {"icc-untagged.jpg", "icc-gray.jpg"})
+  {
+    std::vector<unsigned char> data{ReadFixture(name)};
+    CFFmpegImage image("image/jpeg");
+    ASSERT_TRUE(image.LoadImageFromMemory(data.data(), data.size(), SIZE, SIZE));
+    EXPECT_FALSE(image.IsGreyscale()) << name;
+    std::vector<uint8_t> grey(SIZE * SIZE);
+    EXPECT_FALSE(image.Decode(grey.data(), SIZE, SIZE, SIZE, XB_FMT_A8)) << name;
+  }
+}
+
 TEST(TestFFmpegImage, BrokenProfileIsLeftAlone)
 {
   const std::vector<unsigned char> jpeg{ReadFixture("icc-untagged.jpg")};

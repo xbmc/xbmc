@@ -101,7 +101,8 @@ std::unique_ptr<CTexture> CTexture::LoadFromFile(const std::string& texturePath,
                                                  unsigned int idealHeight,
                                                  CAspectRatio::AspectRatio aspectRatio,
                                                  const std::string& strMimeType,
-                                                 ImageColorMode colorMode)
+                                                 ImageColorMode colorMode,
+                                                 bool allowGreyscale)
 {
 #if defined(TARGET_ANDROID)
   CURL url(texturePath);
@@ -127,7 +128,7 @@ std::unique_ptr<CTexture> CTexture::LoadFromFile(const std::string& texturePath,
 #endif
   std::unique_ptr<CTexture> texture = CTexture::CreateTexture();
   if (texture->LoadFromFileInternal(texturePath, idealWidth, idealHeight, aspectRatio, strMimeType,
-                                    colorMode))
+                                    colorMode, allowGreyscale))
     return texture;
   return {};
 }
@@ -152,7 +153,8 @@ bool CTexture::LoadFromFileInternal(const std::string& texturePath,
                                     unsigned int idealHeight,
                                     CAspectRatio::AspectRatio aspectRatio,
                                     const std::string& strMimeType,
-                                    ImageColorMode colorMode)
+                                    ImageColorMode colorMode,
+                                    bool allowGreyscale)
 {
   if (URIUtils::HasExtension(texturePath, ".dds"))
   { // special case for DDS images
@@ -211,7 +213,8 @@ bool CTexture::LoadFromFileInternal(const std::string& texturePath,
   else
     pImage = ImageFactory::CreateLoaderFromMimeType(strMimeType);
 
-  if (!LoadIImage(pImage, buf.data(), buf.size(), idealWidth, idealHeight, aspectRatio, colorMode))
+  if (!LoadIImage(pImage, buf.data(), buf.size(), idealWidth, idealHeight, aspectRatio, colorMode,
+                  allowGreyscale))
   {
     CLog::Log(LOGDEBUG, "{} - Load of {} failed.", __FUNCTION__, CURL::GetRedacted(texturePath));
     delete pImage;
@@ -249,7 +252,8 @@ bool CTexture::LoadIImage(IImage* pImage,
                           unsigned int idealWidth,
                           unsigned int idealHeight,
                           CAspectRatio::AspectRatio aspectRatio,
-                          ImageColorMode colorMode)
+                          ImageColorMode colorMode,
+                          bool allowGreyscale)
 {
   if (pImage == nullptr)
     return false;
@@ -338,7 +342,13 @@ bool CTexture::LoadIImage(IImage* pImage,
   // swscale headers for more info.
   unsigned int textureWidth = ((width + 15) / 16) * 16;
 
-  Allocate(textureWidth, height, XB_FMT_A8R8G8B8);
+  const bool greyscale = allowGreyscale && pImage->IsGreyscale() &&
+                         SupportsFormat(KD_TEX_FMT_SDR_R8, KD_TEX_SWIZ_RRR1);
+  const XB_FMT format = greyscale ? XB_FMT_A8 : XB_FMT_A8R8G8B8;
+
+  Allocate(textureWidth, height, format);
+  if (greyscale)
+    m_textureSwizzle = KD_TEX_SWIZ_RRR1;
 
   m_imageWidth = std::min(m_imageWidth, textureWidth);
 
@@ -346,7 +356,7 @@ bool CTexture::LoadIImage(IImage* pImage,
     return false;
 
   pImage->SetColorMode(colorMode);
-  if (!pImage->Decode(m_pixels, width, height, GetPitch(), XB_FMT_A8R8G8B8))
+  if (!pImage->Decode(m_pixels, width, height, GetPitch(), format))
     return false;
 
   if (pImage->Orientation())

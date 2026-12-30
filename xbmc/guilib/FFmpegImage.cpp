@@ -1075,10 +1075,18 @@ void CFFmpegImage::FreeIOCtx(AVIOContext** ioctx)
   av_freep(ioctx);
 }
 
+bool CFFmpegImage::IsGreyscale() const
+{
+  // ConvertToSRGB() needs colour pixels
+  return m_pFrame && m_pFrame->format == AV_PIX_FMT_GRAY8 &&
+         !av_frame_get_side_data(m_pFrame, AV_FRAME_DATA_ICC_PROFILE);
+}
+
 bool CFFmpegImage::Decode(unsigned char * const pixels, unsigned int width, unsigned int height,
                           unsigned int pitch, unsigned int format)
 {
-  if (m_width == 0 || m_height == 0 || format != XB_FMT_A8R8G8B8)
+  const bool greyscale = format == XB_FMT_A8 && IsGreyscale();
+  if (m_width == 0 || m_height == 0 || (format != XB_FMT_A8R8G8B8 && !greyscale))
     return false;
 
   if (pixels == nullptr)
@@ -1093,7 +1101,8 @@ bool CFFmpegImage::Decode(unsigned char * const pixels, unsigned int width, unsi
     return false;
   }
 
-  return DecodeFrame(m_pFrame, width, height, pitch, pixels);
+  return DecodeFrame(m_pFrame, width, height, pitch, pixels,
+                     greyscale ? AV_PIX_FMT_GRAY8 : AV_PIX_FMT_RGB32);
 }
 
 int CFFmpegImage::EncodeFFmpegFrame(AVCodecContext *avctx, AVPacket *pkt, int *got_packet, AVFrame *frame)
@@ -1140,7 +1149,12 @@ int CFFmpegImage::DecodeFFmpegFrame(AVCodecContext *avctx, AVFrame *frame, int *
   return 0;
 }
 
-bool CFFmpegImage::DecodeFrame(AVFrame* frame, unsigned int width, unsigned int height, unsigned int pitch, unsigned char * const pixels)
+bool CFFmpegImage::DecodeFrame(AVFrame* frame,
+                               unsigned int width,
+                               unsigned int height,
+                               unsigned int pitch,
+                               unsigned char* const pixels,
+                               AVPixelFormat outFormat)
 {
   if (pixels == nullptr)
   {
@@ -1156,7 +1170,8 @@ bool CFFmpegImage::DecodeFrame(AVFrame* frame, unsigned int width, unsigned int 
   }
 
   // we align on 16 as the input provided by the Texture also aligns the buffer size to 16
-  int size = av_image_fill_arrays(pictureRGB->data, pictureRGB->linesize, NULL, AV_PIX_FMT_RGB32, width, height, 16);
+  int size = av_image_fill_arrays(pictureRGB->data, pictureRGB->linesize, NULL, outFormat, width,
+                                  height, 16);
   if (size < 0)
   {
     CLog::LogF(LOGERROR, "Could not allocate AVFrame member with {} x {} pixels", width, height);
@@ -1178,7 +1193,7 @@ bool CFFmpegImage::DecodeFrame(AVFrame* frame, unsigned int width, unsigned int 
   else
   {
     // We need an extra buffer and copy it manually afterwards
-    pictureRGB->format = AV_PIX_FMT_RGB32;
+    pictureRGB->format = outFormat;
     pictureRGB->width = width;
     pictureRGB->height = height;
     // let av_frame_get_buffer choose an aligned stride instead of the one from av_image_fill_arrays
@@ -1199,7 +1214,7 @@ bool CFFmpegImage::DecodeFrame(AVFrame* frame, unsigned int width, unsigned int 
   AVPixelFormat pixFormat = ConvertFormats(frame);
 
   SwsContext* context = sws_getContext(frame->width, frame->height, pixFormat, width, height,
-                                       AV_PIX_FMT_RGB32, SWS_BICUBIC, NULL, NULL, NULL);
+                                       outFormat, SWS_BICUBIC, NULL, NULL, NULL);
 
   if (range == AVCOL_RANGE_JPEG)
   {
