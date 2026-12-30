@@ -118,7 +118,8 @@ protected:
   int m_cpuCount;
   unsigned int m_cpuFeatures{0};
 
-  //! Held while m_cores is read or changed, as add-ons read it on their own threads
+  //! Guards m_cores, as add-ons read it on their own threads. Every read in CCPUInfo takes it, but
+  //! only Linux also takes it in GetUsedPercentage() while it changes the list.
   mutable CCriticalSection m_coresSection;
   std::vector<CoreInfo> m_cores;
 };
