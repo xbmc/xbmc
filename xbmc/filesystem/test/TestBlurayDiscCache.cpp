@@ -129,6 +129,75 @@ TEST(TestBlurayDiscCache, ProbeDisc_DropsWhatAReplacedDiscCached)
     CServiceBroker::UnregisterBlurayDiscCache();
 }
 
+namespace
+{
+//! How many discs the cache holds of those not kept (MAX_CACHED_DISCS)
+constexpr size_t CACHED_DISCS{10};
+
+std::string DiscPath(size_t disc)
+{
+  return "/movies/movie " + std::to_string(disc) + "/";
+}
+
+bool IsCached(const CBlurayDiscCache& cache, size_t disc)
+{
+  std::string title;
+  return cache.GetDiscTitle(DiscPath(disc), title);
+}
+} // namespace
+
+// As the discs read ahead of a scan are, until it is done with them
+TEST(TestBlurayDiscCache, DiscsKeptStayPastTheLimitForAsLongAsTheirKeepLives)
+{
+  CBlurayDiscCache cache;
+  cache.SetDiscTitle(DiscPath(0), "Cached before");
+  auto keep{std::make_unique<CBlurayDiscKeep>()};
+  {
+    // Each disc the thread uses while it collects for the keep, whether written or read
+    const CBlurayDiscKeep::CCollect collect{*keep};
+    EXPECT_TRUE(IsCached(cache, 0));
+    cache.SetDiscTitle(DiscPath(1), "Read ahead");
+    cache.SetDiscTitle(DiscPath(2), "Read ahead");
+  }
+
+  // but not those used since
+  for (size_t disc = 3; disc < 3 + 2 * CACHED_DISCS; ++disc)
+    cache.SetDiscTitle(DiscPath(disc), "Other");
+  for (size_t disc = 0; disc < 3; ++disc)
+    EXPECT_TRUE(IsCached(cache, disc)) << disc;
+  // of which the most recent fill the rest of the cache
+  for (size_t disc = 3; disc < 3 + 2 * CACHED_DISCS; ++disc)
+    EXPECT_EQ(IsCached(cache, disc), disc >= 3 + 2 * CACHED_DISCS - (CACHED_DISCS - 3)) << disc;
+
+  // Once the keep goes, they are dropped as any other
+  keep.reset();
+  for (size_t disc = 100; disc < 100 + CACHED_DISCS; ++disc)
+    cache.SetDiscTitle(DiscPath(disc), "New");
+  for (size_t disc = 0; disc < 3; ++disc)
+    EXPECT_FALSE(IsCached(cache, disc)) << disc;
+}
+
+TEST(TestBlurayDiscCache, ADiscAddedIsNotDroppedThoughEveryOtherIsKept)
+{
+  CBlurayDiscCache cache;
+  CBlurayDiscKeep keep;
+  {
+    const CBlurayDiscKeep::CCollect collect{keep};
+    for (size_t disc = 0; disc < CACHED_DISCS + 2; ++disc)
+      cache.SetDiscTitle(DiscPath(disc), "Kept");
+  }
+
+  cache.SetDiscTitle(DiscPath(50), "Not kept");
+  EXPECT_TRUE(IsCached(cache, 50));
+
+  // until another is added
+  cache.SetDiscTitle(DiscPath(51), "Not kept");
+  EXPECT_FALSE(IsCached(cache, 50));
+  EXPECT_TRUE(IsCached(cache, 51));
+  for (size_t disc = 0; disc < CACHED_DISCS + 2; ++disc)
+    EXPECT_TRUE(IsCached(cache, disc)) << disc;
+}
+
 // A disc is held once anything is cached for it, but only one whose playlists were read is known to
 // have them, and from which disc they were read
 TEST(TestBlurayDiscCache, HasMaps_OnlyOnceTheDiscsPlaylistsAreRead)
