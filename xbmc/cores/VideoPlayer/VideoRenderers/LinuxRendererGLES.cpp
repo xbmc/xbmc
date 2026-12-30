@@ -1179,7 +1179,7 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
 void CLinuxRendererGLES::RenderSinglePass(int index, int field)
 {
   CPictureBuffer &buf = m_buffers[index];
-  CYuvPlane (&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[field];
+  CYuvPlane(&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[GetTextureField(field)];
 
   CheckVideoParameters(index);
 
@@ -1205,7 +1205,7 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
   VerifyGLState();
 
   Shaders::GLES::BaseYUV2RGBGLSLShader* pYUVShader;
-  if (field != FIELD_FULL && m_pYUVBobShader)
+  if (field != GetTextureField(field) && m_pYUVBobShader)
   {
     pYUVShader = m_pYUVBobShader;
   }
@@ -1228,11 +1228,11 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
 
   if (field == FIELD_TOP)
   {
-    pYUVShader->SetField(1);
+    pYUVShader->SetField(0);
   }
   else if(field == FIELD_BOT)
   {
-    pYUVShader->SetField(0);
+    pYUVShader->SetField(1);
   }
 
   pYUVShader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
@@ -1271,10 +1271,18 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
   VerifyGLState();
 }
 
+int CLinuxRendererGLES::GetTextureField(int field)
+{
+  // Only NV12 is uploaded as separate fields. The other formats are uploaded as
+  // full frames, from which the bob shader picks the lines of the field.
+  return GetShaderFormat() == SHADER_NV12 ? field : FIELD_FULL;
+}
+
 void CLinuxRendererGLES::RenderToFBO(int index, int field)
 {
   CPictureBuffer &buf = m_buffers[index];
-  CYuvPlane (&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[field];
+  const int textureField = GetTextureField(field);
+  CYuvPlane(&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[textureField];
 
   CheckVideoParameters(index);
 
@@ -1327,6 +1335,8 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
   VerifyGLState();
 
   Shaders::GLES::BaseYUV2RGBGLSLShader* pYUVShader = m_pYUVProgShader;
+  if (field != textureField && m_pYUVBobShader)
+    pYUVShader = m_pYUVBobShader;
   // make sure the yuv shader is loaded and ready to go
   if (!pYUVShader || (!pYUVShader->OK()))
   {
@@ -1351,11 +1361,11 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
 
   if (field == FIELD_TOP)
   {
-    pYUVShader->SetField(1);
+    pYUVShader->SetField(0);
   }
   else if(field == FIELD_BOT)
   {
-    pYUVShader->SetField(0);
+    pYUVShader->SetField(1);
   }
 
   VerifyGLState();
