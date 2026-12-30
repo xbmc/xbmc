@@ -268,7 +268,10 @@ Either way the application never runs without the web app's content filter lists
 **[back to top](#table-of-contents)**
 
 ## 5. What was verified
-The runs used two kinds of build of Kodi, both built in the distribution the setup table names. Each result names its kind:
+The historical runs below used two kinds of build of Kodi, both built in
+the distribution the setup table names. Each result names its kind. They
+remain useful for the detailed observations, but do not by themselves
+describe the final published revision:
 - **A**: this web view code at an earlier revision, with build fixes only. It arranges the planes dynamically, searching for a page plane while a page shows, and has none of the other changes of B.
 - **B**: a downstream build that carries this web view code at several revisions, at first with the dynamic arrangement and later with the plane roles of [section 1.2.1](#121-display-planes-on-gbm), together with changes that are not part of it: GBM output handling (output selection on a cold boot and switch-off at exit, deferred framebuffer removal, a fallback to OpenGL ES after a commit refused at run time, a fallback to the preferred mode), and other ways of presenting a web app's play to Kodi's existing features. Its revisions differ in which of these they carry.
 
@@ -284,6 +287,15 @@ The runs used two kinds of build of Kodi, both built in the distribution the set
 - **Amediatech X98H TV box**, Allwinner H618 (display engine DE33, Mali-G31 on Panfrost, Cedrus decoder), 2 GB. Displays: a 1024x600 screen, and an HDMI receiver at 1920x1080 and 3840x2160.
 - **Raspberry Pi Compute Module 4**, BCM2711 (vc4), at 3840x2160.
 - **FriendlyARM NanoPi R5C**, Rockchip RK3568 (VOP2, Mali-G52 on Panfrost), at 3840x2160 and 1920x1080. Kodi ran there with the plane roles and direct-to-plane video; no web view was opened on it.
+
+The final published revision, `104d67f72e14f390918a841180fba6b697d98ccc`,
+passed its functional board run on the X98H and a Radxa ROCK 5B
+(Rockchip RK3588). Its R5C image separately passed the protected-video
+I-121 check, with video reaching the NV12 plane, a licence HTTP 200
+response and no hole-punch warning. On 2026-12-30, the final kitchen-TV
+NanoPi R5C image passed RAI Play, La7 Play, YouTube TV, multiple PVR
+channels and switching between them. The older tables below retain their
+revision-specific labels and results.
 
 **Web views on the X98H (H618):**
 
@@ -323,10 +335,19 @@ Kodi logged no allocation failure across the repeated 3840x2160 mode switches on
 
 **The plane roles with a web app, on the X98H,** build B with the roles, read from the planes' state and the log and not judged by eye: a page on plane 43 with its video as NV12 on plane 33 and the GUI on 39; at Home planes 33 and 43 off; after the return the video on 33 again and the page playing on; the next title of the page on 33. In that build a title that started while the web app was behind Home did not get the video plane, also after the return; there the layer was withdrawn from a hidden web app. With this code the web player's view keeps the layer while it is hidden, which is covered by unit tests and has not run on a board.
 
-**Build and unit tests on the host,** x86-64, GBM with OpenGL ES. This code as it stands was built and its `kodi-test` run: 8633 ran, 8537 passed, 96 skipped, none failed. Among them are the table tests of `ChoosePlaneRoles()`, with rows for the H618 and the RK3568 taken from the plane properties read on those boards, and of the web view manager. Build B's tree with the plane roles gave 8441 ran, 8347 passed, 94 skipped, none failed. Kodi itself was not started on the host.
+**Build and unit tests on the host,** x86-64, GBM with OpenGL ES. The
+recorded host revision was built and its `kodi-test` run: 8633 ran, 8537
+passed, 96 skipped, none failed. Among them are the table tests of
+`ChoosePlaneRoles()`, with rows for the H618 and the RK3568 taken from the
+plane properties read on those boards, and of the web view manager. Build
+B's tree with the plane roles gave 8441 ran, 8347 passed, 94 skipped, none
+failed. Kodi itself was not started on the host.
 
 **Not verified:**
-- this code as it stands on any hardware: it was built and unit-tested on the host only; its plane roles and the changes that let Kodi's features follow a page's media ran on boards only as part of build B;
+- the final published revision's complete feature matrix on hardware: the
+  detailed board observations above include historical revisions, while
+  the final board run covered the cases recorded in the final evidence
+  paragraph;
 - a web app's video behind Home and Estuary's other windows, on any board;
 - 10-bit OpenGL output on the H618 with the render method "EGL", its move to another plane with "Direct To Plane", the `zpos` restored at exit, and a change of the PRIME decoder or render method setting, idle and during playback, on any board;
 - the engine as an add-on, and Kodi's offer to enable it;
