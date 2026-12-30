@@ -109,7 +109,9 @@ CRectInt CLiveGeometryMonitor::OnPicture(const VideoPicture& picture,
     return InForce();
   }
 
-  if (speed != DVD_PLAYSPEED_NORMAL)
+  // Speed 0 is a pause or buffering. Pictures then only arrive to fill the render buffers.
+  if (speed != DVD_PLAYSPEED_NORMAL && speed != DVD_PLAYSPEED_PAUSE &&
+      !m_processInfo.IsTempoAllowed(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL))
   {
     SetState("not reading during trick play");
     return InForce();

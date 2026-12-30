@@ -7,12 +7,18 @@
  */
 
 #include "utils/AspectRatioVocabulary.h"
+#include "video/geometry/ContentBarDetector.h"
 #include "video/geometry/EffectiveGeometry.h"
 #include "video/geometry/GeometryPublication.h"
+#include "video/geometry/GeometryTransforms.h"
+#include "video/geometry/LiveGeometrySelector.h"
 #include "video/geometry/test/GeometryTestHelpers.h"
 
+#include <optional>
+#include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -625,6 +631,249 @@ TEST(TestEffectiveGeometry, TheRatiosOfAVariableTitleArePublishedDominantFirst)
   EXPECT_EQ("2.40", set.aspects[0].label);
   EXPECT_EQ("1.78", set.aspects[1].label);
   EXPECT_TRUE(set.varies);
+}
+
+//! What follows the picture needs the ratio on screen, which the stored ones do not tell.
+TEST(TestEffectiveGeometry, ALiveReadingIsPublishedBeforeTheStoredRatios)
+{
+  GeometryInputs inputs;
+  inputs.stream = Uhd();
+  inputs.cached = Cached({2.40f, 1.78f});
+  inputs.hasLive = true;
+  inputs.live.rect = CRectInt{0, 0, 3840, 2160};
+  inputs.live.hasReading = true;
+
+  const ContentAspectSet set = ContentAspectsOf(ResolveEffectiveGeometry(inputs));
+
+  EXPECT_EQ(GeometrySource::Live, set.source);
+  ASSERT_EQ(2u, set.aspects.size());
+  EXPECT_EQ("1.78", set.aspects[0].label);
+  EXPECT_EQ("2.40", set.aspects[1].label);
+}
+
+//! A scan and a live reading of one picture can resolve to neighbouring entries, and a view
+//! mode that stretches the picture does not change what the film was shot at.
+TEST(TestEffectiveGeometry, ALiveReadingOfAStoredRatioIsPublishedAsThatRatio)
+{
+  struct Case
+  {
+    CRectInt coded;
+    float displayAspect;
+    CRectInt picture;
+    float pixelRatio;
+    std::vector<float> stored;
+    std::vector<std::string> labels;
+  };
+  const Case cases[] = {
+      {{0, 0, 1280, 720}, 16.0f / 9.0f, {0, 93, 1280, 627}, 1.0f, {2.40f}, {"2.40"}},
+      {{0, 0, 720, 480}, 16.0f / 9.0f, {0, 62, 720, 418}, 1.0f, {2.40f}, {"2.40"}},
+      {{0, 0, 1920, 1080}, 16.0f / 9.0f, {0, 31, 1920, 1049}, 1.0f, {1.90f}, {"1.90"}},
+      {{0, 0, 1920, 1080}, 16.0f / 9.0f, {234, 0, 1686, 1080}, 1.0f, {4.0f / 3.0f}, {"1.33"}},
+      // Through a pixel ratio, which a stretching view mode sets, the stored ratios are
+      // published as they are without a live reading.
+      {{0, 0, 720, 576}, 4.0f / 3.0f, {0, 0, 720, 576}, 4.0f / 3.0f, {4.0f / 3.0f}, {"1.33"}},
+      {{0, 0, 720, 576}, 4.0f / 3.0f, {0, 0, 720, 576}, 4.0f / 3.0f, {}, {"1.33"}},
+      {{0, 0, 720, 576}, 4.0f / 3.0f, {0, 124, 720, 452}, 4.0f / 3.0f, {2.35f}, {"2.35"}},
+      {{0, 0, 720, 576}, 4.0f / 3.0f, {0, 94, 720, 482}, 4.0f / 3.0f, {2.00f}, {"2.00"}},
+      {{0, 0, 720, 576},
+       1.37f,
+       {0, 120, 720, 456},
+       (16.0f / 9.0f) / 1.37f,
+       {2.35f, 1.78f},
+       {"2.35", "1.78"}},
+      {{0, 0, 720, 576}, 1.37f, {0, 66, 720, 510}, (4.0f / 3.0f) / 1.37f, {1.78f}, {"1.78"}},
+      {{0, 0, 1920, 1080},
+       16.0f / 9.0f,
+       {0, 140, 1920, 940},
+       0.75f,
+       {2.40f, 1.78f},
+       {"2.40", "1.78"}},
+      {{0, 0, 1920, 1080}, 16.0f / 9.0f, {0, 28, 1920, 1052}, 0.75f, {1.875f}, {"1.85"}},
+      {{0, 0, 1920, 1080},
+       16.0f / 9.0f,
+       {0, 140, 1920, 940},
+       1.02f,
+       {2.40f, 2.35f},
+       {"2.40", "2.35"}},
+  };
+
+  for (const Case& c : cases)
+  {
+    SCOPED_TRACE(::testing::Message()
+                 << c.picture.Width() << "x" << c.picture.Height() << " in " << c.coded.Width()
+                 << "x" << c.coded.Height() << ", pixel ratio " << c.pixelRatio);
+    GeometryInputs inputs;
+    inputs.stream.coded = c.coded;
+    inputs.stream.displayAspect = c.displayAspect;
+    if (!c.stored.empty())
+      inputs.cached = Cached(c.stored);
+    inputs.atRestAspect = 16.0f / 9.0f;
+    inputs.livePixelRatio = c.pixelRatio;
+
+    // Through the selector, as it serves the rectangle of an entry rather than the picture's.
+    CLiveGeometrySelector selector;
+    selector.Configure(c.coded, PixelAspectRatio(inputs.stream) * c.pixelRatio,
+                       inputs.atRestAspect);
+    DetectionResult sample;
+    sample.rect = c.picture;
+    sample.confidence = 1.0f;
+    const std::optional<LiveGeometryReading> served = selector.Feed(sample);
+    ASSERT_TRUE(served);
+    inputs.hasLive = true;
+    inputs.live.hasReading = true;
+    inputs.live.rect = served->rect;
+    inputs.liveFrameCorrection = served->frameCorrection;
+
+    const ContentAspectSet set = ContentAspectsOf(ResolveEffectiveGeometry(inputs));
+
+    EXPECT_EQ(GeometrySource::Live, set.source);
+    std::vector<std::string> labels;
+    for (const ContentAspect& aspect : set.aspects)
+      labels.push_back(aspect.label);
+    EXPECT_EQ(c.labels, labels);
+  }
+}
+
+//! A film in 2.76 whose full-frame logo is the last thing live detection could read.
+TEST(TestEffectiveGeometry, AStoredRatioThatIsNeverDetectedKeepsTheStoredOrder)
+{
+  for (const float ratio : {2.55f, 2.76f})
+  {
+    GeometryInputs inputs;
+    inputs.stream = Uhd();
+    inputs.cached = Cached({ratio, 1.78f});
+    inputs.hasLive = true;
+    inputs.live.hasReading = true;
+    inputs.live.rect = CRectInt{0, 0, 3840, 2160};
+
+    const ContentAspectSet set = ContentAspectsOf(ResolveEffectiveGeometry(inputs));
+
+    ASSERT_EQ(2u, set.aspects.size());
+    EXPECT_EQ(ratio == 2.55f ? "2.55" : "2.76", set.aspects[0].label);
+    EXPECT_EQ("1.78", set.aspects[1].label);
+  }
+}
+
+//! A film stored at a ratio that is no entry, whose full-frame logo is the last thing live
+//! detection could read.
+TEST(TestEffectiveGeometry, AStoredRatioThatIsNoEntryLeavesALiveOneUnnamed)
+{
+  for (const float ratio : {2.11f, 2.27f})
+  {
+    GeometryInputs inputs;
+    inputs.stream = Uhd();
+    inputs.cached = Cached({ratio});
+    inputs.hasLive = true;
+    inputs.live.hasReading = true;
+    inputs.live.rect = CRectInt{0, 0, 3840, 2160};
+
+    const ContentAspectSet set = ContentAspectsOf(ResolveEffectiveGeometry(inputs));
+
+    EXPECT_EQ(GeometrySource::Live, set.source);
+    ASSERT_EQ(1u, set.aspects.size());
+    EXPECT_EQ("", set.aspects[0].label);
+  }
+}
+
+//! Next to a stored ratio that is no entry, the stored ratios keep their order.
+TEST(TestEffectiveGeometry, AStoredRatioThatIsNoEntryKeepsTheStoredOrder)
+{
+  GeometryInputs inputs;
+  inputs.stream = Uhd();
+  inputs.cached = Cached({2.40f, 2.27f, 1.78f});
+  inputs.hasLive = true;
+  inputs.live.hasReading = true;
+  inputs.live.rect = CRectInt{0, 0, 3840, 2160};
+
+  const ContentAspectSet set = ContentAspectsOf(ResolveEffectiveGeometry(inputs));
+
+  ASSERT_EQ(3u, set.aspects.size());
+  EXPECT_EQ("2.40", set.aspects[0].label);
+  EXPECT_EQ("", set.aspects[1].label);
+  EXPECT_EQ("1.78", set.aspects[2].label);
+}
+
+//! A picture of no known ratio in an SD frame is read as if the frame were flagged with the
+//! wrong shape. A 5:4 picture or a film in 2.27 does that to a rightly flagged frame too, so
+//! such a reading is not put ahead of what is stored.
+TEST(TestEffectiveGeometry, AReadingThroughACorrectedFlagKeepsTheStoredOrder)
+{
+  struct Case
+  {
+    CRectInt coded;
+    float flagged;
+    CRectInt picture;
+    std::vector<float> stored;
+    std::vector<std::string> labels;
+  };
+  const CRectInt pal{0, 0, 720, 576};
+  const CRectInt ntsc{0, 0, 704, 480};
+  const std::vector<Case> cases{
+      {pal, 4.0f / 3.0f, {22, 0, 698, 576}, {1.25f}, {""}},
+      {pal, 4.0f / 3.0f, {22, 0, 698, 576}, {1.33f}, {"1.33"}},
+      {pal, 4.0f / 3.0f, {22, 0, 698, 576}, {1.33f, 1.25f}, {"1.33", ""}},
+      {pal, 16.0f / 9.0f, {8, 0, 712, 576}, {1.74f}, {""}},
+      {pal, 16.0f / 9.0f, {8, 0, 712, 576}, {1.78f}, {"1.78"}},
+      {pal, 16.0f / 9.0f, {36, 0, 684, 576}, {1.60f}, {""}},
+      {pal, 16.0f / 9.0f, {0, 62, 720, 514}, {2.27f}, {""}},
+      {pal, 16.0f / 9.0f, {0, 62, 720, 514}, {2.40f, 1.78f}, {"2.40", "1.78"}},
+      {ntsc, 16.0f / 9.0f, {0, 67, 704, 413}, {2.47f}, {""}},
+  };
+  for (const Case& c : cases)
+  {
+    SCOPED_TRACE(c.stored[0]);
+    GeometryInputs inputs;
+    inputs.stream.coded = c.coded;
+    inputs.stream.displayAspect = c.flagged;
+    inputs.cached = Cached(c.stored);
+
+    CLiveGeometrySelector selector;
+    selector.Configure(inputs.stream.coded, PixelAspectRatio(inputs.stream), inputs.atRestAspect);
+    DetectionResult sample;
+    sample.rect = c.picture;
+    sample.confidence = 1.0f;
+    const std::optional<LiveGeometryReading> served = selector.Feed(sample);
+    ASSERT_TRUE(served);
+    ASSERT_NE(1.0f, served->frameCorrection);
+    inputs.hasLive = true;
+    inputs.live.hasReading = true;
+    inputs.live.rect = served->rect;
+    inputs.liveFrameCorrection = served->frameCorrection;
+
+    const ContentAspectSet set = ContentAspectsOf(ResolveEffectiveGeometry(inputs));
+
+    EXPECT_EQ(GeometrySource::Live, set.source);
+    std::vector<std::string> labels;
+    for (const ContentAspect& aspect : set.aspects)
+      labels.push_back(aspect.label);
+    EXPECT_EQ(c.labels, labels);
+  }
+}
+
+//! With nothing stored, the ratio read through a corrected flag is all there is to name.
+TEST(TestEffectiveGeometry, AReadingThroughACorrectedFlagIsNamedWhereNothingIsStored)
+{
+  GeometryInputs inputs;
+  inputs.stream.coded = CRectInt{0, 0, 704, 480};
+  inputs.stream.displayAspect = 16.0f / 9.0f;
+
+  CLiveGeometrySelector selector;
+  selector.Configure(inputs.stream.coded, PixelAspectRatio(inputs.stream), inputs.atRestAspect);
+  DetectionResult sample;
+  sample.rect = CRectInt{0, 67, 704, 413};
+  sample.confidence = 1.0f;
+  const std::optional<LiveGeometryReading> served = selector.Feed(sample);
+  ASSERT_TRUE(served);
+  ASSERT_FLOAT_EQ(0.75f, served->frameCorrection);
+  inputs.hasLive = true;
+  inputs.live.hasReading = true;
+  inputs.live.rect = served->rect;
+  inputs.liveFrameCorrection = served->frameCorrection;
+
+  const ContentAspectSet set = ContentAspectsOf(ResolveEffectiveGeometry(inputs));
+
+  ASSERT_EQ(1u, set.aspects.size());
+  EXPECT_EQ("1.85", set.aspects[0].label);
 }
 
 //! Two stored ratios can name one entry. What is published is the set of ratios the title
