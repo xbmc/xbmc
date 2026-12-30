@@ -329,8 +329,7 @@ protected:
   float m_textureScaleY{0.0f};
 
   const std::string m_fontIdent;
-  std::vector<uint8_t>
-      m_fontFileInMemory; // used only in some cases, see CFreeTypeLibrary::GetFont()
+  std::shared_ptr<const std::vector<uint8_t>> m_fontFile; // has to outlive m_face, null if mapped
 
   CGUIFontCache<CGUIFontCacheStaticPosition, CGUIFontCacheStaticValue> m_staticCache;
   CGUIFontCache<CGUIFontCacheDynamicPosition, CGUIFontCacheDynamicValue> m_dynamicCache;
