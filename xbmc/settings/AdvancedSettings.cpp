@@ -261,6 +261,7 @@ void CAdvancedSettings::Initialize()
     return;
 
   m_audioApplyDrc = -1.0f;
+  m_recoveryTime = 0;
 
   //default hold time of 25 ms, this allows a 20 hertz sine to pass undistorted
   m_limiterHold = 0.025f;
@@ -766,6 +767,9 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
                       20, 80);
     XMLUtils::GetBoolean(pElement, "allowmultichannelfloat", m_AllowMultiChannelFloat);
     XMLUtils::GetBoolean(pElement, "superviseaudiodelay", m_superviseAudioDelay);
+    // Limit the time to stay under 1000 ms as this is a fixed timeout in ActiveAE's
+    // state machine timeout to get from unconfigured to configured
+    XMLUtils::GetInt(pElement, "recoverytime", m_recoveryTime, 0, 750);
   }
 
   pElement = pRootElement->FirstChildElement("x11");

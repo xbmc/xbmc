@@ -243,6 +243,15 @@ bool CAESinkAUDIOTRACK::IsSupported(int sampleRateInHz, int channelConfig, int e
 bool CAESinkAUDIOTRACK::Initialize(AEAudioFormat &format, std::string &device)
 {
 
+  // Some BSPs fail to reopen immediately when multi-channel or passthrough was in use
+  const int recoveryTimeMS =
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_recoveryTime;
+  if (recoveryTimeMS > 0)
+  {
+    CLog::Log(LOGDEBUG, "Waiting {} ms for sink BSP driver to settle down", recoveryTimeMS);
+    usleep(recoveryTimeMS * 1000);
+  }
+
   // try to recover used device
   if (!m_hasIEC)
     m_info = m_info_raw;
