@@ -2957,7 +2957,15 @@ int CVideoDatabase::SetDetailsForMovie(CVideoInfoTag& details,
       BeginTransaction();
 
     if (idMovie < 0)
+    {
+      // A refresh removes the movie before it's added again, and gives it its versions and extras
+      // back after that. One on the file that it's added on now becomes the movie's own file.
+      m_pDS->exec(
+          PrepareSQL("DELETE FROM videoversion WHERE idFile = %i AND media_type = '%s' AND "
+                     "NOT EXISTS (SELECT 1 FROM movie WHERE movie.idMovie = videoversion.idMedia)",
+                     GetFileId(filePath), NameOf(MEDIA::TYPE::MOVIE).c_str()));
       idMovie = GetMovieId(filePath);
+    }
 
     if (idMovie == -1)
     {
