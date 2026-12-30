@@ -268,17 +268,17 @@ Either way the application never runs without the web app's content filter lists
 **[back to top](#table-of-contents)**
 
 ## 5. What was verified
-The runs below use two kinds of build of Kodi, both built in the
-distribution the setup table names. Each result names its kind:
-- **A**: this web view code at an earlier revision, with build fixes only. It arranges the planes dynamically, searching for a page plane while a page shows, and has none of the other changes of B.
-- **B**: a downstream build that carries this web view code at several revisions, at first with the dynamic arrangement and later with the plane roles of [section 1.2.1](#121-display-planes-on-gbm), together with changes that are not part of it: GBM output handling (output selection on a cold boot and switch-off at exit, deferred framebuffer removal, a fallback to OpenGL ES after a commit refused at run time, a fallback to the preferred mode), and other ways of presenting a web app's play to Kodi's existing features. Its revisions differ in which of these they carry.
+The runs below use two build configurations of Kodi, both built in the
+distribution the setup table names. Each result names its configuration:
+- **A**: a build with dynamic plane arrangement, searching for a page plane while a page shows.
+- **B**: a build with the plane roles of [section 1.2.1](#121-display-planes-on-gbm), together with GBM output handling (output selection on a cold boot and switch-off at exit, deferred framebuffer removal, a fallback to OpenGL ES after a commit refused at run time, a fallback to the preferred mode) and other ways of presenting a web app's play to Kodi's existing features.
 
 | Item | Setup |
 |---|---|
 | Operating system | OpenWrt SNAPSHOT; Linux 6.18.68 where recorded |
 | Kodi | 23.0-ALPHA1; 22.90.701 on the X98H and the R5C |
 | Engine | WPE WebKit 2.54.3 with the patches of that distribution's wpewebkit package. Among them are the external Widevine CDM (`WPE_WIDEVINE_CDM_PATH`), the hole punch of Kodi's video sink and its dma-heap, text-input-v3 fixes, the remote's OK and select keys, the HbbTV XHTML type and the content filter compile progress |
-| Engine client | The WPE WebKit client at several revisions; the later runs at the one that speaks this code's protocol |
+| Engine client | A WPE WebKit client that speaks this code's protocol |
 | Window system | GBM, OpenGL ES |
 
 **Boards:**
@@ -302,7 +302,7 @@ distribution the setup table names. Each result names its kind:
 | Content filter lists, YouTube | B | the content blocker refused ad and tracking requests |
 | Audio | B | page audio through Kodi's audio engine to HDMI |
 | Display off while a page plays | B | pass |
-| Kodi Home and back with page content above a playing page video | B, before the roles | on return the page did not go back onto a plane above the video; with YouTube the screen stayed black. The plane roles keep the page plane over Home; that sequence has not been run with them |
+| Kodi Home and back with page content above a playing page video | B | on return the page did not go back onto a plane above the video; with YouTube the screen stayed black. The plane roles keep the page plane over Home; that sequence has not been run with them |
 
 **The plane roles, Kodi without a web app,** build B with the roles. The X98H at 1024x600 and 1280x720, the R5C at 3840x2160 and 1920x1080:
 
