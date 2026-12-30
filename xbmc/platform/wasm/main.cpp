@@ -18,7 +18,7 @@ int main(int argc, char* argv[])
 {
   setlocale(LC_NUMERIC, "C");
 
-  // Emscripten VFS: data is preloaded under /kodi via --preload-file
+  // Emscripten VFS: kodi.data.js preloads the data under /kodi
   setenv("KODI_HOME", "/kodi", 0);
 
   CAppParamParser appParamParser;

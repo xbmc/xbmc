@@ -11,7 +11,7 @@ set_property(TARGET ${APP_NAME_LC} APPEND PROPERTY LINK_DEPENDS
   ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/mse_bridge.js
   ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/tizen_emss.js)
 
-# The link packs these directories into ${APP_NAME_LC}.data.
+# These directories are packed into ${APP_NAME_LC}.data after the link.
 file(GLOB_RECURSE _preload_sources CONFIGURE_DEPENDS
      ${CMAKE_SOURCE_DIR}/addons/* ${CMAKE_SOURCE_DIR}/media/*
      ${CMAKE_SOURCE_DIR}/system/* ${CMAKE_SOURCE_DIR}/userdata/*
@@ -53,9 +53,19 @@ if(TARGET ${APP_NAME_LC}::Python)
   set_target_properties(python-stdlib-zip PROPERTIES FOLDER "Build Utilities")
   add_dependencies(${APP_NAME_LC} python-stdlib-zip)
 
-  target_link_options(${APP_NAME_LC} PRIVATE
-    "SHELL:--preload-file ${PYTHON_STDLIB_VFS_DIR}@${WASM_VFS_PREFIX}/lib")
+  list(APPEND WASM_PRELOADS "${PYTHON_STDLIB_VFS_DIR}@${WASM_VFS_PREFIX}/lib")
   set_property(TARGET ${APP_NAME_LC} APPEND PROPERTY LINK_DEPENDS "${PYTHON_STDLIB_ZIP}")
 endif()
+
+# Every thread loads ${APP_NAME_LC}.js, and only the page needs the list of packaged files, so the
+# list goes into a script of its own.
+get_filename_component(EMSCRIPTEN_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+find_package(PythonInterpreter REQUIRED)
+add_custom_command(TARGET ${APP_NAME_LC} POST_BUILD
+  COMMAND ${PYTHON_EXECUTABLE} "${EMSCRIPTEN_BIN_DIR}/tools/file_packager.py" ${APP_NAME_LC}.data
+          --preload ${WASM_PRELOADS} --js-output=${APP_NAME_LC}.data.js --lz4 --no-node --quiet
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+  COMMENT "Packing ${APP_NAME_LC}.data"
+  VERBATIM)
 
 include(${CMAKE_SOURCE_DIR}/cmake/scripts/wasm/TizenTargets.cmake)
