@@ -523,7 +523,13 @@ IMediaBackendWasm::AppendResult CMediaBackendMse::Write(Track& track, const Pack
 
 IMediaBackendWasm::AppendResult CMediaBackendMse::AppendVideo(const Packet& packet)
 {
-  return Write(m_video, packet);
+  const AppendResult result = Write(m_video, packet);
+  // Not every browser takes an open GOP key frame for one, and removes the picture on screen. The
+  // demuxer marks those of H.264, and IsKeyFrame() also those of HEVC.
+  if (result == AppendResult::OK && m_videoCodec != AV_CODEC_ID_HEVC &&
+      WASM_MEDIA::IsKeyFrame(m_videoCodec, packet.data, packet.size, m_nalLengthSize))
+    mse_add_key_frame(m_handle, std::max(packet.pts, packet.dts));
+  return result;
 }
 
 IMediaBackendWasm::AppendResult CMediaBackendMse::AppendAudio(const Packet& packet)
