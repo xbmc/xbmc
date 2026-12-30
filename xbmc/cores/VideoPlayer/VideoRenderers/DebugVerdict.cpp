@@ -134,9 +134,9 @@ std::string CDebugVerdict::Highlight(const std::string& line, bool severe)
                              line.substr(start, end - start), ASS_RESET, line.substr(end));
 }
 
-void CDebugVerdict::Report(Kind kind, bool severe, std::string text)
+void CDebugVerdict::Report(Kind kind, bool severe, std::string text, int count)
 {
-  m_problems.push_back({kind, severe, std::move(text)});
+  m_problems.push_back({kind, severe, std::move(text), count});
 }
 
 void CDebugVerdict::Update(const Input& input, Clock::time_point now)
@@ -161,6 +161,9 @@ void CDebugVerdict::Update(const Input& input, Clock::time_point now)
   m_nextUpdate = KODI::DEBUG_INTERVAL::Next(m_nextUpdate, now, INTERVAL);
   m_checking = now < m_settled;
   m_problems.clear();
+  if (input.playback != m_playback)
+    m_lastProblem.reset();
+  m_playback = input.playback;
 
   // What the source does counts right away
   if (m_buffered && now - *m_buffered < BUFFERING_TIME)
@@ -194,6 +197,15 @@ void CDebugVerdict::Update(const Input& input, Clock::time_point now)
 
   std::ranges::stable_sort(m_problems, [](const Problem& a, const Problem& b)
                            { return a.severe != b.severe ? a.severe : a.kind < b.kind; });
+  if (!m_problems.empty())
+  {
+    const Problem& problem = m_problems.front();
+    const bool goesOn = m_lastProblem && m_lastProblem->kind == problem.kind &&
+                        now - m_lastProblemTime < 2 * INTERVAL;
+    if (!goesOn || problem.count >= m_lastProblem->count)
+      m_lastProblem = problem;
+    m_lastProblemTime = now;
+  }
 }
 
 void CDebugVerdict::JudgeNetwork(const DEBUG_INFO_NETWORK& network)
@@ -228,7 +240,8 @@ void CDebugVerdict::JudgeDecoder(const DEBUG_INFO_DECODER& decoder)
   else if (dropped > 0)
   {
     Report(Kind::DECODER, dropped >= MANY,
-           StringUtils::Format("Decoder fell behind: {} dropped in {} s", dropped, WINDOW));
+           StringUtils::Format("Decoder fell behind: {} dropped in {} s", dropped, WINDOW),
+           dropped);
   }
 }
 
@@ -238,7 +251,8 @@ void CDebugVerdict::JudgeCadence(const DEBUG_INFO_CADENCE& cadence, int late)
   if (late > 0)
     Report(Kind::LATE_FRAMES, late >= MANY,
            StringUtils::Format("Kodi drew {} {} too late in {} s", late,
-                               late == 1 ? "frame" : "frames", WINDOW));
+                               late == 1 ? "frame" : "frames", WINDOW),
+           late);
 
   if (cadence.match == Match::NONE || cadence.match == Match::CLOSE)
     Report(Kind::REFRESH_RATE, false,
@@ -251,7 +265,8 @@ void CDebugVerdict::JudgeCadence(const DEBUG_INFO_CADENCE& cadence, int late)
   if (const int off = m_offPattern.Get(); off > 0 && late == 0)
     Report(Kind::UNEVEN, off >= MANY,
            StringUtils::Format("{} {} shown too long or short in {} s", off,
-                               off == 1 ? "picture" : "pictures", WINDOW));
+                               off == 1 ? "picture" : "pictures", WINDOW),
+           off);
 }
 
 void CDebugVerdict::JudgeAudioSync(const DEBUG_INFO_AUDIO_SYNC& sync)
@@ -288,7 +303,8 @@ void CDebugVerdict::JudgeAudioSync(const DEBUG_INFO_AUDIO_SYNC& sync)
          (drift >= DRIFT_MS_PER_S
               ? StringUtils::Format("Audio and video drift apart by {:.1f} ms/s", drift)
               : std::string("Audio got out of sync")) +
-             StringUtils::Format(", corrected {} times in a minute", corrections));
+             StringUtils::Format(", corrected {} times in a minute", corrections),
+         corrections);
 }
 
 std::string CDebugVerdict::GetSummary() const
@@ -296,7 +312,22 @@ std::string CDebugVerdict::GetSummary() const
   if (m_lastUpdate == Clock::time_point{})
     return {};
   if (m_problems.empty())
-    return m_checking ? "checking" : StringUtils::Format("{}OK{}", ASS_LOW, ASS_RESET);
+  {
+    std::string text = m_checking ? "checking" : StringUtils::Format("{}OK{}", ASS_LOW, ASS_RESET);
+    if (m_lastProblem)
+    {
+      // In steps of 10 s at first, as every change lays out the text again
+      const auto seconds =
+          std::chrono::duration_cast<std::chrono::seconds>(m_lastUpdate - m_lastProblemTime)
+              .count();
+      text += StringUtils::Format(
+          " · {} ago: {}{}{}",
+          seconds < 60 ? StringUtils::Format("{} s", std::max<int64_t>(seconds / 10 * 10, 1))
+                       : StringUtils::Format("{} min", seconds / 60),
+          m_lastProblem->severe ? ASS_HIGH : ASS_MEDIUM, m_lastProblem->text, ASS_RESET);
+    }
+    return text;
+  }
 
   std::string text;
   for (size_t i = 0; i < std::min(m_problems.size(), SHOWN); ++i)
