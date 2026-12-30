@@ -155,11 +155,11 @@ void CBaseRenderer::CalcDestRect(float offsetX,
   else
   {
     // maximize the movie height
-    newHeight = std::min(width, height);
+    newHeight = height;
     newWidth = newHeight / outputFrameRatio;
     if (newWidth > width)
     {
-      newWidth = std::min(width, height);
+      newWidth = width;
       newHeight = newWidth * outputFrameRatio;
     }
   }
@@ -414,13 +414,18 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
 
     if (m_videoSettings.m_ViewMode == ViewModeFillAndClip)
     {
+      // A packed 3D frame shown whole holds both eyes, and a cut would take a side off each
+      const bool packedWhole =
+          CONF_FLAGS_STEREO_MODE_MASK(m_iFlags) != 0 &&
+          CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoView() == RenderStereoView::OFF;
+
       // Scaled to cover the window, losing whatever overhangs its edges, however much that is
       const float windowAspect = KODI::VIDEO::GEOMETRY::AspectOf(window) * pixelRatio;
-      if (pictureAspect > 0.0f && windowAspect > 0.0f)
+      if (!packedWhole && pictureAspect > 0.0f && windowAspect > 0.0f)
       {
-        const float shown = rotated ? turned / windowAspect : windowAspect;
-        m_sourceRect = KODI::VIDEO::GEOMETRY::ClipToAspect(source, pictureAspect, shown);
-        contentRatio = shown;
+        m_sourceRect = KODI::VIDEO::GEOMETRY::ClipToAspect(
+            source, pictureAspect, rotated ? 1.0f / windowAspect : windowAspect);
+        contentRatio = rotated ? turned / windowAspect : windowAspect;
       }
     }
     else

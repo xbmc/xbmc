@@ -16,12 +16,14 @@
 #include "settings/MediaSettings.h"
 #include "utils/TimeUtils.h"
 #include "utils/log.h"
+#include "video/geometry/GeometryTransforms.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
 #include "platform/android/activity/XBMCApp.h"
 
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 CRendererMediaCodecSurface::CRendererMediaCodecSurface()
@@ -175,6 +177,19 @@ void CRendererMediaCodecSurface::RenderUpdate(int index, int index2, bool clear,
         m_surfDestRect.y2 = m_surfDestRect.y2 * 2.0f;
       else
         m_surfDestRect.x2 = m_surfDestRect.x2 * 2.0f;
+      break;
+    case RenderStereoMode::OFF:
+      // The surface always shows the whole frame, so it is sized for the part of the picture
+      // chosen to land on m_destRect, and the rest hangs over the edges.
+      m_surfDestRect = KODI::VIDEO::GEOMETRY::FrameAround(
+          KODI::VIDEO::GEOMETRY::Rotate(
+              KODI::VIDEO::GEOMETRY::FractionOf(m_sourceRect,
+                                                CRect(0.0f, 0.0f, static_cast<float>(m_sourceWidth),
+                                                      static_cast<float>(m_sourceHeight))),
+              CRect(0.0f, 0.0f, 1.0f, 1.0f), m_renderOrientation),
+          m_destRect);
+      m_surfDestRect = CRect(std::round(m_surfDestRect.x1), std::round(m_surfDestRect.y1),
+                             std::round(m_surfDestRect.x2), std::round(m_surfDestRect.y2));
       break;
     default:
       break;

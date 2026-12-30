@@ -47,6 +47,10 @@ CRect FractionOf(const CRect& rect, const CRect& frame);
 //! \brief The rectangle \p fraction describes within \p frame - FractionOf()'s inverse.
 CRect FromFraction(const CRect& fraction, const CRect& frame);
 
+//! \brief Where the whole frame lands when \p fraction of it is shown at \p shown, or \p shown
+//! itself when \p fraction is empty.
+CRect FrameAround(const CRect& fraction, const CRect& shown);
+
 //! \brief The first view of a packed stereoscopic frame, or an empty rectangle for mono.
 CRectInt StereoViewRect(std::string_view stereoMode, unsigned int width, unsigned int height);
 

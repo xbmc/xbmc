@@ -67,6 +67,18 @@ CRect FromFraction(const CRect& fraction, const CRect& frame)
           frame.x1 + fraction.x2 * frame.Width(), frame.y1 + fraction.y2 * frame.Height()};
 }
 
+CRect FrameAround(const CRect& fraction, const CRect& shown)
+{
+  if (fraction.Width() <= 0.0f || fraction.Height() <= 0.0f)
+    return shown;
+
+  const float width = shown.Width() / fraction.Width();
+  const float height = shown.Height() / fraction.Height();
+  const float x = shown.x1 - fraction.x1 * width;
+  const float y = shown.y1 - fraction.y1 * height;
+  return {x, y, x + width, y + height};
+}
+
 CRectInt StereoViewRect(std::string_view stereoMode, unsigned int width, unsigned int height)
 {
   const int w = static_cast<int>(width);

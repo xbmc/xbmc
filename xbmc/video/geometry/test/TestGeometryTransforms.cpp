@@ -341,6 +341,19 @@ TEST(TestGeometryTransforms, ClipToAspectLeavesAnUnknownRatioAlone)
   EXPECT_EQ(empty, ClipToAspect(empty, 2.40f, 16.0f / 9.0f));
 }
 
+TEST(TestGeometryTransforms, FrameAroundHangsTheCutPartsOverTheEdges)
+{
+  const CRect screen{0.0f, 0.0f, 1920.0f, 1080.0f};
+
+  // The top and bottom eighth of a 4:3 picture cut away to fill a 16:9 screen.
+  EXPECT_EQ((CRect{0.0f, -180.0f, 1920.0f, 1260.0f}),
+            FrameAround({0.0f, 0.125f, 1.0f, 0.875f}, screen));
+
+  // The whole frame, and nothing to go by.
+  EXPECT_EQ(screen, FrameAround({0.0f, 0.0f, 1.0f, 1.0f}, screen));
+  EXPECT_EQ(screen, FrameAround({}, screen));
+}
+
 TEST(TestGeometryTransforms, FitAspectFitsADisplayRatioToWidePixels)
 {
   // A 2.40 raster on 1440x1080 output whose pixels are 4/3 wide.
