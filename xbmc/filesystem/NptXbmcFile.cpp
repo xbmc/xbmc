@@ -131,24 +131,31 @@ NPT_XbmcFileInputStream::Read(void*     buffer,
                               NPT_Size  bytes_to_read,
                               NPT_Size* bytes_read)
 {
-    unsigned int nb_read;
+  ssize_t nb_read;
 
-    // check the parameters
-    if (buffer == NULL) {
-        return NPT_ERROR_INVALID_PARAMETERS;
-    }
+  // check the parameters
+  if (buffer == NULL)
+  {
+    return NPT_ERROR_INVALID_PARAMETERS;
+  }
 
     // read from the file
     nb_read = m_FileReference->Read(buffer, bytes_to_read);
     if (nb_read > 0) {
         if (bytes_read) *bytes_read = (NPT_Size)nb_read;
         return NPT_SUCCESS;
-    } else {
-        if (bytes_read) *bytes_read = 0;
-        return NPT_ERROR_EOS;
-    //} else { // currently no way to indicate failure
-    //    if (bytes_read) *bytes_read = 0;
-    //    return NPT_ERROR_READ_FAILED;
+    }
+    else if (nb_read == 0)
+    {
+      if (bytes_read)
+        *bytes_read = 0;
+      return NPT_ERROR_EOS;
+    }
+    else
+    {
+      if (bytes_read)
+        *bytes_read = 0;
+      return NPT_ERROR_READ_FAILED;
     }
 }
 
