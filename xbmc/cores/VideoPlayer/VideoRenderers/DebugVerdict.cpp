@@ -145,7 +145,7 @@ void CDebugVerdict::Update(const Input& input, Clock::time_point now)
     return;
 
   const uint8_t events = KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::VERDICT);
-  if (now - m_lastUpdate > MAX_GAP)
+  if (now - m_lastUpdate > MAX_GAP || input.playback != m_playback)
   {
     Reset();
     m_settled = now + SETTLE_TIME;
@@ -161,8 +161,6 @@ void CDebugVerdict::Update(const Input& input, Clock::time_point now)
   m_nextUpdate = KODI::DEBUG_INTERVAL::Next(m_nextUpdate, now, INTERVAL);
   m_checking = now < m_settled;
   m_problems.clear();
-  if (input.playback != m_playback)
-    m_lastProblem.reset();
   m_playback = input.playback;
 
   // What the source does counts right away
@@ -202,7 +200,8 @@ void CDebugVerdict::Update(const Input& input, Clock::time_point now)
     const Problem& problem = m_problems.front();
     const bool goesOn = m_lastProblem && m_lastProblem->kind == problem.kind &&
                         now - m_lastProblemTime < 2 * INTERVAL;
-    if (!goesOn || problem.count >= m_lastProblem->count)
+    if (!goesOn || std::pair(problem.severe, problem.count) >=
+                       std::pair(m_lastProblem->severe, m_lastProblem->count))
       m_lastProblem = problem;
     m_lastProblemTime = now;
   }

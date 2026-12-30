@@ -116,7 +116,7 @@ private:
   std::deque<SyncSample> m_sync;
   int m_corrections{0};
   std::vector<Problem> m_problems; //!< severe ones first
-  //! The worst of the last ones in this playback, with the highest count while it went on
+  //! The worst of the last ones in this playback, as it was at its worst while it went on
   std::optional<Problem> m_lastProblem;
   Clock::time_point m_lastProblemTime;
   unsigned int m_playback{0};
