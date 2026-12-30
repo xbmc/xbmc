@@ -100,8 +100,9 @@ void CRendererWasmMedia::ManageRenderArea()
   wasm_media_set_display_rect(static_cast<int>(std::lround(m_destRect.x1)),
                               static_cast<int>(std::lround(m_destRect.y1)),
                               static_cast<int>(std::lround(m_destRect.Width())),
-                              static_cast<int>(std::lround(m_destRect.Height())), source.x1,
-                              source.y1, source.x2, source.y2);
+                              static_cast<int>(std::lround(m_destRect.Height())),
+                              static_cast<double>(source.x1), static_cast<double>(source.y1),
+                              static_cast<double>(source.x2), static_cast<double>(source.y2));
   m_placedRect = m_destRect;
   m_placedSource = source;
 }
