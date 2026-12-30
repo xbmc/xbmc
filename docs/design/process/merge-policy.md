@@ -10,7 +10,7 @@
 ## Summary
 
 On Dec 12 we ended the 1,000-line merge moratorium and agreed on
-review tiers based on risk. Time already open for review counts.
+review tiers based on risk.
 PRs held during the pause can merge once they meet their tier's rules.
 
 ## Why
@@ -45,8 +45,16 @@ their own rules. Release branches remain subject to the release manager's rules.
 | D | Breaking changes, major features, significant API or architectural changes and other high-impact work | Require an agreed design, two other team members' approvals including relevant expertise, and at least 14 days. |
 | Release | Release branches | Follow the release manager's rules. |
 
-Start the clock when the code is available for review, including while
-the PR is a draft. Marking it ready for review does not reset the clock.
+Give reviewers the full waiting period with a stable revision.
+For new and existing PRs, count from the later of the PR opening
+and the last push to its branch. Every push restarts the wait,
+including rebases, force-pushes and fixes prompted by bots.
+This rule changes only the timing. Approval requirements stay the same.
+Draft time counts. Marking a PR ready for review does not reset the clock.
+
+For example, if you push a fix on day six of a Tier C review, wait
+at least seven more days from that push, even with approval.
+
 Early approval doesn't shorten C or D. Allow one weekend for C and two for D.
 All tiers require green CI or an explanation of known flaky failures.
 An approval comes from another team member. CI and bot reviews do
@@ -112,7 +120,8 @@ contributing impossible.
 ### Merging and disagreements
 
 - Announce the intended merge date on the PR so reviewers can ask
-  for more time. Authors with merge access may self-merge once their
+  for more time. Update the date if a push moves it back.
+  Authors with merge access may self-merge once their
   tier's requirements are met. Only owners of the affected area can
   use the B and C owner exceptions.
 
@@ -193,6 +202,9 @@ Tooling assists people; it doesn't replace their judgment.
   changes from complex architectural work.
 - **Risk-based review:** requires judgment but better reflects
   the actual impact of a change.
+- **Restarting after every push** gives volunteers time to review the
+  latest revision without having to decide which changes are substantial.
+  Even a rebase that leaves the diff unchanged costs another full wait.
 
 ## Could it be isolated?
 
@@ -224,6 +236,7 @@ than treating the initial review windows as permanent.
 - 2026-12-11: Clarified tier thresholds, agreement, poll quorum and escalation.
 - 2026-12-12: Ended the moratorium and agreed on risk-based review tiers.
   [Video](https://youtu.be/zFRIF-k-DIk) · [Transcript](https://gist.github.com/keithah/999791a1804fcd9e1c30e7256bf57881)
+- 2026-12-30: Proposed restarting merge waits after every push.
 
 ---
 
