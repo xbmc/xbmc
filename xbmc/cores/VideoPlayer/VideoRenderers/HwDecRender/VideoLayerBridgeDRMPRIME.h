@@ -10,6 +10,7 @@
 
 #include "cores/VideoPlayer/Buffers/DmaBufIdentityCache.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
+#include "utils/Geometry.h"
 #include "windowing/gbm/VideoLayerBridge.h"
 
 #include <memory>
@@ -28,6 +29,7 @@ class CDRMAtomic;
 } // namespace KODI
 
 class CVideoBufferDRMPRIME;
+struct VideoPicture;
 
 class CVideoLayerBridgeDRMPRIME : public KODI::WINDOWING::GBM::CVideoLayerBridge
 {
@@ -47,6 +49,9 @@ protected:
   std::shared_ptr<KODI::WINDOWING::GBM::CDRMAtomic> m_DRM;
 
 private:
+  //! \brief Queue the colour encoding and range of the video plane
+  void AddColorProperties(const VideoPicture& picture);
+  void AddGeometryProperties();
   void Acquire(CVideoBufferDRMPRIME* buffer, uint32_t fbId);
   void Release(CVideoBufferDRMPRIME* buffer);
   bool PrepareBuffer(CVideoBufferDRMPRIME* buffer);
@@ -56,6 +61,11 @@ private:
   static constexpr size_t MAX_FB_CACHE = 32;
 
   DRMPRIME::CDmaBufIdentityCache m_fbCache{MAX_FB_CACHE, "bridge-fb"};
+  //! The part of the buffer that is shown, in whole pixels
+  CRect m_srcRect;
+  CRect m_destRect;
+  //! The plane has taken a position and size for this video
+  bool m_hasGeometry{false};
   CVideoBufferDRMPRIME* m_buffer = nullptr;
   CVideoBufferDRMPRIME* m_prev_buffer = nullptr;
   uint32_t m_fb_id{0};

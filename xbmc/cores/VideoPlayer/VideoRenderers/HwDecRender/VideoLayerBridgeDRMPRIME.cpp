@@ -190,16 +190,19 @@ uint32_t CVideoLayerBridgeDRMPRIME::CreateFramebuffer(CVideoBufferDRMPRIME* buff
 
 void CVideoLayerBridgeDRMPRIME::Configure(CVideoBufferDRMPRIME* buffer)
 {
+  m_hasGeometry = false;
+
   // a new renderer generation brings a new buffer pool; old entries can never match again
   m_fbCache.InvalidateAll();
   for (uint32_t doomed : m_fbCache.Reap({m_fb_id, m_prev_fb_id}))
     drmModeRmFB(m_DRM->GetFileDescriptor(), doomed);
+}
 
+void CVideoLayerBridgeDRMPRIME::AddColorProperties(const VideoPicture& picture)
+{
   auto plane = m_DRM->GetVideoPlane();
   if (!plane)
     return;
-
-  const VideoPicture& picture = buffer->GetPicture();
 
   std::optional<uint64_t> colorEncoding =
       plane->GetPropertyEnumValue("COLOR_ENCODING", GetColorEncoding(picture));
@@ -245,21 +248,10 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer,
     srcY2 = height;
   }
 
-  m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
-  m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
-  m_DRM->AddProperty(plane, "SRC_X", static_cast<uint64_t>(srcX1) << 16);
-  m_DRM->AddProperty(plane, "SRC_Y", static_cast<uint64_t>(srcY1) << 16);
-  m_DRM->AddProperty(plane, "SRC_W", static_cast<uint64_t>(srcX2 - srcX1) << 16);
-  m_DRM->AddProperty(plane, "SRC_H", static_cast<uint64_t>(srcY2 - srcY1) << 16);
-  const int32_t dstX1 = MathUtils::round_int(destRect.x1);
-  const int32_t dstY1 = MathUtils::round_int(destRect.y1);
-  const int32_t dstX2 = MathUtils::round_int(destRect.x2);
-  const int32_t dstY2 = MathUtils::round_int(destRect.y2);
-
-  m_DRM->AddProperty(plane, "CRTC_X", dstX1);
-  m_DRM->AddProperty(plane, "CRTC_Y", dstY1);
-  m_DRM->AddProperty(plane, "CRTC_W", static_cast<uint32_t>(std::max(0, dstX2 - dstX1)));
-  m_DRM->AddProperty(plane, "CRTC_H", static_cast<uint32_t>(std::max(0, dstY2 - dstY1)));
+  m_srcRect = CRect(srcX1, srcY1, srcX2, srcY2);
+  m_destRect = destRect;
+  UpdateVideoPlane();
+  AddGeometryProperties();
 }
 
 void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
@@ -271,6 +263,41 @@ void CVideoLayerBridgeDRMPRIME::UpdateVideoPlane()
   if (!plane)
     return;
 
+  // send the colours with every frame, a refused commit drops it
+  AddColorProperties(m_buffer->GetPicture());
+
   m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
   m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
+
+  // A refused commit drops the position and size. Send them again only until the plane has taken
+  // them once for this video, otherwise a refused size would block every repeated picture.
+  if (!m_hasGeometry)
+  {
+    m_hasGeometry =
+        plane->GetPropertyValue("SRC_W") == static_cast<uint64_t>(m_srcRect.Width()) << 16 &&
+        plane->GetPropertyValue("SRC_H") == static_cast<uint64_t>(m_srcRect.Height()) << 16;
+    if (!m_hasGeometry)
+      AddGeometryProperties();
+  }
+}
+
+void CVideoLayerBridgeDRMPRIME::AddGeometryProperties()
+{
+  auto plane = m_DRM->GetVideoPlane();
+  if (!plane)
+    return;
+
+  m_DRM->AddProperty(plane, "SRC_X", static_cast<uint64_t>(m_srcRect.x1) << 16);
+  m_DRM->AddProperty(plane, "SRC_Y", static_cast<uint64_t>(m_srcRect.y1) << 16);
+  m_DRM->AddProperty(plane, "SRC_W", static_cast<uint64_t>(m_srcRect.Width()) << 16);
+  m_DRM->AddProperty(plane, "SRC_H", static_cast<uint64_t>(m_srcRect.Height()) << 16);
+  const int32_t dstX1 = MathUtils::round_int(m_destRect.x1);
+  const int32_t dstY1 = MathUtils::round_int(m_destRect.y1);
+  const int32_t dstX2 = MathUtils::round_int(m_destRect.x2);
+  const int32_t dstY2 = MathUtils::round_int(m_destRect.y2);
+
+  m_DRM->AddProperty(plane, "CRTC_X", dstX1);
+  m_DRM->AddProperty(plane, "CRTC_Y", dstY1);
+  m_DRM->AddProperty(plane, "CRTC_W", static_cast<uint32_t>(std::max(0, dstX2 - dstX1)));
+  m_DRM->AddProperty(plane, "CRTC_H", static_cast<uint32_t>(std::max(0, dstY2 - dstY1)));
 }
