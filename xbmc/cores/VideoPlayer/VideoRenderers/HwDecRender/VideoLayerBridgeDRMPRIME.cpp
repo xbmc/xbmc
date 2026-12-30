@@ -16,7 +16,6 @@
 #include "windowing/gbm/drm/DRMAtomic.h"
 
 #include <algorithm>
-#include <cmath>
 #include <utility>
 
 using namespace KODI::WINDOWING::GBM;
@@ -224,24 +223,34 @@ void CVideoLayerBridgeDRMPRIME::SetVideoPlane(CVideoBufferDRMPRIME* buffer,
   if (!PrepareBuffer(buffer))
     return;
 
-  // The source is 16.16 fixed point, held inside the buffer: a picture cut to its content or
-  // to the screen's shape shows only part of it.
-  const float width = static_cast<float>(buffer->GetWidth());
-  const float height = static_cast<float>(buffer->GetHeight());
-  const CRect src = srcRect.IsEmpty() ? CRect(0.0f, 0.0f, width, height) : srcRect;
-  const auto fixed = [](float value, float limit)
-  { return static_cast<uint64_t>(std::lround(std::clamp(value, 0.0f, limit) * 65536.0f)); };
-  const uint64_t srcX = fixed(src.x1, width);
-  const uint64_t srcY = fixed(src.y1, height);
-  const uint64_t srcW = fixed(src.x2, width) - srcX;
-  const uint64_t srcH = fixed(src.y2, height) - srcY;
+  // A picture cut to its content or to the screen's shape shows only part of the buffer. Some
+  // drivers refuse a source on odd pixels in a subsampled format, so a cut edge moves inwards to
+  // an even one.
+  const int width = static_cast<int>(buffer->GetWidth());
+  const int height = static_cast<int>(buffer->GetHeight());
+  const auto first = [](float edge) { return (std::max(0, MathUtils::round_int(edge)) + 1) & ~1; };
+  const auto last = [](float edge, int limit)
+  {
+    const int pixel = MathUtils::round_int(edge);
+    return pixel >= limit ? limit : pixel & ~1;
+  };
+  int srcX1 = first(srcRect.x1);
+  int srcY1 = first(srcRect.y1);
+  int srcX2 = last(srcRect.x2, width);
+  int srcY2 = last(srcRect.y2, height);
+  if (srcX2 <= srcX1 || srcY2 <= srcY1)
+  {
+    srcX1 = srcY1 = 0;
+    srcX2 = width;
+    srcY2 = height;
+  }
 
   m_DRM->AddProperty(plane, "FB_ID", m_fb_id);
   m_DRM->AddProperty(plane, "CRTC_ID", m_DRM->GetCrtc()->GetCrtcId());
-  m_DRM->AddProperty(plane, "SRC_X", srcX);
-  m_DRM->AddProperty(plane, "SRC_Y", srcY);
-  m_DRM->AddProperty(plane, "SRC_W", srcW);
-  m_DRM->AddProperty(plane, "SRC_H", srcH);
+  m_DRM->AddProperty(plane, "SRC_X", static_cast<uint64_t>(srcX1) << 16);
+  m_DRM->AddProperty(plane, "SRC_Y", static_cast<uint64_t>(srcY1) << 16);
+  m_DRM->AddProperty(plane, "SRC_W", static_cast<uint64_t>(srcX2 - srcX1) << 16);
+  m_DRM->AddProperty(plane, "SRC_H", static_cast<uint64_t>(srcY2 - srcY1) << 16);
   const int32_t dstX1 = MathUtils::round_int(destRect.x1);
   const int32_t dstY1 = MathUtils::round_int(destRect.y1);
   const int32_t dstX2 = MathUtils::round_int(destRect.x2);
