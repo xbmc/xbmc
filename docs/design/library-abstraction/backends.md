@@ -387,6 +387,7 @@ backend.notifyChanged([ref], ["progress"])    # progress of one movie changed
 backend.notifyChanged([ref])                  # anything may have changed
 backend.notifyAdded([kodilibrary.Reference("episode", "981")])
 backend.notifyRemoved([ref])
+backend.notifyReplaced([(ref, kodilibrary.Reference("movie", "4712"))])  # matched again, new id
 backend.notifyContentChanged("movies")        # many changes at once, e.g. after a scan
 backend.notifyState(False)                    # the server went offline
 ```

@@ -148,6 +148,7 @@ There is one art dialog for every library item, local or remote, and everything 
 | item changed | the items, and optionally the aspects (`progress`, `userrating`, `chooseart`, `editdetails`) | a movie marked watched in the server's web interface |
 | items added | the items | a new episode on the server |
 | items removed | the items | a movie deleted on the server |
+| items replaced | pairs of an old item and the item it is now | a movie matched again that got a new id |
 | content type changed | a content type such as `movies` or `x-…`, not a Kodi section | many changes at once, for example after a scan on the server |
 | instance state | online or offline, access changed | the server went down |
 
@@ -183,15 +184,35 @@ A backend's event may name the aspects that changed. If it does, only the busy s
 
 What a change reloads follows the [type structure](browse-model.md#type-structure). Kodi works out which types a change affects, and the event carries them:
 
-- for changed, added or removed items: their types, and every type that holds them;
+- for changed, added, removed or replaced items: their types, and every type that holds them;
 - for a changed content type: its types;
 - for an instance going online or offline: every type it serves.
 
 Windows and widgets reload when they list one of these types. They decide by the content of their listing, without asking the library, and nothing reloads just because it is video or audio. Items added or removed in one report cause one reload, not one per item. A changed item is updated in place where it is listed, and listings of the types holding it reload. A listing of another backend with an affected type reloads needlessly, which is harmless.
 
+### A replaced item
+
+**A replaced item keeps its place.** Sometimes a backend gives an item a new id, although for the user it is still the same movie or episode. For example:
+
+- The user refreshes the item, and the backend stores it again under a new id.
+- The user picks a different match for the item from an online database, and the backend keys its items by that match.
+- The server builds its ids from file paths, and the file was moved.
+- Two entries of the same movie are merged into one.
+
+A change of the item's information alone, such as a new title, keeps its id and is reported as a changed item.
+
+The backend reports a new id once, as "the old item is now this item", and not as a removal plus an addition. Kodi then does the following:
+
+- Windows and widgets put the new item where the old one was listed, and load it by its new reference.
+- An open info dialog follows the item and shows the new one.
+- The busy state of the old item ends, as with any report about it.
+- The playing item and the entries of the play queue take the new reference, so their progress is stored for the new item.
+
+When two entries are merged, the backend reports the entry that goes away as replaced by the one that stays. When one entry is split into several, the backend reports the old entry as replaced by one of the new entries, and the other new entries as added.
+
 ### The GUI reacts, the library doesn't call it
 
-A GUI-side announcement handler, like the one Kodi already has for sources, turns library events into window updates. A changed item is updated in every window, and the active window refreshes if it lists an affected type, as it does after a scan today. The GUI needs nothing from the library for that, because the event carries everything it decides by. The GUI can't subscribe to the library manager, because the GUI outlives it; the announcement manager outlives both.
+A GUI-side announcement handler, like the one Kodi already has for sources, turns library events into window updates. A changed item is updated in every window, and the active window refreshes if it lists an affected type, as it does after a scan today. The GUI needs nothing from the library for that, because the event carries everything it decides by. An open info dialog updates its item from the same events, so it stays open after a refresh and shows the refreshed information. The GUI can't subscribe to the library manager, because the GUI outlives it; the announcement manager outlives both.
 
 ### The local libraries report like any backend
 
@@ -209,8 +230,6 @@ Each feature that changes how changes travel moves the local databases along wit
 **A scan or clean reports once**, when it finishes, as a changed content type rather than per item. So windows reload once, as they do today.
 
 ### Not yet
-
-**Planned: an item replaced.** A backend item can get a new identity: a file moved on a server that derives its ids from paths, an item matched again, or entries merged or split. Today that arrives as a removal plus an addition. A report "A is now B" would let windows, busy states, queue entries and favourites follow the item. It will be added once a backend reports such changes.
 
 **Events of backends aren't exposed to JSON-RPC and Python yet.** Those interfaces know only the items of the local libraries, by database id, so an event of a backend item would name an item they can't find. Exposing backend items and their events to clients is a follow-up, with a payload that carries the item reference.
 
