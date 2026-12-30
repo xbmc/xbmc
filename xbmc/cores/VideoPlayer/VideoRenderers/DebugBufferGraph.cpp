@@ -39,7 +39,7 @@ std::string Seconds(const DEBUG_INFO_QUEUE& queue)
 }
 } // namespace
 
-void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info)
+void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhere& elsewhere)
 {
   m_ready = std::min(m_ready, info.readyPictures);
 
@@ -68,20 +68,28 @@ void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info)
   // The units are those of the player's own lines
   constexpr double KBIT = 1024.0;
   m_text = {};
-  m_text.left = info.avDifference ? StringUtils::Format("a/v {:+.3f} s", *info.avDifference)
-                                  : std::string("a/v -");
+  if (elsewhere.avDifference)
+    m_text.left = "Buffers";
+  else
+    m_text.left = info.avDifference ? StringUtils::Format("a/v {:+.3f} s", *info.avDifference)
+                                    : std::string("a/v -");
   m_text.right = StringUtils::Format("dropped {}  skipped {}", info.decoderState.dropped,
                                      info.decoderState.skipped);
   m_text.maxPictures = StringUtils::Format("of {}", info.maxReadyPictures);
   m_text.videoSeconds = Seconds(video);
   m_text.audioSeconds = Seconds(audio);
-  m_text.video = video.level < 0
-                     ? "-"
-                     : StringUtils::Format("{}%  {:.2f} Mb/s  {:.3f} fps  pc {}", video.level,
-                                           video.bitRate / (KBIT * KBIT), info.decoderState.fps,
-                                           info.decoderState.timePattern > 0
-                                               ? std::to_string(info.decoderState.timePattern)
-                                               : std::string("-"));
+  if (video.level < 0)
+    m_text.video = "-";
+  else
+  {
+    m_text.video =
+        StringUtils::Format("{}%  {:.2f} Mb/s  ", video.level, video.bitRate / (KBIT * KBIT));
+    if (!elsewhere.frameRate)
+      m_text.video += StringUtils::Format("{:.3f} fps  ", info.decoderState.fps);
+    m_text.video +=
+        "pc " + (info.decoderState.timePattern > 0 ? std::to_string(info.decoderState.timePattern)
+                                                   : std::string("-"));
+  }
   if (audio.level < 0)
     m_text.audio = "-";
   else
@@ -91,12 +99,16 @@ void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info)
     if (info.audioSync.resampleRatio > 0.0)
       m_text.audio += StringUtils::Format("  rate {:.5f}", 1.0 / info.audioSync.resampleRatio);
   }
-  m_text.cache =
-      info.cacheBytes < 0
-          ? "-"
-          : StringUtils::Format("{:.0f}%  {}  {:.1f} s  at {:.2f}%", info.cacheLevel * 100,
-                                StringUtils::SizeToString(info.cacheBytes), info.cacheTime,
-                                info.cacheOffset * 100);
+  if (info.cacheBytes < 0)
+    m_text.cache = "-";
+  else
+  {
+    if (!elsewhere.cacheLevel)
+      m_text.cache = StringUtils::Format("{:.0f}%  ", info.cacheLevel * 100);
+    m_text.cache +=
+        StringUtils::Format("{}  {:.1f} s  at {:.2f}%", StringUtils::SizeToString(info.cacheBytes),
+                            info.cacheTime, info.cacheOffset * 100);
+  }
   m_changed = true;
 }
 

@@ -27,8 +27,16 @@ class CDebugBufferGraph
 public:
   explicit CDebugBufferGraph(CDebugDrawThread& drawThread) : m_plot(drawThread) {}
 
+  //! The values that other graphics on screen have too, which are left out here
+  struct ShownElsewhere
+  {
+    bool avDifference;
+    bool cacheLevel;
+    bool frameRate;
+  };
+
   //! Take a sample if the last one is a second old. Call while the graphic is shown.
-  void Update(const DEBUG_INFO_PLAYER& info);
+  void Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhere& elsewhere);
   //! See CDebugPlot::Prepare(), empty if there is nothing to show
   CSize Prepare(float scale, const DebugTimeAxis& axis, float maxHeight);
   bool Redrew() const { return m_plot.Redrew(); }
