@@ -50,5 +50,12 @@
         </setting>
       </group>
     </category>
+    <category id="filecache">
+      <group id="1">
+        <setting id="filecache.memorysize">
+          <default>20</default> <!-- 20 MB, TVs have little memory -->
+        </setting>
+      </group>
+    </category>
   </section>
 </settings>
