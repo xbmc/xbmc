@@ -103,7 +103,10 @@ private:
     float busyPercent{-1.0f};
     float gpuPercent{
         -1.0f}; //!< share of the second the GPU spent on Kodi's frames, negative if unknown
-    int overBudget{0}; //!< frames that took longer than the budget
+    //! The average and longest work per frame, i.e. without the waiting if that is known
+    float workMs{0.0f};
+    float maxWorkMs{0.0f};
+    int overBudget{0}; //!< frames whose work was over the budget
     int late{0}; //!< frames that missed a refresh
     uint8_t events{0}; //!< KODI::DEBUG_EVENTS in this second
     float budgetMs{0.0f}; //!< the time per frame then, which changes with the refresh rate

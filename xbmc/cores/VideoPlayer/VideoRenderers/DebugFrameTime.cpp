@@ -358,11 +358,13 @@ void KODI::DEBUG_FRAME_TIME::EndFrame()
           .count();
   ++g_stats.frames;
   g_sumMs += static_cast<double>(ms);
-  g_cpuSumMs +=
-      std::chrono::duration<double, std::milli>(ThreadCpuTime() - g_frameCpuStart).count();
+  const float cpuMs =
+      std::chrono::duration<float, std::milli>(ThreadCpuTime() - g_frameCpuStart).count();
+  g_cpuSumMs += static_cast<double>(cpuMs);
   g_stats.maxMs = std::max(g_stats.maxMs, ms);
+  g_stats.maxCpuMs = std::max(g_stats.maxCpuMs, cpuMs);
   const float budgetMs = g_budgetMs.load(std::memory_order_relaxed);
-  if (budgetMs > 0.0f && ms > budgetMs)
+  if (budgetMs > 0.0f && (HAS_THREAD_CPU_TIME ? cpuMs : ms) > budgetMs)
     ++g_stats.overBudget;
 }
 

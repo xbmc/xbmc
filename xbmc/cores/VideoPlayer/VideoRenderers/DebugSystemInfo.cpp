@@ -325,6 +325,8 @@ void CDebugSystemInfo::Update(bool timeFrames)
                HAS_THREAD_CPU_TIME ? frames.cpuMs : -1.0f,
                HAS_THREAD_CPU_TIME ? 100.0f * busyMs / elapsedMs : -1.0f,
                frames.gpuMs >= 0.0f ? 100.0f * gpuBusyMs / elapsedMs : -1.0f,
+               HAS_THREAD_CPU_TIME ? frames.cpuMs : frames.averageMs,
+               HAS_THREAD_CPU_TIME ? frames.maxCpuMs : frames.maxMs,
                frames.overBudget,
                frames.late,
                KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_TIMES),
@@ -453,8 +455,8 @@ std::string CDebugSystemInfo::GetFrameSummary() const
   std::string summary = StringUtils::Format(
       "{}{:.1f}{} ms{}, max {}{:.1f}{} of {:.1f} ms, {}{} over{} ({} in {} s), "
       "{}late {}{}{} ({:.1f}/min)",
-      BudgetAss(m_current.averageMs, m_budgetMs), m_current.averageMs, ASS_RESET, cpu,
-      BudgetAss(m_current.maxMs, m_budgetMs), m_current.maxMs, ASS_RESET, m_budgetMs,
+      BudgetAss(m_current.workMs, m_budgetMs), m_current.averageMs, ASS_RESET, cpu,
+      BudgetAss(m_current.maxWorkMs, m_budgetMs), m_current.maxMs, ASS_RESET, m_budgetMs,
       m_current.overBudget > 0 ? ASS_HIGH : ASS_LOW, m_current.overBudget, ASS_RESET, overBudget,
       OVER_BUDGET_SECONDS, busy, m_current.late > 0 ? ASS_HIGH : ASS_LOW, m_lateTotal, ASS_RESET,
       m_lateSeconds > 0.0f ? 60.0f * static_cast<float>(m_lateTotal) / m_lateSeconds : 0.0f);
@@ -668,7 +670,7 @@ void CDebugSystemInfo::Draw(float scale)
   const size_t count = m_drawHistory.size();
   const size_t first = m_drawAxis.First(count);
 
-  // The slowest frame and the late frames of the time shown
+  // The most work for a frame and the late frames of the time shown
   float slowestMs = 0.0f;
   uint32_t slowestColor = CDebugCanvas::COLOR_TEXT;
   int late = 0;
@@ -676,10 +678,10 @@ void CDebugSystemInfo::Draw(float scale)
   {
     const Sample& sample = m_drawHistory[i];
     late += sample.late;
-    if (sample.maxMs > slowestMs)
+    if (sample.maxWorkMs > slowestMs)
     {
-      slowestMs = sample.maxMs;
-      slowestColor = BudgetColor(sample.maxMs, sample.budgetMs);
+      slowestMs = sample.maxWorkMs;
+      slowestColor = BudgetColor(sample.maxWorkMs, sample.budgetMs);
     }
   }
   canvas.Text(padding, padding, StringUtils::Format("max {:.0f} ms", slowestMs), slowestColor);
@@ -709,11 +711,11 @@ void CDebugSystemInfo::Draw(float scale)
   for (int x = std::max(m_drawAxis.X(0, count), 0); x < plotWidth; ++x)
   {
     const float position = std::max(m_drawAxis.Position(x, count), 0.0f);
-    const float average = at(position, &Sample::averageMs);
+    const float average = at(position, &Sample::workMs);
     const int y = toY(average);
     const uint32_t color = BudgetColor(average, at(position, &Sample::budgetMs));
     // The slowest frame of each second as a light band above the average
-    canvas.Fill(plotX + x, toY(at(position, &Sample::maxMs)), plotX + x + 1, y, COLOR_MAX);
+    canvas.Fill(plotX + x, toY(at(position, &Sample::maxWorkMs)), plotX + x + 1, y, COLOR_MAX);
     canvas.Fill(plotX + x, y, plotX + x + 1, bottom, (COLOR_LOW & 0x00FFFFFF) | 0x5A000000);
     const int fromY = prevY < 0 ? y : prevY;
     canvas.Fill(plotX + x, std::min(fromY, y), plotX + x + 1, std::max(fromY, y) + line, color);
@@ -747,15 +749,15 @@ void CDebugSystemInfo::Draw(float scale)
   canvas.TextRight(plotX - padding / 2, budgetY - textHeight / 2,
                    StringUtils::Format("{:.1f}", m_drawBudgetMs));
 
-  // A red dot where the slowest frame of a second missed the budget, i.e. a frame was dropped
+  // A red dot in each second with frames over the budget or late ones
   const int dot = std::max(2, px(2.0f));
   for (size_t i = first; i < count; ++i)
   {
-    if (m_drawHistory[i].overBudget == 0)
+    if (m_drawHistory[i].overBudget == 0 && m_drawHistory[i].late == 0)
       continue;
     // Kept inside the plot, also for frames beyond the top of the scale
     const int x = std::clamp(plotX + m_drawAxis.X(i, count), plotX + dot, plotX + plotWidth - dot);
-    const int y = std::clamp(toY(m_drawHistory[i].maxMs), top + dot, bottom - dot);
+    const int y = std::clamp(toY(m_drawHistory[i].maxWorkMs), top + dot, bottom - dot);
     canvas.Fill(x - dot, y - dot, x + dot, y + dot, COLOR_HIGH);
   }
 
