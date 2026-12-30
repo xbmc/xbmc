@@ -1565,10 +1565,19 @@ void CVideoPlayer::Prepare()
     }
     else
     {
-      starttime =
-          m_Edl.GetTimeAfterRestoringCuts(std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::seconds(static_cast<int>(m_playerOptions.starttime))));
+      starttime = m_Edl.GetTimeAfterRestoringCuts(std::chrono::round<std::chrono::milliseconds>(
+          std::chrono::duration<double>(m_playerOptions.starttime)));
     }
+
+    // Restoring cuts leaves the first two milliseconds of a cut unchanged.
+    // At start-up there are no synchronised streams to trigger an automatic skip.
+    while (const auto edit = m_Edl.InEdit(starttime))
+    {
+      if ((*edit)->action != EDL::Action::CUT)
+        break;
+      starttime += (*edit)->end - (*edit)->start;
+    }
+
     CLog::Log(LOGDEBUG, "{} - Start position set to last stopped position: {}", __FUNCTION__,
               starttime.count());
   }
@@ -1631,8 +1640,7 @@ void CVideoPlayer::Prepare()
     {
       if (m_pDemuxer->SeekTime(starttime.count(), true, &startpts))
       {
-        FlushBuffers(starttime.count() / 1000 * AV_TIME_BASE, true, true,
-                     DVD_MSEC_TO_TIME(starttime.count()));
+        SeekBuffers(DVD_MSEC_TO_TIME(starttime.count()), true, true);
         CLog::Log(LOGDEBUG, "{} - starting demuxer from: {}", __FUNCTION__, starttime.count());
       }
       else
