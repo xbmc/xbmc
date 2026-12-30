@@ -28,8 +28,10 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   find_library(WAYLANDPP_EGL_LIBRARY NAMES wayland-egl++
                                      HINTS ${PC_WAYLANDPP_LIBRARY_DIRS})
 
-  # Prefer toolchain Wayland C libraries, as before. Other dependencies use
-  # the wrapper's metadata paths first. GNU's -l:filename is literal.
+  # Search PREFER_TOOLCHAIN_PATH first only for the Wayland C libraries.
+  # Other dependencies use the wrapper's metadata paths first: the webOS
+  # toolchain's shared libffi.so.8 is unavailable on webOS 5 to 8.
+  # GNU's -l:filename is literal.
   function(_waylandpp_find_library _name _prefix _exact _result)
     unset(_waylandpp_library CACHE)
     if(_exact)
