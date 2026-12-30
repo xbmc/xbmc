@@ -257,6 +257,9 @@ void CSlideShowPic::UpdateTexture(std::unique_ptr<CTexture> pTexture)
 {
   std::unique_lock lock(m_textureAccess);
   m_pImage = std::move(pTexture);
+  if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_SLIDESHOW_HIGHQUALITYDOWNSCALING))
+    m_pImage->SetMipmapping();
   m_fWidth = static_cast<float>(m_pImage->GetWidth());
   m_fHeight = static_cast<float>(m_pImage->GetHeight());
   m_bIsDirty = true;
@@ -268,6 +271,12 @@ void CSlideShowPic::SetGainMap(std::unique_ptr<CTexture> gainMap,
   std::unique_lock lock(m_textureAccess);
   m_gainMap = std::move(gainMap);
   m_gainMapParams = params;
+}
+
+bool CSlideShowPic::HasColorMatrix()
+{
+  std::unique_lock lock(m_textureAccess);
+  return m_pImage && m_pImage->GetColorMatrix();
 }
 
 bool CSlideShowPic::HasGainMap()

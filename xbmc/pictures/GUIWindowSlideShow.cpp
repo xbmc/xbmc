@@ -124,19 +124,21 @@ void CBackgroundPicLoader::Process()
       if (m_pCallback)
       {
         auto start = std::chrono::steady_clock::now();
-        std::unique_ptr<CTexture> texture =
-            CTexture::LoadFromFile(m_strFileName, m_maxWidth, m_maxHeight);
-        std::string motionClip;
-        if (texture && m_checkMotion)
-          motionClip = KODI::PICTURE::ExtractMotionPhotoClip(m_strFileName);
-        std::unique_ptr<CTexture> gainMapTexture;
         KODI::PICTURE::GainMap gainMap;
-        if (texture && m_checkHdr)
+        if (m_checkHdr)
           gainMap = KODI::PICTURE::ReadGainMap(m_strFileName);
+        std::unique_ptr<CTexture> gainMapTexture;
         if (!gainMap.image.empty())
           gainMapTexture = CTexture::LoadFromFileInMemory(
               reinterpret_cast<unsigned char*>(gainMap.image.data()), gainMap.image.size(),
-              "image/jpeg", m_maxWidth, m_maxHeight);
+              "image/jpeg", m_maxWidth, m_maxHeight, CAspectRatio::CENTER, ImageColorMode::AS_IS);
+        // a picture drawn in HDR keeps its colours beyond sRGB; without its gain map it isn't
+        std::unique_ptr<CTexture> texture = CTexture::LoadFromFile(
+            m_strFileName, m_maxWidth, m_maxHeight, CAspectRatio::CENTER, "",
+            gainMapTexture ? ImageColorMode::KEEP_GAMUT : ImageColorMode::CONVERT_TO_SRGB);
+        std::string motionClip;
+        if (texture && m_checkMotion)
+          motionClip = KODI::PICTURE::ExtractMotionPhotoClip(m_strFileName);
 
         auto end = std::chrono::steady_clock::now();
         auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
@@ -162,6 +164,8 @@ void CBackgroundPicLoader::Process()
         m_pCallback->OnLoadPic(m_iPic, m_iSlideNumber, m_strFileName, std::move(texture), bFullSize,
                                motionClip, std::move(gainMapTexture), gainMap.params);
         m_isLoading = false;
+        // with smart redraw, Process() only runs while the window is dirty
+        m_pCallback->MarkDirtyRegion();
       }
     }
   }
@@ -371,6 +375,8 @@ void CGUIWindowSlideShow::OnDeinitWindow(int nextWindowID)
     // and close the images.
     m_Image[0]->Close();
     m_Image[1]->Close();
+    m_sRGBTexture[0].reset();
+    m_sRGBTexture[1].reset();
 
     {
       std::unique_lock lock(m_motionClipsSection);
@@ -514,6 +520,7 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     SetHdrOutput(false);
     m_hdrEntered = false;
     m_showHdr = ShowsHdr();
+    m_sRGBReloadSlide[0] = m_sRGBReloadSlide[1] = -1;
   }
   ReplacePicturesIfPending();
   int iSlides = m_slides.size();
@@ -636,6 +643,18 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
         static_cast<float>(winSystem->GetGfxContext().GetHeight())));
     MarkDirtyRegion();
     return;
+  }
+
+  // swapped here, as freeing the old texture on the loader's thread can deadlock
+  if (!m_pBackgroundLoader->IsLoading())
+  {
+    for (const int pic : {0, 1})
+    {
+      std::unique_ptr<CTexture> texture{std::move(m_sRGBTexture[pic])};
+      if (texture && m_Image[pic]->IsLoaded() && m_Image[pic]->HasColorMatrix() &&
+          m_Image[pic]->SlideNumber() == m_sRGBReloadSlide[pic])
+        m_Image[pic]->UpdateTexture(std::move(texture));
+    }
   }
 
   if (!m_Image[m_iCurrentPic]->IsLoaded() && !m_pBackgroundLoader->IsLoading())
@@ -838,6 +857,29 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
 
   if (m_hdrOutput && !m_showHdr)
     SetHdrOutput(false);
+
+  // out of HDR, a picture that kept its colours beyond sRGB would look dull, so load it again
+  if (!m_showHdr && !m_pBackgroundLoader->IsLoading())
+  {
+    for (const int pic : {m_iCurrentPic, 1 - m_iCurrentPic})
+    {
+      const int slide{m_Image[pic]->SlideNumber()};
+      // once per slide, so a picture that fails to load again isn't tried every frame
+      if (!m_reloadAsSRGB[pic] && m_sRGBReloadSlide[pic] != slide && m_Image[pic]->IsLoaded() &&
+          m_Image[pic]->HasColorMatrix() && slide >= 0 && slide < static_cast<int>(m_slides.size()))
+      {
+        int maxWidth;
+        int maxHeight;
+        GetCheckedSize(static_cast<float>(res.iWidth) * m_fZoom,
+                       static_cast<float>(res.iHeight) * m_fZoom, maxWidth, maxHeight);
+        m_reloadAsSRGB[pic] = true;
+        m_sRGBReloadSlide[pic] = slide;
+        m_pBackgroundLoader->LoadPic(pic, slide, m_picturePath[pic], maxWidth, maxHeight, false,
+                                     false);
+        break;
+      }
+    }
+  }
 
   // The first HDR picture switches the display to HDR, and it stays there until the slideshow ends.
   // A video sets the display up for itself, so the next picture after one switches back.
@@ -1253,6 +1295,8 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
       m_hdrEntered = false;
       m_hdrStale = false;
       ReplacePicturesIfPending();
+      m_reloadAsSRGB[0] = m_reloadAsSRGB[1] = false;
+      m_sRGBReloadSlide[0] = m_sRGBReloadSlide[1] = -1;
 
       // A closed window isn't told that its video was stopped or replaced. The video plays again.
       if (!CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsPlaying() ||
@@ -1591,9 +1635,11 @@ bool CGUIWindowSlideShow::ShowsHdr() const
 {
   // A slideshow with videos in it stays out of HDR: the display would change mode, and go
   // blank for a moment, on the way into and out of every video
+  CWinSystemBase* const winSystem{CServiceBroker::GetWinSystem()};
   return CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
              CSettings::SETTING_SLIDESHOW_HDRPICTURES) &&
-         m_Image[0]->SupportsHdr() && CServiceBroker::GetWinSystem()->IsHDRDisplay() &&
+         m_Image[0]->SupportsHdr() && winSystem->IsHDRDisplaySettingEnabled() &&
+         winSystem->SupportsGuiCompositing() &&
          std::ranges::none_of(m_slides, [](const auto& slide) { return IsVideo(*slide); });
 }
 
@@ -1673,6 +1719,13 @@ void CGUIWindowSlideShow::OnLoadPic(int iPic,
                                     std::unique_ptr<CTexture> gainMap,
                                     const KODI::PICTURE::GainMapParams& gainMapParams)
 {
+  // the sRGB copy of a picture that kept its colours for HDR replaces it where it still is
+  if (std::exchange(m_reloadAsSRGB[iPic], false))
+  {
+    m_sRGBTexture[iPic] = std::move(pTexture);
+    return;
+  }
+
   if (pTexture)
   {
     // set the pic's texture + size etc.
@@ -1691,6 +1744,7 @@ void CGUIWindowSlideShow::OnLoadPic(int iPic,
     m_Image[iPic]->SetOriginalSize(pTexture->GetOriginalWidth(), pTexture->GetOriginalHeight(),
                                    bFullSize);
     m_Image[iPic]->SetTexture(iSlideNumber, std::move(pTexture), GetDisplayEffect(iSlideNumber));
+    m_picturePath[iPic] = strFileName;
     if (gainMap)
       m_Image[iPic]->SetGainMap(std::move(gainMap), gainMapParams);
 

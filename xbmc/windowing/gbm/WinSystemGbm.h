@@ -84,6 +84,7 @@ public:
   bool RefreshHDRLightMetadata(const VideoPicture* videoPicture) override;
   bool SupportsLiveHDRMetadata() const override;
   bool IsHDRDisplay() override;
+  bool SupportsGuiCompositing() const override { return true; }
   CHDRCapabilities GetDisplayHDRCapabilities() const override;
 
   // holding the returned reference defers video plane teardown until it is released
