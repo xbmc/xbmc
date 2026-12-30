@@ -316,6 +316,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
   bool lookUpByIds{true};
   // a title the user enters is searched for in place of one embedded in the file
   bool useEmbeddedTitle{m_searchTitle.empty()};
+  bool askedForLocalInfo{false};
+  bool isUrlFound{false}; // by a search
   do
   {
     std::unique_ptr<CVideoInfoTag> pluginTag;
@@ -390,7 +392,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       // the scraper failed on is ignored anyway. Without an nfo the answer still covers episode
       // nfos and season art, an nfo the lookup above can miss (folder items, or parent_name
       // differing from parent_name_root) and local art.
-      if (needsRefresh && IsModal() && !scraper->IsLocalInformationOnly() &&
+      if (needsRefresh && !askedForLocalInfo && IsModal() && !scraper->IsLocalInformationOnly() &&
           nfoResult != CInfoScanner::InfoType::ERROR_NFO &&
           (nfoResult != CInfoScanner::InfoType::NONE ||
            scraper->Content() == ADDON::ContentType::TVSHOWS ||
@@ -405,6 +407,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           heading = m_scanItem->IsFolder() ? 20351 : 20352;
         else if (scraper->Content() == ADDON::ContentType::MUSICVIDEOS)
           heading = 20393;
+        askedForLocalInfo = true;
         if (CGUIDialogYesNo::ShowAndGetInput(heading, 20446))
         {
           hasDetails = false;
@@ -433,6 +436,39 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       }
     }
 
+    // An id in the name of a movie in the library is what a scan looks it up by, so there is
+    // nothing to choose either
+    const bool isMovieInLibrary{scraper->Content() == ADDON::ContentType::MOVIES &&
+                                m_item->HasVideoInfoTag() &&
+                                m_item->GetVideoInfoTag()->m_iDbId > 0};
+    if (isMovieInLibrary && lookUpByIds && !hasDetails && uniqueIDs.empty() &&
+        !scraper->IsLocalInformationOnly())
+    {
+      // The scan is given the disc of a movie. With another movie on it, its name doesn't tell
+      // which of them the id is of, unlike a title that is entered.
+      const std::string file{m_scanItem->GetPath()};
+      const std::string disc{URIUtils::IsBlurayPath(file) ? URIUtils::GetDiscFile(file) : file};
+      const auto isOther{[id = m_item->GetVideoInfoTag()->m_iDbId](int idMedia)
+                         { return idMedia > 0 && idMedia != id; }};
+      const bool isNamed{
+          !useEmbeddedTitle ||
+          (!isOther(db.GetVideoVersionInfo(disc).m_idMedia) &&
+           std::ranges::none_of(db.GetPlaylistsByPath(URIUtils::GetBlurayPlaylistPath(disc)),
+                                [&isOther](const auto& playlist)
+                                {
+                                  return playlist.mediaType == VideoDbContentType::MOVIES &&
+                                         isOther(playlist.idMedia);
+                                }))};
+
+      std::string type;
+      std::string id;
+      if (isNamed &&
+          ((useEmbeddedTitle &&
+            CFilenameAttributes(URIUtils::GetFileName(disc), nullptr).GetIdentifier(type, id)) ||
+           CFilenameAttributes(itemTitle, nullptr).GetIdentifier(type, id)))
+        uniqueIDs.try_emplace(type, id);
+    }
+
     // if we don't have an url or need to refresh anyway do the web search
     if (!hasDetails && uniqueIDs.empty() && (needsRefresh || !scraperUrl.HasUrls()))
     {
@@ -441,7 +477,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       SetProgress(0);
 
       // try adding by filename identifier
-      if (!scraper->IsLocalInformationOnly() &&
+      if (!isMovieInLibrary && !scraper->IsLocalInformationOnly() &&
           CFilenameAttributes(itemTitle, nullptr).HasIdentifier())
       {
         CFileItemList items;
@@ -520,6 +556,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
 
               // go through the whole process again
               useEmbeddedTitle = false;
+              lookUpByIds = true; // the title may have an id
               needsRefresh = true;
               continue;
             }
@@ -528,6 +565,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
               return false;
           }
 
+          isUrlFound = true;
           CLog::Log(LOGDEBUG, "CVideoLibraryRefreshingJob: user selected item '{}' with URL '{}'",
                     scraperUrl.GetTitle(), scraperUrl.GetFirstThumbUrl());
         }
@@ -557,6 +595,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
 
         // go through the whole process again
         useEmbeddedTitle = false;
+        lookUpByIds = true; // the title may have an id
         needsRefresh = true;
         continue;
       }
@@ -597,8 +636,9 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
         break;
       }
 
-      // The search made when the ids lookup failed may have found another film
-      if (!lookUpByIds && m_item->HasVideoInfoTag() &&
+      // The search made when the ids lookup failed may have found another film, unless the user has
+      // chosen it
+      if (!lookUpByIds && !IsModal() && m_item->HasVideoInfoTag() &&
           m_item->GetVideoInfoTag()->HasConflictingUniqueID(details))
       {
         CLog::Log(LOGWARNING,
@@ -851,6 +891,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     // finally download the information for the item. A movie's extras are added once its old
     // versions and extras are its own again, so that those already there are seen.
     VIDEO::CVideoInfoScanner scanner;
+    if (isUrlFound)
+      scanner.PreferUrl();
     scanner.DeferMovieExtras();
     scanner.UseScrapers(scrapers);
     scanner.LookUpBy(uniqueIDs);
