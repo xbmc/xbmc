@@ -8,7 +8,6 @@
 
 #include "DebugCadence.h"
 
-#include "DebugInfo.h"
 #include "utils/StringUtils.h"
 
 #include <algorithm>
@@ -19,6 +18,7 @@
 namespace
 {
 constexpr auto WINDOW = std::chrono::seconds(10);
+constexpr size_t MAX_PICTURES = 1000;
 // The colours of the Frames line
 constexpr std::string_view ASS_LOW = "{\\c&H84DC3D&}";
 constexpr std::string_view ASS_HIGH = "{\\c&H4D48E5&}";
@@ -76,6 +76,9 @@ void CDebugCadence::NewPicture(float fps, float refreshRate)
       off = true;
   }
   m_lastRefreshes = refreshes;
+  // They are only taken for the player's lines
+  if (m_pictures.size() < MAX_PICTURES)
+    m_pictures.push_back({refreshes, off});
   if (off)
   {
     m_offPattern.push_back(now);
@@ -83,6 +86,14 @@ void CDebugCadence::NewPicture(float fps, float refreshRate)
   }
   while (!m_offPattern.empty() && now - m_offPattern.front() > WINDOW)
     m_offPattern.pop_front();
+}
+
+int CDebugCadence::RecentOffPattern() const
+{
+  // Those older than the window are only dropped with the next picture
+  const auto now = std::chrono::steady_clock::now();
+  return static_cast<int>(std::ranges::count_if(m_offPattern, [now](const auto& time)
+                                                { return now - time <= WINDOW; }));
 }
 
 std::string CDebugCadence::GetSummary() const
@@ -103,10 +114,7 @@ std::string CDebugCadence::GetSummary() const
   const float whole = std::round(ratio);
   const bool matched = whole >= 1.0f && std::abs(ratio - whole) / ratio < MATCH_TOLERANCE;
 
-  // Off-pattern pictures older than the window are only dropped with the next picture
-  const auto now = std::chrono::steady_clock::now();
-  const auto off =
-      std::ranges::count_if(m_offPattern, [now](const auto& time) { return now - time <= WINDOW; });
+  const int off = RecentOffPattern();
   return StringUtils::Format(
       "{:.3f} fps on {:.3f} Hz · {}, refresh {} · off-pattern {}{}{} in {} s", m_fps, m_refreshRate,
       cadence, matched ? "matched" : "not matched", off > 0 ? ASS_HIGH : ASS_LOW, off, ASS_RESET,
@@ -131,6 +139,9 @@ DEBUG_INFO_CADENCE CDebugCadence::GetState() const
   state.fps = m_fps;
   state.refreshRate = m_refreshRate;
   state.offPattern = m_offPatternTotal;
+  state.recentOffPattern = RecentOffPattern();
+  state.patternLow = pattern.low;
+  state.patternHigh = pattern.high;
   return state;
 }
 
@@ -143,4 +154,5 @@ void CDebugCadence::Reset()
   m_measured = false;
   m_offPatternTotal = 0;
   m_offPattern.clear();
+  m_pictures.clear();
 }

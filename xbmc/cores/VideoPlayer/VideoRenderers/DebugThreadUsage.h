@@ -11,6 +11,7 @@
 #include "DebugDrawThread.h"
 
 #include <chrono>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -25,6 +26,13 @@
 class CDebugThreadUsage
 {
 public:
+  struct Entry
+  {
+    std::string name; //!< e.g. "VideoPlayerVide x13"
+    float percent{0.0f}; //!< of one core
+  };
+  using Entries = std::vector<Entry>; //!< busiest first
+
   explicit CDebugThreadUsage(CDebugDrawThread& drawThread) : m_drawThread(drawThread) {}
   //! Waits for a running reading, which uses members destroyed before m_job
   ~CDebugThreadUsage() { m_job.Wait(); }
@@ -33,6 +41,8 @@ public:
   //! the draw thread, as reading every thread's stat file took milliseconds on slow devices, so
   //! this shows the last finished reading.
   std::string GetSummary(int maxEntries);
+  //! Of the last finished reading, null before. Read by GetSummary().
+  std::shared_ptr<const Entries> GetEntries() const { return m_entries; }
 
 private:
   //! Runs on the draw thread
@@ -43,10 +53,9 @@ private:
   std::chrono::steady_clock::time_point m_lastCall;
   bool m_outdated{false}; //!< the running reading is from before a break
   std::chrono::steady_clock::time_point m_nextAttempt;
-  //! Of the last finished reading, busiest first
-  std::vector<std::string> m_entries;
+  std::shared_ptr<const Entries> m_entries;
   // Owned by the running job
   std::chrono::steady_clock::time_point m_lastRead;
   std::unordered_map<int, double> m_threadSeconds;
-  std::vector<std::string> m_readEntries;
+  std::shared_ptr<const Entries> m_readEntries;
 };

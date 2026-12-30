@@ -25,6 +25,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <deque>
 #include <list>
 #include <memory>
@@ -277,6 +278,7 @@ protected:
   static std::string RecordedWindows();
   CDebugRecorder m_debugRecorder;
   CDebugCadence m_debugCadence;
+  int m_debugReady{INT_MAX}; //!< the fewest queued pictures since they were last shown
   CDebugNetwork m_debugNetwork;
   std::chrono::steady_clock::time_point m_nextRecordSecond;
   int m_recordTrickSeeks{0}; //!< DEBUG_INFO_PLAYER::trickSeeks a second ago

@@ -8,15 +8,18 @@
 
 #pragma once
 
+#include "DebugBufferGraph.h"
 #include "DebugCoreUsage.h"
 #include "DebugDrawThread.h"
 #include "DebugFrameGraph.h"
 #include "DebugFrameTime.h"
 #include "DebugInfo.h"
 #include "DebugNetworkGraph.h"
+#include "DebugPictureGraph.h"
 #include "DebugSession.h"
 #include "DebugSyncGraph.h"
 #include "DebugSystemInfo.h"
+#include "DebugThreadGraph.h"
 #include "DebugThreadUsage.h"
 #include "DebugVerdict.h"
 #include "OverlayRenderer.h"
@@ -133,11 +136,20 @@ protected:
   bool m_showSyncGraph{false};
   CDebugNetworkGraph m_networkGraph{m_drawThread};
   bool m_showNetworkGraph{false};
+  CDebugBufferGraph m_bufferGraph{m_drawThread};
+  bool m_showBufferGraph{false};
+  CDebugPictureGraph m_pictureGraph{m_drawThread};
+  bool m_showPictureGraph{false};
+  CDebugThreadGraph m_threadGraph{m_drawThread};
+  bool m_showThreadGraph{false};
   //! Whether the last Render() put these graphics on screen
   bool m_coresVisible{false};
   bool m_framesVisible{false};
   bool m_syncVisible{false};
   bool m_networkVisible{false};
+  bool m_buffersVisible{false};
+  bool m_picturesVisible{false};
+  bool m_threadsVisible{false};
   int m_missedRefreshes{0};
   std::chrono::steady_clock::time_point m_lastMissed;
   std::chrono::steady_clock::time_point m_opened;
@@ -164,19 +176,22 @@ protected:
   std::vector<std::string> m_recordValues;
 
 private:
-  //! Where the CPU, frame time, A/V sync and network graphics go, stacked in the configured corner
+  //! Where the graphics except the frame size graph go, stacked in the configured corner
   struct GraphicsLayout
   {
     CSize cores;
     CSize frames;
     CSize sync;
     CSize network;
+    CSize buffers;
+    CSize pictures;
+    CSize threads;
     float margin{0.0f};
     bool right{false};
     bool bottom{false};
     bool redrawn{false}; //!< whether a graphic was drawn again and uploaded
   };
-  //! Draw the CPU, frame time, A/V sync and network graphics again and upload them where they changed
+  //! Draw those graphics again and upload them where they changed
   GraphicsLayout PrepareGraphics(const CRect& view);
   void RenderGraphics(const CRect& view, const GraphicsLayout& layout);
   //! Give libass the lines, unless they are the ones it already has

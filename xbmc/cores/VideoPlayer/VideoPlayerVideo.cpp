@@ -1262,6 +1262,11 @@ DEBUG_INFO_DECODER CVideoPlayerVideo::GetDecoderState()
     state.waitMs = std::max(m_decodeMs, 0.0f);
   }
   state.dropped = m_iDroppedFrames;
+  state.skipped = m_renderManager.GetSkippedFrames();
+  state.fps = m_fFrameRate;
+  state.timePattern = std::max(m_ptsTracker.GetPatternLength(), 0);
+  state.queue = {std::min(99, m_processInfo.GetLevelVQ()), m_messageQueue.GetTimeSize(),
+                 static_cast<double>(GetVideoBitrate())};
   // See GetDecoderInfo() for why the wait says nothing about hardware decoders
   if (m_fFrameRate > 0.0 && !m_processInfo.IsVideoHwDecoder())
     state.frameMs = static_cast<float>(1000.0 / m_fFrameRate);

@@ -25986,7 +25986,7 @@ msgstr ""
 #. Help text for setting "Hide lines shown as graphics" of label #39802
 #: system/settings/settings.xml
 msgctxt "#39803"
-msgid "Hides the lines Cores, System, Frames, Network and VSync while a graphic shows their values. System is only hidden with the memory in the CPU graphic. A line comes back while it is about a playback problem."
+msgid "Hides lines while a graphic shows their values: Cores, System, Frames, Network, VSync, Cadence and Threads, and Audio, Video and Player with the buffer graphic. System is only hidden with the memory in the CPU graphic, and Audio only with the A/V sync graphic. A line comes back while it is about a playback problem."
 msgstr ""
 
 #: system/settings/settings.xml
@@ -26052,7 +26052,40 @@ msgctxt "#39814"
 msgid "15 minutes"
 msgstr ""
 
-#empty strings from id 39815 to 39899
+#: system/settings/settings.xml
+msgctxt "#39817"
+msgid "Buffer graphic"
+msgstr ""
+
+#. Help text for setting "Buffer graphic" of label #39817
+#: system/settings/settings.xml
+msgctxt "#39818"
+msgid "Graphic of how many decoded pictures waited for their time and how full the queues of the video (blue) and audio (pink) were, with the values of the lines Audio, Video and Player. They run dry before playback stutters."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39819"
+msgid "Picture graphic"
+msgstr ""
+
+#. Help text for setting "Picture graphic" of label #39819
+#: system/settings/settings.xml
+msgctxt "#39820"
+msgid "Graphic of for how many refreshes of the screen the pictures stayed: the longest one of each second above, and each of the last ones below. Red ones stayed too long or too short."
+msgstr ""
+
+#: system/settings/settings.xml
+msgctxt "#39821"
+msgid "Thread graphic"
+msgstr ""
+
+#. Help text for setting "Thread graphic" of label #39821
+#: system/settings/settings.xml
+msgctxt "#39822"
+msgid "Graphic of the CPU usage of the three busiest threads. Below are the next ones, as many as set in Number of threads. 100% is one core."
+msgstr ""
+
+#empty strings from id 39823 to 39899
 
 #. List formatting: pattern used to join a list of exactly two items, e.g. "A and B"
 #. STR_LIST_AND_TWO

@@ -8,11 +8,13 @@
 
 #pragma once
 
+#include "DebugInfo.h"
+
 #include <chrono>
 #include <deque>
 #include <string>
-
-struct DEBUG_INFO_CADENCE;
+#include <utility>
+#include <vector>
 
 //! How many refreshes each video picture stays on screen, against the pattern the frame rate and
 //! the refresh rate give, e.g. 3 and 2 in turn for 23.976 fps at 59.94 Hz
@@ -26,6 +28,8 @@ public:
   std::string GetSummary() const;
   //! The same as values
   DEBUG_INFO_CADENCE GetState() const;
+  //! The pictures shown since the last call
+  std::vector<DEBUG_INFO_PICTURE> TakePictures() { return std::exchange(m_pictures, {}); }
   void Reset();
 
 private:
@@ -36,12 +40,14 @@ private:
     int high{0};
   };
   static Pattern GetPattern(float ratio);
+  int RecentOffPattern() const;
 
   std::chrono::steady_clock::time_point m_last;
   float m_fps{0.0f};
   float m_refreshRate{0.0f};
   int m_lastRefreshes{0};
   bool m_measured{false};
+  std::vector<DEBUG_INFO_PICTURE> m_pictures;
   int m_offPatternTotal{0};
   //! When pictures stayed for other counts than the pattern's, kept for the summary's window
   std::deque<std::chrono::steady_clock::time_point> m_offPattern;

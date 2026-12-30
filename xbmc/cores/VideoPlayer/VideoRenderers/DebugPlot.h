@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class CTexture;
@@ -42,6 +43,8 @@ public:
 
     //! Text above the plots, at the graphic's left and right end
     void Header(const std::string& left, const std::string& right);
+    //! Texts in colours above the plots, shortened if they don't fit
+    void Header(const std::vector<std::pair<std::string, uint32_t>>& texts);
     //! Text below the plots
     void Footer(const std::string& left, const std::string& right);
     //! Go on with a plot at top below the header, for a 1080 pixel high screen
@@ -52,6 +55,16 @@ public:
     void Labels(const std::string& first, const std::string& second, uint32_t color);
     //! Two lines of text where the bar would be
     void Values(const std::string& first, const std::string& second);
+    //! The same with a colour for each
+    void Values(const std::vector<std::pair<std::string, uint32_t>>& lines);
+    //! A line of text at top below the header, for a 1080 pixel high screen, with a label
+    void Row(float top, const std::string& label, uint32_t color, const std::string& text);
+    //! A bar in the plot for each sample
+    void Column(size_t index, size_t count, float share, uint32_t color);
+    //! Bars of a fixed width in the plot, from its right edge to the left, newest last
+    void Bars(const std::vector<std::pair<float, uint32_t>>& bars);
+    //! The last bars that fit
+    size_t MaxBars() const { return static_cast<size_t>(m_plotWidth / BarStep()); }
     //! Text over the plot, at the oldest samples or in the middle
     void Current(const std::string& text);
     void Note(const std::string& text);
@@ -78,6 +91,7 @@ public:
 
   private:
     int Y(float share) const;
+    int BarStep() const { return Thickness(1.0f) + Thickness(0.5f); }
     int X(size_t index, size_t count) const { return m_plotX + m_axis.X(index, count); }
 
     DebugTimeAxis m_axis;

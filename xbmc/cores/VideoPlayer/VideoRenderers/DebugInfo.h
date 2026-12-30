@@ -14,6 +14,14 @@
 #include <string>
 #include <vector>
 
+//! What the player has read of a stream and not yet decoded
+struct DEBUG_INFO_QUEUE
+{
+  int level{-1}; //!< in percent, negative without the stream
+  double seconds{0.0};
+  double bitRate{0.0}; //!< of the stream, in bits per second
+};
+
 struct DEBUG_INFO_AUDIO_SYNC
 {
   //! How far the audio is ahead of the player's clock, averaged over about a second, empty if not
@@ -22,6 +30,8 @@ struct DEBUG_INFO_AUDIO_SYNC
   float limitMs{0.0f}; //!< the error the player corrects its clock from, 0 if it doesn't
   int corrections{0}; //!< since the audio stream was opened
   float correctedMs{0.0f}; //!< the error of the last correction
+  double resampleRatio{0.0}; //!< 0 if the audio isn't resampled to the player's clock
+  DEBUG_INFO_QUEUE queue;
 };
 
 //! How the pictures meet the screen's refreshes
@@ -48,6 +58,12 @@ struct DEBUG_INFO_NETWORK
   double stalledSeconds{0.0}; //!< without data although the cache has room
 };
 
+struct DEBUG_INFO_PICTURE
+{
+  int refreshes{0}; //!< it stayed on screen for
+  bool offPattern{false}; //!< too long or too short
+};
+
 struct DEBUG_INFO_CADENCE
 {
   //! How well the refresh rate suits the frame rate
@@ -62,6 +78,10 @@ struct DEBUG_INFO_CADENCE
   float fps{0.0f};
   float refreshRate{0.0f};
   int offPattern{0}; //!< pictures shown too long or too short since the rates last changed
+  int recentOffPattern{0}; //!< in the last 10 s
+  //! The refreshes a picture should stay, or two values it alternates between, 0 for no pattern
+  int patternLow{0};
+  int patternHigh{0};
 };
 
 struct DEBUG_INFO_DECODER
@@ -69,6 +89,10 @@ struct DEBUG_INFO_DECODER
   int dropped{0}; //!< pictures since the stream was opened
   float waitMs{0.0f}; //!< the player's average wait per picture
   float frameMs{0.0f}; //!< the wait at which decoding is too slow, 0 for hardware decoders
+  int skipped{0}; //!< pictures that were decoded but came too late
+  double fps{0.0};
+  int timePattern{0}; //!< after how many pictures the time stamps repeat their pattern, 0 for none
+  DEBUG_INFO_QUEUE queue;
 };
 
 struct DEBUG_INFO_PLAYER
@@ -95,6 +119,13 @@ struct DEBUG_INFO_PLAYER
   uint32_t readRate{0}; //!< average read rate in bytes per second, 0 if not known
   DEBUG_INFO_AUDIO_SYNC audioSync;
   DEBUG_INFO_VSYNC vsyncState;
+  std::optional<double> avDifference; //!< of the audio's and video's time stamps in seconds
+  double cacheOffset{0.0}; //!< how far into the file the cache reaches ahead, 0 to 1
+  //! The fewest decoded pictures that waited for their time since the last call
+  int readyPictures{0};
+  int maxReadyPictures{0};
+  std::vector<DEBUG_INFO_PICTURE> pictures; //!< shown since the last call
+  unsigned int playback{0}; //!< changes with every item that is played
   // For the network line
   uint64_t sourceBytes{0}; //!< read from the file's source, 0 without a file cache
   uint64_t sourceTimedBytes{0}; //!< the part of them that tells the speed

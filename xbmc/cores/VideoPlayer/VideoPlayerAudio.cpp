@@ -830,6 +830,11 @@ DEBUG_INFO_AUDIO_SYNC CVideoPlayerAudio::GetSyncInfo() const
     sync.limitMs = static_cast<float>(m_disconAdjustTimeMs);
   sync.corrections = m_info.disconAdjustCounter;
   sync.correctedMs = ToMs(m_info.correctedError);
+  if (m_info.syncType == SYNC_RESAMPLE)
+    sync.resampleRatio = m_info.resampleRatio;
+  if (m_info.syncType != -1)
+    sync.queue = {m_info.queueLevel, m_messageQueue.GetTimeSize(),
+                  static_cast<double>(m_info.bitrate)};
   return sync;
 }
 

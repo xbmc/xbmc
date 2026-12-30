@@ -13,7 +13,6 @@
 #include "utils/StringUtils.h"
 
 #include <algorithm>
-#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -40,7 +39,7 @@ std::string CDebugThreadUsage::GetSummary(int maxEntries)
   if (now - m_lastCall > MAX_SAMPLE_GAP)
   {
     // What was read before the overlay was hidden, also by a reading that still runs
-    m_entries.clear();
+    m_entries.reset();
     m_outdated = m_job.Busy();
     m_job.TakeDone();
   }
@@ -58,9 +57,11 @@ std::string CDebugThreadUsage::GetSummary(int maxEntries)
     m_job.Start(m_drawThread, [this] { Update(); });
   }
 
-  const size_t count = std::min(m_entries.size(), static_cast<size_t>(std::max(maxEntries, 0)));
-  return StringUtils::Join(std::vector<std::string>(m_entries.begin(), m_entries.begin() + count),
-                           ", ");
+  std::string summary;
+  for (size_t i = 0; m_entries && i < m_entries->size() && static_cast<int>(i) < maxEntries; ++i)
+    summary += StringUtils::Format("{}{} {:.0f}%", i > 0 ? ", " : "", (*m_entries)[i].name,
+                                   (*m_entries)[i].percent);
+  return summary;
 }
 
 void CDebugThreadUsage::Update()
@@ -70,7 +71,7 @@ void CDebugThreadUsage::Update()
   {
     m_lastRead = {};
     m_threadSeconds.clear();
-    m_readEntries.clear();
+    m_readEntries.reset();
   }
 
   const auto cpuInfo = CServiceBroker::GetCPUInfo();
@@ -118,19 +119,16 @@ void CDebugThreadUsage::Update()
   std::sort(groups.begin(), groups.end(),
             [](const ThreadGroup& a, const ThreadGroup& b) { return a.seconds > b.seconds; });
 
-  std::vector<std::string> entries;
+  Entries entries;
   for (const auto& group : groups)
   {
     const double usage = group.seconds * 100.0 / elapsed;
     if (usage < 1.0)
       break;
 
-    const long percent = std::lround(usage);
-
-    if (group.count > 1)
-      entries.push_back(StringUtils::Format("{} x{} {}%", group.name, group.count, percent));
-    else
-      entries.push_back(StringUtils::Format("{} {}%", group.name, percent));
+    entries.push_back(
+        {group.count > 1 ? StringUtils::Format("{} x{}", group.name, group.count) : group.name,
+         static_cast<float>(usage)});
   }
-  m_readEntries = std::move(entries);
+  m_readEntries = std::make_shared<const Entries>(std::move(entries));
 }

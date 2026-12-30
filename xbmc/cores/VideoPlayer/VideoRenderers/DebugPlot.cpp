@@ -52,6 +52,39 @@ void CDebugPlot::Canvas::Header(const std::string& left, const std::string& righ
   TextRight(m_graphicWidth - m_padding, m_padding, right);
 }
 
+void CDebugPlot::Canvas::Header(const std::vector<std::pair<std::string, uint32_t>>& texts)
+{
+  const int gap = Px(3 * GAP);
+  auto shown = texts;
+  // Shorten the widest one until all fit
+  while (true)
+  {
+    int width = -gap;
+    int widest = 0;
+    std::string* longest = nullptr;
+    for (auto& [text, color] : shown)
+    {
+      const int textWidth = TextWidth(text);
+      width += textWidth + gap;
+      if (textWidth > widest)
+      {
+        widest = textWidth;
+        longest = &text;
+      }
+    }
+    if (width <= m_graphicWidth - 2 * m_padding || !longest)
+      break;
+    longest->pop_back();
+  }
+
+  int x = m_padding;
+  for (const auto& [text, color] : shown)
+  {
+    Text(x, m_padding, text, color);
+    x += TextWidth(text) + gap;
+  }
+}
+
 void CDebugPlot::Canvas::Footer(const std::string& left, const std::string& right)
 {
   const int y = m_graphicHeight - m_padding - TextHeight();
@@ -82,6 +115,45 @@ void CDebugPlot::Canvas::Values(const std::string& first, const std::string& sec
   const int y = (m_top + m_bottom - gap) / 2;
   TextCentered(left, left + Px(BAR_WIDTH), y - TextHeight(), first);
   TextCentered(left, left + Px(BAR_WIDTH), y + gap, second, COLOR_UNIT);
+}
+
+void CDebugPlot::Canvas::Values(const std::vector<std::pair<std::string, uint32_t>>& lines)
+{
+  const int left = m_plotX + m_plotWidth + m_padding;
+  const int step = TextHeight() + Px(2 * GAP);
+  int y = (m_top + m_bottom - static_cast<int>(lines.size()) * step + Px(2 * GAP)) / 2;
+  for (const auto& [text, color] : lines)
+  {
+    TextCentered(left, left + Px(BAR_WIDTH), y, text, color);
+    y += step;
+  }
+}
+
+void CDebugPlot::Canvas::Row(float top,
+                             const std::string& label,
+                             uint32_t color,
+                             const std::string& text)
+{
+  const int y = Px(PADDING + HEADER_HEIGHT + top);
+  TextRight(m_plotX - m_padding / 2, y, label, color);
+  Text(m_plotX, y, text);
+}
+
+void CDebugPlot::Canvas::Column(size_t index, size_t count, float share, uint32_t color)
+{
+  const int right = X(index, count) + 1;
+  if (right > m_plotX)
+    Fill(std::max(right - m_axis.pixels, m_plotX), Y(share), right, m_bottom, color);
+}
+
+void CDebugPlot::Canvas::Bars(const std::vector<std::pair<float, uint32_t>>& bars)
+{
+  int right = m_plotX + m_plotWidth;
+  for (auto bar = bars.rbegin(); bar != bars.rend() && right - m_line >= m_plotX; ++bar)
+  {
+    Fill(right - m_line, Y(bar->first), right, m_bottom, bar->second);
+    right -= BarStep();
+  }
 }
 
 void CDebugPlot::Canvas::Current(const std::string& text)

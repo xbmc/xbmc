@@ -6660,6 +6660,10 @@ void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
   }
   info.video = m_VideoPlayerVideo->GetPlayerInfo();
   GetGeneralInfo(info.player);
+  if (const double apts = m_VideoPlayerAudio->GetCurrentPts(),
+      vpts = m_VideoPlayerVideo->GetCurrentPts();
+      apts != DVD_NOPTS_VALUE && vpts != DVD_NOPTS_VALUE)
+    info.avDifference = (apts - vpts) / DVD_TIME_BASE;
   info.seeks = m_debugSeeks;
   info.seekMs = m_debugSeekTime;
   info.seeking = m_debugSeeking;
@@ -6669,6 +6673,7 @@ void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
     info.cacheBytes = m_State.cache_bytes;
     info.cacheLevel = m_State.cache_level;
     info.cacheTime = m_State.cache_time;
+    info.cacheOffset = m_State.cache_offset;
     info.readRate = m_State.cache_rate;
     info.sourceBytes = m_State.cache_source_bytes;
     info.sourceTimedBytes = m_State.cache_source_timed_bytes;

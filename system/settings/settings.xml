@@ -3037,6 +3037,11 @@
           </dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="playerdebug.threadgraph" type="boolean" label="39821" help="39822">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
       </group>
       <group id="4" label="39704">
         <setting id="playerdebug.frametimegraph" type="boolean" label="39751" help="39752">
@@ -3050,6 +3055,16 @@
           <control type="toggle" />
         </setting>
         <setting id="playerdebug.networkgraph" type="boolean" label="39794" help="39795">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.buffergraph" type="boolean" label="39817" help="39818">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.picturegraph" type="boolean" label="39819" help="39820">
           <level>3</level>
           <default>false</default>
           <control type="toggle" />

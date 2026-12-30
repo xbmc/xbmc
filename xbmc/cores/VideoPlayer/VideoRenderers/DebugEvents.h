@@ -33,9 +33,12 @@ enum class Graph
   AUDIO_SYNC,
   NETWORK,
   VERDICT,
+  BUFFERS,
+  PICTURES,
+  COUNT
 };
 
-inline std::array<std::atomic<uint8_t>, 5> g_pending{};
+inline std::array<std::atomic<uint8_t>, static_cast<size_t>(Graph::COUNT)> g_pending{};
 
 //! From any thread
 inline void Raise(Event event)

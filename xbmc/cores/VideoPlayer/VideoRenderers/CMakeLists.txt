@@ -5,6 +5,7 @@ set(SOURCES BaseRenderer.cpp
             RenderFactory.cpp
             RenderFlags.cpp
             RenderManager.cpp
+            DebugBufferGraph.cpp
             DebugCadence.cpp
             DebugCanvas.cpp
             DebugCoreUsage.cpp
@@ -14,12 +15,14 @@ set(SOURCES BaseRenderer.cpp
             DebugHdrInfo.cpp
             DebugNetwork.cpp
             DebugNetworkGraph.cpp
+            DebugPictureGraph.cpp
             DebugPlot.cpp
             DebugRecorder.cpp
             DebugRenderer.cpp
             DebugSession.cpp
             DebugSyncGraph.cpp
             DebugSystemInfo.cpp
+            DebugThreadGraph.cpp
             DebugThreadUsage.cpp
             DebugVerdict.cpp)
 
@@ -33,6 +36,7 @@ set(HEADERS BaseRenderer.h
             RenderFlags.h
             RenderInfo.h
             RenderManager.h
+            DebugBufferGraph.h
             DebugCadence.h
             DebugCanvas.h
             DebugCoreUsage.h
@@ -43,12 +47,14 @@ set(HEADERS BaseRenderer.h
             DebugHdrInfo.h
             DebugNetwork.h
             DebugNetworkGraph.h
+            DebugPictureGraph.h
             DebugPlot.h
             DebugRecorder.h
             DebugRenderer.h
             DebugSession.h
             DebugSyncGraph.h
             DebugSystemInfo.h
+            DebugThreadGraph.h
             DebugThreadUsage.h
             DebugVerdict.h)
 
