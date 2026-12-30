@@ -82,7 +82,19 @@ bool CDVDAudioCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
   m_channels = 0;
   av_channel_layout_uninit(&m_pCodecContext->ch_layout);
 
-  if (hints.channels > 0 && hints.channellayout > 0)
+  // Kodi has no channels for the speakers from bit 31 up, such as a second LFE or
+  // the wide pair. Playing them needs more AE channels and room for more planes.
+  // A layout with none of the lower 32 bits set uses the default layout.
+  const bool unsupportedSpeakers = hints.channellayout > INT32_MAX;
+  if (unsupportedSpeakers && static_cast<uint32_t>(hints.channellayout) != 0)
+  {
+    CLog::Log(LOGWARNING, "CDVDAudioCodecFFmpeg::Open() Unsupported channel layout {:#x}",
+              hints.channellayout);
+    Dispose();
+    return false;
+  }
+
+  if (hints.channels > 0 && hints.channellayout > 0 && !unsupportedSpeakers)
   {
     m_pCodecContext->ch_layout.order = AV_CHANNEL_ORDER_NATIVE;
     m_pCodecContext->ch_layout.nb_channels = hints.channels;
