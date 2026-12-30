@@ -409,6 +409,7 @@ bool CGameClientProperties::InstallDependencies(const std::vector<std::string>& 
             addon->ID(), ADDON::BackgroundJob::CHOICE_NO, ADDON::ModalJob::CHOICE_NO))
     {
       CLog::Log(LOGERROR, "Controller installer: Failed to install {}", addon->ID());
+      progressDialog->Close();
       // "Error"
       // "Failed to install add-on."
       MESSAGING::HELPERS::ShowOKDialogText(257, 35256);
@@ -418,12 +419,14 @@ bool CGameClientProperties::InstallDependencies(const std::vector<std::string>& 
     if (progressDialog->IsCanceled())
     {
       CLog::Log(LOGDEBUG, "Controller installer: User cancelled add-on installation");
+      progressDialog->Close();
       return false;
     }
 
     if (windowManager.GetActiveWindowOrDialog() != WINDOW_DIALOG_PROGRESS)
     {
       CLog::Log(LOGDEBUG, "Controller installer: Progress dialog is hidden, canceling");
+      progressDialog->Close();
       return false;
     }
 
