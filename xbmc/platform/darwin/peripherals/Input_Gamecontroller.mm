@@ -9,16 +9,53 @@
 #import "Input_Gamecontroller.h"
 
 #include "addons/kodi-dev-kit/include/kodi/addon-instance/peripheral/PeripheralUtils.h"
+#include "peripherals/devices/PeripheralJoystick.h"
 #include "threads/CriticalSection.h"
 #include "utils/log.h"
 
 #import "platform/darwin/peripherals/InputKey.h"
 #import "platform/darwin/peripherals/PeripheralBusGCControllerManager.h"
 
+#include <cmath>
 #include <mutex>
 
 #import <Foundation/Foundation.h>
 #import <GameController/GameController.h>
+
+namespace
+{
+PERIPHERALS::PeripheralBattery ReadBattery(GCController* controller)
+{
+  using PERIPHERALS::PeripheralBatteryState;
+
+  PERIPHERALS::PeripheralBattery result;
+  if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
+  {
+    GCDeviceBattery* battery = controller.battery;
+    if (!battery)
+      return {};
+
+    switch (battery.batteryState)
+    {
+      case GCDeviceBatteryStateDischarging:
+        result.state = PeripheralBatteryState::DISCHARGING;
+        break;
+      case GCDeviceBatteryStateCharging:
+        result.state = PeripheralBatteryState::CHARGING;
+        break;
+      case GCDeviceBatteryStateFull:
+        return {PeripheralBatteryState::FULL, 100};
+      default:
+        return {};
+    }
+
+    const float level = battery.batteryLevel;
+    if (level >= 0.0f && level <= 1.0f)
+      result.level = static_cast<int>(std::lround(level * 100.0f));
+  }
+  return result;
+}
+} // namespace
 
 struct PlayerControllerState
 {
@@ -582,16 +619,51 @@ struct PlayerControllerState
   return scanresults;
 }
 
+- (GCController*)controllerForDevice:(int)deviceID
+{
+  std::unique_lock lock(m_controllerMutex);
+  for (GCController* controller in controllerArray)
+  {
+    if (controller.playerIndex == deviceID)
+      return controller;
+  }
+  return nil;
+}
+
+- (PERIPHERALS::PeripheralBattery)GetBattery:(int)deviceID
+{
+  return ReadBattery([self controllerForDevice:deviceID]);
+}
+
+- (bool)UpdateBatteries:(const PERIPHERALS::CPeripheralBus&)bus
+{
+  // Skip this poll while a connection callback is changing the player mapping.
+  std::unique_lock lock(m_controllerMutex, std::try_to_lock);
+  if (!lock.owns_lock())
+    return false;
+
+  bool changed = false;
+  for (GCController* controller in controllerArray)
+  {
+    const int player = static_cast<int>(controller.playerIndex);
+    const auto device = bus.GetPeripheral([cbmanager GetDeviceLocation:player]);
+    if (!device || device->Type() != PERIPHERALS::PERIPHERAL_JOYSTICK)
+      continue;
+
+    auto& joystick = static_cast<PERIPHERALS::CPeripheralJoystick&>(*device);
+    const auto battery = ReadBattery(controller);
+    if (joystick.GetBattery() != battery)
+    {
+      joystick.SetBattery(battery);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 - (GCCONTROLLER_TYPE)GetGCControllerType:(int)deviceID
 {
-  GCController* controller;
-  for (GCController* aController in controllerArray)
-  {
-    if (controller.playerIndex != deviceID)
-      continue;
-    controller = aController;
-    break;
-  }
+  GCController* controller = [self controllerForDevice:deviceID];
   if (controller.extendedGamepad)
     return GCCONTROLLER_TYPE::EXTENDED;
   else if (controller.microGamepad)

@@ -10,8 +10,10 @@
 
 #include "ServiceBroker.h"
 #include "addons/kodi-dev-kit/include/kodi/addon-instance/peripheral/PeripheralUtils.h"
+#include "peripherals/Peripherals.h"
 #include "peripherals/bus/PeripheralBus.h"
 #include "peripherals/devices/PeripheralJoystick.h"
+#include "peripherals/events/EventLockHandle.h"
 #include "threads/CriticalSection.h"
 #include "utils/log.h"
 
@@ -20,11 +22,15 @@
 
 #include <mutex>
 
+#import <dispatch/dispatch.h>
+
 #define JOYSTICK_PROVIDER_DARWIN_GCController "GCController"
 
 struct PeripheralBusGCControllerWrapper
 {
   CBPeripheralBusGCControllerManager* callbackClass;
+  dispatch_source_t batteryTimer;
+  dispatch_semaphore_t batteryTimerStopped{dispatch_semaphore_create(0)};
 };
 
 PERIPHERALS::CPeripheralBusGCController::CPeripheralBusGCController(CPeripherals& manager)
@@ -41,6 +47,7 @@ PERIPHERALS::CPeripheralBusGCController::CPeripheralBusGCController(CPeripherals
 
 PERIPHERALS::CPeripheralBusGCController::~CPeripheralBusGCController()
 {
+  Clear();
 }
 
 bool PERIPHERALS::CPeripheralBusGCController::InitializeProperties(CPeripheral& peripheral)
@@ -73,6 +80,7 @@ bool PERIPHERALS::CPeripheralBusGCController::InitializeProperties(CPeripheral& 
 
   joystick.SetRequestedPort(deviceId);
   joystick.SetProvider(JOYSTICK_PROVIDER_DARWIN_GCController);
+  joystick.SetBattery([m_peripheralGCController->callbackClass.input_GC GetBattery:deviceId]);
 
   auto controllerType = [m_peripheralGCController->callbackClass GetControllerType:deviceId];
 
@@ -111,6 +119,40 @@ void PERIPHERALS::CPeripheralBusGCController::Initialise(void)
 {
   CPeripheralBus::Initialise();
   TriggerDeviceScan();
+
+  if (@available(iOS 14.0, tvOS 14.0, macOS 11.0, *))
+  {
+    auto& timer = m_peripheralGCController->batteryTimer;
+    if (timer)
+      return;
+
+    constexpr int64_t interval = 5 * NSEC_PER_SEC;
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, DISPATCH_TARGET_QUEUE_DEFAULT);
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, interval), interval,
+                              NSEC_PER_SEC / 2);
+    dispatch_source_set_event_handler(timer, ^{
+      RefreshBatteries();
+    });
+    const auto stopped = m_peripheralGCController->batteryTimerStopped;
+    dispatch_source_set_cancel_handler(timer, ^{
+      dispatch_semaphore_signal(stopped);
+    });
+    dispatch_activate(timer);
+  }
+}
+
+void PERIPHERALS::CPeripheralBusGCController::Clear()
+{
+  auto& timer = m_peripheralGCController->batteryTimer;
+  if (timer)
+  {
+    // Cancellation completes after any in-flight refresh has returned.
+    dispatch_source_cancel(timer);
+    dispatch_semaphore_wait(m_peripheralGCController->batteryTimerStopped, DISPATCH_TIME_FOREVER);
+    timer = nil;
+  }
+
+  CPeripheralBus::Clear();
 }
 
 bool PERIPHERALS::CPeripheralBusGCController::PerformDeviceScan(PeripheralScanResults& results)
@@ -119,6 +161,17 @@ bool PERIPHERALS::CPeripheralBusGCController::PerformDeviceScan(PeripheralScanRe
   results = m_scanResults;
 
   return true;
+}
+
+void PERIPHERALS::CPeripheralBusGCController::RefreshBatteries()
+{
+  if ([m_peripheralGCController->callbackClass.input_GC UpdateBatteries:*this])
+  {
+    // Input callbacks can also notify peripheral observers while holding the event lock.
+    const auto eventLock = m_manager.RegisterEventLock();
+    m_manager.SetChanged();
+    m_manager.NotifyObservers(ObservableMessagePeripheralsChanged);
+  }
 }
 
 void PERIPHERALS::CPeripheralBusGCController::SetScanResults(
