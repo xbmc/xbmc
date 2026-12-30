@@ -287,6 +287,17 @@ void CRenderer::Render(COverlay* o)
       float scale_x = m_rd.Width() / m_rs.Width();
       float scale_y = m_rd.Height() / m_rs.Height();
 
+      // An overlay placed in the frame's pixels moves with a cut picture. In packed 3D the source
+      // starts at the eye's own half, which is not a cut.
+      const bool cut = o->m_pos == COverlay::POSITION_ABSOLUTE &&
+                       (m_stereomode.empty() || m_stereomode == "mono") &&
+                       (m_rs.x1 > 0.0f || m_rs.y1 > 0.0f);
+      if (cut)
+      {
+        state.x -= m_rs.x1;
+        state.y -= m_rs.y1;
+      }
+
       state.x *= scale_x;
       state.y *= scale_y;
       state.width *= scale_x;
@@ -294,6 +305,10 @@ void CRenderer::Render(COverlay* o)
 
       state.x += m_rd.x1;
       state.y += m_rd.y1;
+
+      // DVD subtitles often sit in the lines that are cut away
+      if (cut)
+        state.y = std::min(state.y, m_rd.y2 - state.height);
     }
   }
 

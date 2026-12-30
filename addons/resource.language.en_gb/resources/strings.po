@@ -2990,7 +2990,11 @@ msgctxt "#627"
 msgid "Stretch to fill"
 msgstr ""
 
-#empty string with id 628
+#. Label for scaling the displayed video until it covers the screen and cutting what overhangs its edges
+#: xbmc/video/ViewModeSettings.cpp
+msgctxt "#628"
+msgid "Fill and clip"
+msgstr ""
 
 msgctxt "#629"
 msgid "View mode"

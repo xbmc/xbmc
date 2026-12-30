@@ -155,11 +155,11 @@ void CBaseRenderer::CalcDestRect(float offsetX,
   else
   {
     // maximize the movie height
-    newHeight = std::min(width, height);
+    newHeight = height;
     newWidth = newHeight / outputFrameRatio;
     if (newWidth > width)
     {
-      newWidth = std::min(width, height);
+      newWidth = width;
       newHeight = newWidth * outputFrameRatio;
     }
   }
@@ -387,7 +387,9 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
             KODI::VIDEO::GEOMETRY::FitAspect(inputs.maskAspect, renderWindow, pixelRatio);
     }
   }
-  else if (m_videoSettings.m_ViewMode == ViewModeStretchToFill && renderWindow.Height() > 0.0f)
+  else if ((m_videoSettings.m_ViewMode == ViewModeStretchToFill ||
+            m_videoSettings.m_ViewMode == ViewModeFillAndClip) &&
+           renderWindow.Height() > 0.0f)
   {
     // Judged on the measured picture when there is one, so a letterboxed frame fills too.
     CRect source = m_sourceRect;
@@ -400,9 +402,6 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
       pictureAspect = cut.aspect;
     }
 
-    const float limit = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-                            CSettings::SETTING_VIDEOPLAYER_STRETCHTOFILL) *
-                        0.01f;
     // Judged on the window the picture is shown in, which a maintained aspect replaces below
     const CRect window =
         inputs.maintainAspect > 0.0f
@@ -412,12 +411,35 @@ CRect CBaseRenderer::ApplyContentGeometry(float& contentRatio)
     // pixel ratio over its own ratio
     const bool rotated = m_renderOrientation == 90 || m_renderOrientation == 270;
     const float turned = pixelRatio * pixelRatio;
-    if (const std::optional<float> filled = KODI::VIDEO::GEOMETRY::StretchToFill(
-            rotated ? turned / pictureAspect : pictureAspect,
-            window.Width() / window.Height() * pixelRatio, limit))
+
+    if (m_videoSettings.m_ViewMode == ViewModeFillAndClip)
     {
-      m_sourceRect = source;
-      contentRatio = rotated ? turned / *filled : *filled;
+      // A packed 3D frame shown whole holds both eyes, and a cut would take a side off each
+      const bool packedWhole =
+          CONF_FLAGS_STEREO_MODE_MASK(m_iFlags) != 0 &&
+          CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoView() == RenderStereoView::OFF;
+
+      // Scaled to cover the window, losing whatever overhangs its edges, however much that is
+      const float windowAspect = KODI::VIDEO::GEOMETRY::AspectOf(window) * pixelRatio;
+      if (!packedWhole && pictureAspect > 0.0f && windowAspect > 0.0f)
+      {
+        m_sourceRect = KODI::VIDEO::GEOMETRY::ClipToAspect(
+            source, pictureAspect, rotated ? 1.0f / windowAspect : windowAspect);
+        contentRatio = rotated ? turned / windowAspect : windowAspect;
+      }
+    }
+    else
+    {
+      const float limit = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                              CSettings::SETTING_VIDEOPLAYER_STRETCHTOFILL) *
+                          0.01f;
+      if (const std::optional<float> filled = KODI::VIDEO::GEOMETRY::StretchToFill(
+              rotated ? turned / pictureAspect : pictureAspect,
+              window.Width() / window.Height() * pixelRatio, limit))
+      {
+        m_sourceRect = source;
+        contentRatio = rotated ? turned / *filled : *filled;
+      }
     }
   }
 

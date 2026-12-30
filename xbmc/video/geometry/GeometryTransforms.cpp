@@ -67,6 +67,18 @@ CRect FromFraction(const CRect& fraction, const CRect& frame)
           frame.x1 + fraction.x2 * frame.Width(), frame.y1 + fraction.y2 * frame.Height()};
 }
 
+CRect FrameAround(const CRect& fraction, const CRect& shown)
+{
+  if (fraction.Width() <= 0.0f || fraction.Height() <= 0.0f)
+    return shown;
+
+  const float width = shown.Width() / fraction.Width();
+  const float height = shown.Height() / fraction.Height();
+  const float x = shown.x1 - fraction.x1 * width;
+  const float y = shown.y1 - fraction.y1 * height;
+  return {x, y, x + width, y + height};
+}
+
 CRectInt StereoViewRect(std::string_view stereoMode, unsigned int width, unsigned int height)
 {
   const int w = static_cast<int>(width);
@@ -148,6 +160,42 @@ std::optional<float> StretchToFill(float pictureAspect, float screenAspect, floa
   if (std::abs(screenAspect / pictureAspect - 1.0f) > limit)
     return std::nullopt;
   return screenAspect;
+}
+
+CRect ClipToAspect(const CRect& source, float pictureAspect, float targetAspect)
+{
+  if (pictureAspect <= 0.0f || targetAspect <= 0.0f || source.Width() <= 0.0f ||
+      source.Height() <= 0.0f)
+  {
+    return source;
+  }
+
+  float width = source.Width();
+  float height = source.Height();
+  if (pictureAspect > targetAspect)
+  {
+    width *= targetAspect / pictureAspect;
+  }
+  else
+  {
+    height *= pictureAspect / targetAspect;
+  }
+
+  // A ratio the source already shows at gives back the source rather than a rectangle a
+  // fraction of a pixel inside it.
+  constexpr float EXACT = 0.01f;
+  if (source.Width() - width < EXACT)
+  {
+    width = source.Width();
+  }
+  if (source.Height() - height < EXACT)
+  {
+    height = source.Height();
+  }
+
+  const float x = source.x1 + (source.Width() - width) / 2.0f;
+  const float y = source.y1 + (source.Height() - height) / 2.0f;
+  return {x, y, x + width, y + height};
 }
 
 CRect FitAspect(float aspect, const CRect& frame, float pixelRatio)

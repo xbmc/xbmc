@@ -47,6 +47,10 @@ CRect FractionOf(const CRect& rect, const CRect& frame);
 //! \brief The rectangle \p fraction describes within \p frame - FractionOf()'s inverse.
 CRect FromFraction(const CRect& fraction, const CRect& frame);
 
+//! \brief Where the whole frame lands when \p fraction of it is shown at \p shown, or \p shown
+//! itself when \p fraction is empty.
+CRect FrameAround(const CRect& fraction, const CRect& shown);
+
 //! \brief The first view of a packed stereoscopic frame, or an empty rectangle for mono.
 CRectInt StereoViewRect(std::string_view stereoMode, unsigned int width, unsigned int height);
 
@@ -81,6 +85,11 @@ CRect FitAspect(float aspect, const CRect& frame, float pixelRatio = 1.0f);
 //! \p screenAspect, when that stretches it by no more than \p limit (0.1 for 10%); none when
 //! it would take more.
 std::optional<float> StretchToFill(float pictureAspect, float screenAspect, float limit);
+
+//! \brief The centred part of \p source that shows at \p targetAspect, where the whole of
+//! \p source shows at \p pictureAspect: a wider picture loses its sides, a narrower one its top
+//! and bottom. \p source itself when either ratio is unknown.
+CRect ClipToAspect(const CRect& source, float pictureAspect, float targetAspect);
 
 //! \brief The resolved geometry reduced to what a render path reads.
 struct RenderGeometry

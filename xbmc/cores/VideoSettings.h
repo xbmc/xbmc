@@ -205,7 +205,8 @@ enum ViewMode
   ViewModeStretch16x9 = 4,
   ViewModeOriginal = 5,
   ViewModeCustom = 6,
-  ViewModeStretchToFill = 10
+  ViewModeStretchToFill = 10,
+  ViewModeFillAndClip = 11
 };
 
 //! The view mode a stored value names, or Normal for one no mode has.
@@ -218,6 +219,7 @@ constexpr int ViewModeFromStored(int value)
     case ViewModeOriginal:
     case ViewModeCustom:
     case ViewModeStretchToFill:
+    case ViewModeFillAndClip:
       return value;
     default:
       return ViewModeNormal;

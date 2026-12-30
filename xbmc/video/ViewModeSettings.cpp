@@ -28,15 +28,18 @@ struct ViewModeProperties
 
 /** The list of all the view modes along with their properties
  */
+// clang-format off
 static const ViewModeProperties viewModes[] =
 {
   { 630,   ViewModeNormal },
   { 632,   ViewModeStretch4x3 },
   { 634,   ViewModeStretch16x9 },
   { 627,   ViewModeStretchToFill },
+  { 628,   ViewModeFillAndClip },
   { 635,   ViewModeOriginal },
   { 636,   ViewModeCustom, HIDE_ITEM }
 };
+// clang-format on
 
 #define NUMBER_OF_VIEW_MODES (sizeof(viewModes) / sizeof(viewModes[0]))
 
