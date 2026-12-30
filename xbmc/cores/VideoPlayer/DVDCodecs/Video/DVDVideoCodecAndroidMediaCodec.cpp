@@ -1030,7 +1030,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
 
   if (m_render_surface)
   {
-    m_jnivideoview.reset(jni::CJNIXBMCVideoView::createVideoView(this));
+    m_jnivideoview = jni::CJNIXBMCVideoView::createVideoView(this);
     if (!m_jnivideoview || !m_jnivideoview->waitForSurface(2000))
     {
       CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::Open VideoView creation failed!!");
@@ -1106,6 +1106,12 @@ void CDVDVideoCodecAndroidMediaCodec::Dispose()
 
   CLog::LogF(LOGDEBUG, "call");
 
+  if (m_render_surface && m_jnivideoview)
+  {
+    m_jnivideoview->release();
+    m_jnivideoview.reset();
+  }
+
   if (m_videoBufferPool)
   {
     m_videoBufferPool->ResetMediaCodec();
@@ -1139,12 +1145,6 @@ void CDVDVideoCodecAndroidMediaCodec::Dispose()
   ReleaseSurfaceTexture();
 
   m_InstanceGuard.exchange(false);
-  if (m_render_surface)
-  {
-    m_jnivideoview->release();
-    m_jnivideoview.reset();
-  }
-
   m_bitstream.reset();
   av_bsf_free(&m_hlgFilter);
   av_packet_free(&m_hlgPacket);

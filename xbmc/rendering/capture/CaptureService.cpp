@@ -54,7 +54,7 @@ std::unique_ptr<CCaptureHandle> CCaptureService::Submit(const CaptureSpec& spec,
 
 bool CCaptureService::LatchFrame()
 {
-  if (!m_hasPending.load(std::memory_order_acquire) && m_stack.empty())
+  if (!m_hasPending.load(std::memory_order_acquire) && !m_hasStack.load(std::memory_order_acquire))
     return false;
 
   bool needsFrame = false;
@@ -79,6 +79,7 @@ bool CCaptureService::LatchFrame()
       needsFrame = true;
     }
     m_pending.clear();
+    m_hasStack.store(!m_stack.empty(), std::memory_order_release);
 
     // one consumer per render loop: the most recent request wins whatever its
     // cadence, so a one-shot submitted just before a continuous is buried
@@ -88,9 +89,26 @@ bool CCaptureService::LatchFrame()
       if (request->state == CaptureState::LATCHED)
         request->state = CaptureState::PENDING;
     }
+
+    bool asyncVideoCapture{false};
+    bool asyncVideoOneShot{false};
+    for (const auto& request : m_stack)
+    {
+      if (request->state != CaptureState::ASYNC)
+        continue;
+
+      const bool capturesVideo = request->spec.content == CaptureContent::VIDEO ||
+                                 request->spec.content == CaptureContent::BOTH;
+      asyncVideoCapture |= capturesVideo;
+      asyncVideoOneShot |= capturesVideo && request->spec.cadence == CaptureCadence::ONESHOT;
+    }
     std::shared_ptr<CaptureRequest> latchedRequest;
-    if (!m_stack.empty())
+    if (!m_stack.empty() && m_stack.back()->state != CaptureState::ASYNC &&
+        !(asyncVideoCapture && (m_stack.back()->spec.content == CaptureContent::VIDEO ||
+                                m_stack.back()->spec.content == CaptureContent::BOTH)))
       latchedRequest = m_stack.back();
+    else if (!m_stack.empty() && m_stack.back()->spec.cadence == CaptureCadence::ONESHOT)
+      needsFrame = true;
 
     if (latchedRequest)
     {
@@ -98,10 +116,11 @@ bool CCaptureService::LatchFrame()
       latchedRequest->state = CaptureState::LATCHED;
     }
 
-    // the latched one-shot forces frames until it serves or FrameComplete fails
-    // it; a buried one-shot waits quietly and a lone CONTINUOUS never forces,
-    // so unchanged frames are still skipped during a steady continuous capture
-    if (latchedRequest && latchedRequest->spec.cadence == CaptureCadence::ONESHOT)
+    // a one-shot forces frames until served, including while its async tap is
+    // completing; buried one-shots wait quietly and a lone CONTINUOUS never
+    // forces frames
+    if ((latchedRequest && latchedRequest->spec.cadence == CaptureCadence::ONESHOT) ||
+        asyncVideoOneShot)
       needsFrame = true;
   }
 
@@ -127,17 +146,15 @@ std::vector<std::shared_ptr<CaptureRequest>> CCaptureService::TakeActive(Capture
 
 void CCaptureService::Complete(const std::shared_ptr<CaptureRequest>& request, CaptureResult result)
 {
-  bool dispatch = false;
   bool finished = false;
 
   {
     std::unique_lock lock(m_lock);
-    if (request->state == CaptureState::LATCHED)
+    if (request->state == CaptureState::LATCHED || request->state == CaptureState::ASYNC)
     {
       request->result = result;
       request->deliveries++;
       request->served = true;
-      dispatch = true;
       if (request->spec.cadence == CaptureCadence::ONESHOT)
       {
         // a BOTH request keeps running after its video-only delivery so the
@@ -150,22 +167,41 @@ void CCaptureService::Complete(const std::shared_ptr<CaptureRequest>& request, C
           finished = true;
         }
       }
+      else if (request->state == CaptureState::ASYNC)
+      {
+        request->state = CaptureState::PENDING;
+      }
+      if (request->callback)
+        Dispatch(request, result);
     }
     else
     {
       // cancelled while a tap was servicing it
       finished = true;
     }
+
+    if (finished)
+      RemoveActive(request);
   }
 
   request->event.Set();
+}
 
-  if (finished)
-    RemoveActive(request);
-  // dispatch a copy so a second delivery cannot overwrite the first callback's
-  // result before the worker reads it (a BOTH request delivers twice)
-  if (dispatch && request->callback)
-    Dispatch(request, result);
+void CCaptureService::Defer(const std::shared_ptr<CaptureRequest>& request)
+{
+  std::unique_lock lock(m_lock);
+  if (request->state == CaptureState::LATCHED)
+  {
+    request->state = CaptureState::ASYNC;
+    request->served = true;
+  }
+}
+
+void CCaptureService::Retry(const std::shared_ptr<CaptureRequest>& request)
+{
+  std::unique_lock lock(m_lock);
+  if (request->state == CaptureState::ASYNC)
+    request->state = CaptureState::PENDING;
 }
 
 void CCaptureService::Fail(const std::shared_ptr<CaptureRequest>& request)
@@ -174,10 +210,13 @@ void CCaptureService::Fail(const std::shared_ptr<CaptureRequest>& request)
 
   {
     std::unique_lock lock(m_lock);
-    if (request->state == CaptureState::LATCHED || request->state == CaptureState::PENDING)
+    if (request->state == CaptureState::LATCHED || request->state == CaptureState::PENDING ||
+        request->state == CaptureState::ASYNC)
     {
       request->state = CaptureState::FAILED;
       failed = true;
+      if (request->callback)
+        Dispatch(request, {});
     }
   }
 
@@ -189,9 +228,6 @@ void CCaptureService::Fail(const std::shared_ptr<CaptureRequest>& request)
   if (failed)
   {
     RemoveActive(request);
-    // a callback consumer learns of the failure from the empty result
-    if (request->callback)
-      Dispatch(request, {});
   }
 }
 
@@ -261,11 +297,13 @@ void CCaptureService::FailAll()
 
     for (auto& request : m_stack)
     {
-      if (request->state == CaptureState::LATCHED || request->state == CaptureState::PENDING)
+      if (request->state == CaptureState::LATCHED || request->state == CaptureState::PENDING ||
+          request->state == CaptureState::ASYNC)
         request->state = CaptureState::FAILED;
     }
     all.insert(all.end(), m_stack.begin(), m_stack.end());
     m_stack.clear();
+    m_hasStack.store(false, std::memory_order_release);
   }
 
   for (auto& request : all)
@@ -283,6 +321,7 @@ void CCaptureService::RemoveActive(const std::shared_ptr<CaptureRequest>& reques
 {
   std::unique_lock lock(m_lock);
   std::erase(m_stack, request);
+  m_hasStack.store(!m_stack.empty(), std::memory_order_release);
 }
 
 } // namespace CAPTURE
