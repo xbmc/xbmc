@@ -14,6 +14,7 @@
 #include "commons/Exception.h"
 #include "threads/IThreadImpl.h"
 #include "threads/SingleLock.h"
+#include "utils/Profiling.h"
 #include "utils/log.h"
 
 #include <atomic>
@@ -144,6 +145,7 @@ void CThread::Create(bool bAutoDelete)
 
         pThread->m_impl = IThreadImpl::CreateThreadImpl(pThread->m_thread->native_handle());
         pThread->m_impl->SetThreadInfo(pThread->m_ThreadName);
+        KODI_PROFILE_THREAD_NAME(pThread->m_ThreadName.c_str());
 
         CLog::Log(LOGDEBUG, "Thread {} start, auto delete: {}", pThread->m_ThreadName,
                   (pThread->m_bAutoDelete ? "true" : "false"));

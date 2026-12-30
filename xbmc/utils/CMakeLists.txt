@@ -155,6 +155,7 @@ set(HEADERS ActorProtocol.h
             POUtils.h
             PlaceholderPaths.h
             PlayerUtils.h
+            Profiling.h
             ProgressJob.h
             RecentlyAddedJob.h
             RegExp.h

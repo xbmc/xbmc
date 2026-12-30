@@ -24,6 +24,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/BitStream/DolbyVisionRpu.h"
 #include "utils/CPUInfo.h"
+#include "utils/Profiling.h"
 #include "utils/StringUtils.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
@@ -608,6 +609,8 @@ static int64_t pts_dtoi(double pts)
 
 bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
 {
+  KODI_PROFILE_ZONE("CDVDVideoCodecFFmpeg::AddData");
+
   if (!m_pCodecContext)
     return true;
 
@@ -692,6 +695,8 @@ bool CDVDVideoCodecFFmpeg::AddData(const DemuxPacket &packet)
 
 CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPicture)
 {
+  KODI_PROFILE_ZONE("CDVDVideoCodecFFmpeg::GetPicture");
+
   if (!m_startedInput)
   {
     return VC_BUFFER;

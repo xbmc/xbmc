@@ -23,6 +23,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/SingleLock.h"
+#include "utils/Profiling.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
@@ -341,6 +342,8 @@ bool CRenderManager::IsPresenting()
 
 void CRenderManager::FrameMove()
 {
+  KODI_PROFILE_ZONE("CRenderManager::FrameMove");
+
   bool firstFrame = false;
   UpdateResolution();
 
@@ -667,6 +670,8 @@ RESOLUTION CRenderManager::GetResolution()
 
 void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
 {
+  KODI_PROFILE_ZONE("CRenderManager::Render");
+
   CSingleExit exitLock(CServiceBroker::GetWinSystem()->GetGfxContext());
 
   {
@@ -926,6 +931,8 @@ void CRenderManager::SetSubtitleVerticalPosition(int value, bool save)
 
 bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::atomic_bool& bStop, EINTERLACEMETHOD deintMethod, bool wait)
 {
+  KODI_PROFILE_ZONE("CRenderManager::AddVideoPicture");
+
   std::unique_lock lock(m_presentlock);
 
   if (m_free.empty())

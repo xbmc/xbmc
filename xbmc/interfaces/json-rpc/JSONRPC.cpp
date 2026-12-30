@@ -27,6 +27,7 @@
 #include "media/LibraryQuery.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/Profiling.h"
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
@@ -230,6 +231,8 @@ JSONRPC_STATUS CJSONRPC::NotifyAll(const CVariant& parameterObject, CVariant& re
 
 std::string CJSONRPC::MethodCall(const std::string &inputString, ITransportLayer *transport, IClient *client)
 {
+  KODI_PROFILE_ZONE("CJSONRPC::MethodCall");
+
   CVariant inputroot, outputroot, result;
   bool hasResponse = false;
 

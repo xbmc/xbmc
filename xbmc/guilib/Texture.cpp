@@ -20,6 +20,7 @@
 #include "guilib/iimage.h"
 #include "guilib/imagefactory.h"
 #include "messaging/ApplicationMessenger.h"
+#include "utils/Profiling.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
@@ -102,6 +103,8 @@ std::unique_ptr<CTexture> CTexture::LoadFromFile(const std::string& texturePath,
                                                  CAspectRatio::AspectRatio aspectRatio,
                                                  const std::string& strMimeType)
 {
+  KODI_PROFILE_ZONE("CTexture::LoadFromFile");
+
 #if defined(TARGET_ANDROID)
   CURL url(texturePath);
   if (url.IsProtocol("androidapp"))
