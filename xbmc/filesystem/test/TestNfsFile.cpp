@@ -133,6 +133,9 @@ class TestNfsRead : public Test
 protected:
   void SetUp() override
   {
+#if !defined(LIBNFS_API_V2) && !defined(KODI_LIBNFS_TIMEOUT_FIX)
+    GTEST_SKIP() << "nothing is read ahead with this libnfs";
+#endif
     const char* const nfs{std::getenv("KODI_TEST_NFS_ROOT")};
     const char* const write{std::getenv("KODI_TEST_NFS_WRITE_ROOT")};
     if (!nfs || !write)
@@ -369,4 +372,36 @@ TEST_F(TestNfsRead, ReadsGoOnPastTheSizeTheFileWasOpenedWith)
     offset += read;
   }
   EXPECT_EQ(0, file.Read(data.data(), chunk));
+}
+
+// The connection's chunk size is 0 after that
+TEST_F(TestNfsRead, ReadsGoOnAfterAnotherServerCouldntBeMounted)
+{
+  const std::string url{WriteFile("file.bin", FILE_SIZE)};
+  ASSERT_FALSE(url.empty());
+  CNFSFileUnderTest file;
+  ASSERT_TRUE(file.Open(CURL(url)));
+  const size_t chunk{static_cast<size_t>(file.GetChunkSize())};
+  ASSERT_TRUE(ReadAndCheck(file, chunk));
+  ASSERT_TRUE(ReadAndCheck(file, chunk));
+  ASSERT_GT(file.InFlight(), 0);
+
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const int version{settings->GetInt("nfs.version")};
+  ASSERT_TRUE(settings->SetInt("nfs.version", 4)); // is mounted without asking for its exports
+  const bool exists{XFILE::CFile::Exists("nfs://127.0.0.3/folder/file")};
+  ASSERT_TRUE(settings->SetInt("nfs.version", version));
+  ASSERT_FALSE(exists);
+  if (gNfsConnection.GetMaxReadChunkSize() != 0)
+    GTEST_SKIP() << "there is an NFS server on 127.0.0.3";
+
+  std::vector<char> data(chunk);
+  for (uint64_t offset = 2 * chunk; offset < FILE_SIZE;)
+  {
+    const ssize_t read{file.Read(data.data(), chunk)};
+    ASSERT_GT(read, 0) << "at " << offset;
+    for (ssize_t i = 0; i < read; ++i)
+      ASSERT_EQ(ByteAt(offset + i), data[i]) << "at " << offset + i;
+    offset += read;
+  }
 }

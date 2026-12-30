@@ -74,6 +74,14 @@ constexpr size_t MIN_READ_AHEAD_SIZE = 4096;
 constexpr int POLL_TIMEOUT_MS = 100;
 constexpr auto DISCARD_TIMEOUT = 1s; // for reads in flight that are no longer wanted
 
+// Without our patch, libnfs before 6.0 can write to freed memory when some of the reads in flight
+// time out on a lost connection.
+#if defined(LIBNFS_API_V2) || defined(KODI_LIBNFS_TIMEOUT_FIX)
+constexpr bool READ_AHEAD{true};
+#else
+constexpr bool READ_AHEAD{false};
+#endif
+
 // Services the context until done() holds, as libnfs does while it waits in its blocking calls.
 // Returns false if the connection failed, or at the deadline.
 template<typename Predicate>
@@ -720,6 +728,7 @@ bool CNFSFile::Open(const CURL& url)
 
   CLog::Log(LOGDEBUG, "CNFSFile::Open - opened {}", url.GetFileName());
   m_url=url;
+  m_readChunkSize = gNfsConnection.GetMaxReadChunkSize();
 
   struct __stat64 tmpBuffer;
 
@@ -730,6 +739,7 @@ bool CNFSFile::Open(const CURL& url)
   // structures on remote VFS shares.
   if (Stat(&tmpBuffer) != 0 || S_ISDIR(tmpBuffer.st_mode))
   {
+    lock.unlock(); // Close() takes the keep alives' lock first
     m_url.Reset();
     Close();
     return false;
@@ -816,10 +826,10 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
 
   // Read-ahead starts at the second whole chunk read in a row, as the file cache and CFile's stream
   // buffer read, not for one chunk read before a seek or close, as by a tag reader. It stops at the
-  // size the file had when it was opened, which a growing file passes.
-  const uint64_t chunkSize = gNfsConnection.GetMaxReadChunkSize(); // 0 if the setting is
-  const bool wholeChunk = chunkSize > 0 && uiBufSize >= chunkSize;
-  if (m_readAhead.empty() && wholeChunk && m_wholeChunkEnd == position &&
+  // size the file had when it was opened, which a growing file passes. The chunk size is 0 if the
+  // setting is.
+  const bool wholeChunk = m_readChunkSize > 0 && uiBufSize >= m_readChunkSize;
+  if (READ_AHEAD && m_readAhead.empty() && wholeChunk && m_wholeChunkEnd == position &&
       position < static_cast<uint64_t>(m_fileSize))
     FillReadAhead(position);
 
@@ -868,7 +878,7 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
 
 void CNFSFile::FillReadAhead(uint64_t position)
 {
-  const uint64_t chunkSize = m_readAheadSize.value_or(gNfsConnection.GetMaxReadChunkSize());
+  const uint64_t chunkSize = m_readAheadSize.value_or(m_readChunkSize);
   const size_t maxReads = static_cast<size_t>(std::max<uint64_t>(2, READ_AHEAD_BYTES / chunkSize));
   uint64_t offset = m_readAhead.empty()
                         ? position
@@ -899,10 +909,15 @@ ssize_t CNFSFile::ReadFromReadAhead(uint64_t position, void* lpBuf, size_t uiBuf
   struct nfs_context* nfs = m_pNfsContext;
   size_t copied = 0;
 
+  // libnfs's own timeout comes first, unless its clock was set back
+  std::optional<std::chrono::steady_clock::time_point> deadline;
+  if (const int timeout = nfs_get_timeout(nfs); timeout > 0)
+    deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout) + 2s;
+
   while (copied < uiBufSize && !m_readAhead.empty())
   {
     ReadAheadSlot& slot = *m_readAhead.front();
-    if (!ServiceUntil(nfs, [&slot] { return slot.done; }))
+    if (!ServiceUntil(nfs, [&slot] { return slot.done; }, deadline))
     {
       DiscardReadAhead();
       if (copied == 0)
@@ -1040,6 +1055,12 @@ int CNFSFile::Truncate(int64_t iSize)
 
 void CNFSFile::Close()
 {
+  // remove it from keep alive list before closing
+  // so keep alive code doesn't process it anymore
+  // The keep alives take this lock before the connection's, so it can't be taken after that.
+  if (m_pFileHandle != NULL)
+    gNfsConnection.removeFromKeepAliveList(m_pFileHandle);
+
   std::unique_lock lock(gNfsConnection);
 
   if (m_pFileHandle != NULL && m_pNfsContext != NULL)
@@ -1047,9 +1068,6 @@ void CNFSFile::Close()
     int ret = 0;
     CLog::Log(LOGDEBUG, "CNFSFile::Close closing file {}", m_url.GetFileName());
     DiscardReadAhead();
-    // remove it from keep alive list before closing
-    // so keep alive code doesn't process it anymore
-    gNfsConnection.removeFromKeepAliveList(m_pFileHandle);
 #ifndef LIBNFS_API_V2
     // before libnfs 6.0, the callback of a read uses the handle that nfs_close() frees, and a
     // read left to libnfs can still be answered, on a failed connection after a reconnect
@@ -1069,6 +1087,7 @@ void CNFSFile::Close()
     m_pNfsContext = NULL;
     m_fileSize = 0;
     m_exportPath.clear();
+    m_readChunkSize = 0;
     m_wholeChunkEnd.reset();
     m_readAheadSize.reset();
     m_readsLeftToLibnfs = std::make_shared<unsigned int>(0);
@@ -1213,6 +1232,7 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
     return false;
   }
   m_url=url;
+  m_readChunkSize = gNfsConnection.GetMaxReadChunkSize();
 
   struct __stat64 tmpBuffer = {};
 
@@ -1221,6 +1241,7 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
   {
     if(Stat(&tmpBuffer))
     {
+      lock.unlock(); // Close() takes the keep alives' lock first
       m_url.Reset();
       Close();
       return false;

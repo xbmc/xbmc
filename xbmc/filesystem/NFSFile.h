@@ -134,7 +134,7 @@ namespace XFILE
     {
       return request == IOControl::SEEK_POSSIBLE ? 1 : -1;
     }
-    int GetChunkSize() override {return static_cast<int>(gNfsConnection.GetMaxReadChunkSize());}
+    int GetChunkSize() override { return static_cast<int>(m_readChunkSize); }
 
     bool OpenForWrite(const CURL& url, bool bOverWrite = false) override;
     bool Delete(const CURL& url) override;
@@ -156,6 +156,8 @@ namespace XFILE
     void DiscardReadAhead();
     static void OnReadAhead(int err, struct nfs_context* nfs, void* data, void* privateData);
 
+    // as it was when the file was opened: the connection's changes when another export is used
+    uint64_t m_readChunkSize = 0;
     // reads in flight ahead of the position, in file order
     std::deque<std::unique_ptr<ReadAheadSlot>> m_readAhead;
     // their size, once the server has given less than a chunk for one
