@@ -450,9 +450,13 @@ TEST_F(TestScriptInvocationManager, AScriptsKeptThreadsAreKnownByItsPathOnceARun
 
   EXPECT_TRUE(Manager().IsRunning(m_script));
   EXPECT_TRUE(Manager().Stop(m_script));
+  for (const int id : ids)
+    EXPECT_TRUE(Manager().WaitForScript(id, TIMEOUT)) << id;
+  // An idle kept invoker isn't told to stop if its thread, let go, ends its execution first
+  const std::set<int> kept(ids.begin(), ids.end());
   std::unique_lock lock(m_handler.m_runs.lock);
-  EXPECT_EQ(std::set<int>(ids.begin(), ids.end()),
-            std::set<int>(m_handler.m_runs.stopped.begin(), m_handler.m_runs.stopped.end()));
+  for (const int id : m_handler.m_runs.stopped)
+    EXPECT_TRUE(kept.contains(id)) << id;
 }
 
 // Each run of a script running at once is stopped, not only one
