@@ -17,7 +17,6 @@
 #include <cstddef>
 #include <iterator>
 #include <limits>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -440,7 +439,7 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
   // By convention the Dolby Vision RPU is the last NAL of the access unit, only followed by end of
   // sequence/bitstream NALs, and decoders and tools commonly rely on it. Move NALs following the
   // RPU in front of it.
-  std::optional<size_t> rpuOffset;
+  size_t trailingRpuSize{0};
   while (reader.Next(unit))
   {
     // Without the zero byte of a four byte start code after it
@@ -495,12 +494,10 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
     if (writeBuffer)
     {
       const bool isRpu{unitType == HEVC_NAL_UNSPEC62};
-      if (isRpu && !rpuOffset)
-        rpuOffset = m_rewriteBuffer.size();
-      else if (unitType == HEVC_NAL_EOS_NUT || unitType == HEVC_NAL_EOB_NUT)
-        rpuOffset.reset();
+      if (unitType == HEVC_NAL_EOS_NUT || unitType == HEVC_NAL_EOB_NUT)
+        trailingRpuSize = 0;
 
-      const size_t offset{rpuOffset && !isRpu ? *rpuOffset : m_rewriteBuffer.size()};
+      const size_t offset{m_rewriteBuffer.size() - (isRpu ? 0 : trailingRpuSize)};
       const size_t startCodeSize{offset == 0 || isRpu ? 4U : 3U};
       if (m_rewriteBuffer.size() >
               static_cast<size_t>(std::numeric_limits<int>::max()) - startCodeSize ||
@@ -520,8 +517,8 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
                                             std::end(startCode) - startCodeSize,
                                             std::end(startCode))};
       m_rewriteBuffer.insert(pos + startCodeSize, bufferToWrite, bufferToWrite + finalNalSize);
-      if (rpuOffset && !isRpu)
-        *rpuOffset += startCodeSize + finalNalSize;
+      if (isRpu)
+        trailingRpuSize += startCodeSize + finalNalSize;
     }
 
 #ifdef HAVE_LIBDOVI
