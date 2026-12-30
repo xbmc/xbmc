@@ -851,8 +851,8 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
                        static_cast<float>(res.iHeight) * m_fZoom, maxWidth, maxHeight);
         m_reloadAsSRGB[pic] = true;
         m_sRGBReloadSlide[pic] = slide;
-        m_pBackgroundLoader->LoadPic(pic, slide, GetPicturePath(m_slides.at(slide).get()), maxWidth,
-                                     maxHeight, false, false);
+        m_pBackgroundLoader->LoadPic(pic, slide, m_picturePath[pic], maxWidth, maxHeight, false,
+                                     false);
         break;
       }
     }
@@ -1662,6 +1662,7 @@ void CGUIWindowSlideShow::OnLoadPic(int iPic,
     m_Image[iPic]->SetOriginalSize(pTexture->GetOriginalWidth(), pTexture->GetOriginalHeight(),
                                    bFullSize);
     m_Image[iPic]->SetTexture(iSlideNumber, std::move(pTexture), GetDisplayEffect(iSlideNumber));
+    m_picturePath[iPic] = strFileName;
     if (gainMap)
       m_Image[iPic]->SetGainMap(std::move(gainMap), gainMapParams);
 
