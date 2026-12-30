@@ -1791,7 +1791,29 @@ CVideoInfoScanner::~CVideoInfoScanner()
       if (m_movieInPlace < 0)
       {
         ApplyEdition(pItem, editionFromFilename);
+        const CFileItem unresolved{*pItem};
         ResolveBlurayPlaylist(pItem, blurayItems);
+
+        // An extra stays one, also while a refresh has yet to give it back to its movie, unless an
+        // nfo that adds to the scraper's details names its playlist for the movie
+        const int playlist{unresolved.GetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
+        if (erase_if(blurayItems,
+                     [this, playlist](const std::shared_ptr<CFileItem>& item)
+                     {
+                       return URIUtils::GetBlurayPlaylistFromPath(item->GetDynPath()) != playlist &&
+                              m_database.GetVideoVersionInfo(item->GetDynPath())
+                                  .IsAsset(VideoAssetType::EXTRA);
+                     }) > 0)
+        {
+          if (!blurayItems.IsEmpty())
+            *pItem = *blurayItems[0];
+          else if (!m_refreshedFile.empty())
+          {
+            // As it was before it was given the duration and streams of the extra
+            *pItem = unresolved;
+            pItem->SetDynPath(m_refreshedFile);
+          }
+        }
       }
       else
         StayOnFile(*pItem, isDiscStored);

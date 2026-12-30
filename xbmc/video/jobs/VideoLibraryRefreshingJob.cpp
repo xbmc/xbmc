@@ -981,6 +981,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     scanner.DeferMovieExtras();
     scanner.UseScrapers(scrapers);
     scanner.LookUpBy(uniqueIDs);
+    if (removed && scraper->Content() == ADDON::ContentType::MOVIES)
+      scanner.SetRefreshedFile(m_item->GetVideoInfoTag()->m_strFileNameAndPath);
     if (inPlace)
       scanner.RefreshInPlace(origDbId);
     // Other movies on the same discs that were watched, which keep that. An nfo can give one a play
