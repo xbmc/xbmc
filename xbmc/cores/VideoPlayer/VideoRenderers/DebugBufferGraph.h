@@ -31,7 +31,7 @@ public:
   struct ShownElsewhere
   {
     bool avDifference;
-    bool cacheLevel;
+    bool cacheFill; //!< in percent and bytes
     bool frameRate;
   };
 

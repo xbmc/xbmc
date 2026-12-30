@@ -410,7 +410,7 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
     m_syncGraph.Update(info.audioSync, info.vsyncState);
   m_showNetworkGraph = advancedSettings->m_videoDebugNetworkGraph;
   if (m_showNetworkGraph)
-    m_networkGraph.Update(info.networkState, info.cacheLevel);
+    m_networkGraph.Update(info.networkState, info.cacheLevel, info.cacheBytes);
   m_showBufferGraph = advancedSettings->m_videoDebugBufferGraph;
   if (m_showBufferGraph)
     m_bufferGraph.Update(info,

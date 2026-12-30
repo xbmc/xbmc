@@ -35,6 +35,7 @@ constexpr float TIGHT = 2.0f;
 
 void CDebugNetworkGraph::Update(const DEBUG_INFO_NETWORK& network,
                                 double cacheLevel,
+                                int64_t cacheBytes,
                                 Clock::time_point now)
 {
   if (!network.cached)
@@ -60,6 +61,7 @@ void CDebugNetworkGraph::Update(const DEBUG_INFO_NETWORK& network,
   m_nextSample = KODI::DEBUG_INTERVAL::Next(m_nextSample, now, SAMPLE_INTERVAL);
 
   m_fileRate = static_cast<float>(network.fileRate * 8 / 1e6);
+  m_cacheBytes = cacheBytes;
   // A stalled source has no measurement until it delivers again
   const double rate = network.stalledSeconds > 0.0 ? 0.0 : network.rate;
   m_history.push_back({static_cast<float>(std::clamp(cacheLevel, 0.0, 1.0)),
@@ -76,9 +78,9 @@ CSize CDebugNetworkGraph::Prepare(float scale, const DebugTimeAxis& axis, float 
   return m_plot.Prepare(scale, axis, maxHeight, CDebugCanvas::PLOT_HEIGHT, m_changed,
                         [this]() -> CDebugPlot::DrawFunction
                         {
-                          return [history = m_history,
-                                  fileRate = m_fileRate](CDebugPlot::Canvas& canvas)
-                          { Draw(canvas, history, fileRate); };
+                          return [history = m_history, fileRate = m_fileRate,
+                                  cacheBytes = m_cacheBytes](CDebugPlot::Canvas& canvas)
+                          { Draw(canvas, history, fileRate, cacheBytes); };
                         });
 }
 
@@ -93,13 +95,17 @@ void CDebugNetworkGraph::Reset()
 
 void CDebugNetworkGraph::Draw(CDebugPlot::Canvas& canvas,
                               const std::vector<Sample>& history,
-                              float fileRate)
+                              float fileRate,
+                              int64_t cacheBytes)
 {
   // What the file needs of what the source can deliver, as the speed alone looks like traffic
   const float rate = history.back().rate;
-  canvas.Header(StringUtils::Format("Cache {:.0f}%", history.back().level * 100),
-                fileRate > 0.0f ? StringUtils::Format("{:.0f} of {:.0f} Mb/s", fileRate, rate)
-                                : StringUtils::Format("{:.0f} Mb/s", rate));
+  std::string cache = StringUtils::Format("Cache {:.0f}%", history.back().level * 100);
+  if (cacheBytes >= 0)
+    cache += "  " + StringUtils::SizeToString(cacheBytes);
+  canvas.Header(cache, fileRate > 0.0f
+                           ? StringUtils::Format("{:.0f} of {:.0f} Mb/s", fileRate, rate)
+                           : StringUtils::Format("{:.0f} Mb/s", rate));
   canvas.Plot(0.0f, CDebugCanvas::PLOT_HEIGHT);
   const size_t first = canvas.First(history.size());
 

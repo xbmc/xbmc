@@ -30,8 +30,10 @@ public:
 
   //! Take a sample if the last one is a second old. Call while the graphic is shown.
   //! cacheLevel: 0 to 1
+  //! cacheBytes: negative if not known
   void Update(const DEBUG_INFO_NETWORK& network,
               double cacheLevel,
+              int64_t cacheBytes,
               Clock::time_point now = Clock::now());
   //! See CDebugPlot::Prepare(), empty if there is nothing to show, e.g. without a file cache
   CSize Prepare(float scale, const DebugTimeAxis& axis, float maxHeight);
@@ -48,12 +50,16 @@ private:
     uint8_t events; //!< KODI::DEBUG_EVENTS in this second
   };
   //! Runs on the draw thread
-  static void Draw(CDebugPlot::Canvas& canvas, const std::vector<Sample>& history, float fileRate);
+  static void Draw(CDebugPlot::Canvas& canvas,
+                   const std::vector<Sample>& history,
+                   float fileRate,
+                   int64_t cacheBytes);
 
   CDebugPlot m_plot;
   Clock::time_point m_lastSample;
   Clock::time_point m_nextSample;
   std::vector<Sample> m_history; //!< oldest first, at most one minute
   float m_fileRate{0.0f}; //!< in Mb/s, 0 if not known
+  int64_t m_cacheBytes{-1};
   bool m_changed{false};
 };

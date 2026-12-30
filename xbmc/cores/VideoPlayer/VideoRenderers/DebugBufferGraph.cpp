@@ -103,11 +103,11 @@ void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhe
     m_text.cache = "-";
   else
   {
-    if (!elsewhere.cacheLevel)
-      m_text.cache = StringUtils::Format("{:.0f}%  ", info.cacheLevel * 100);
+    if (!elsewhere.cacheFill)
+      m_text.cache = StringUtils::Format("{:.0f}%  {}  ", info.cacheLevel * 100,
+                                         StringUtils::SizeToString(info.cacheBytes));
     m_text.cache +=
-        StringUtils::Format("{}  {:.1f} s  at {:.2f}%", StringUtils::SizeToString(info.cacheBytes),
-                            info.cacheTime, info.cacheOffset * 100);
+        StringUtils::Format("{:.1f} s  at {:.2f}%", info.cacheTime, info.cacheOffset * 100);
   }
   m_changed = true;
 }
