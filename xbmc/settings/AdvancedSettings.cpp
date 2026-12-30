@@ -767,8 +767,9 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
                       20, 80);
     XMLUtils::GetBoolean(pElement, "allowmultichannelfloat", m_AllowMultiChannelFloat);
     XMLUtils::GetBoolean(pElement, "superviseaudiodelay", m_superviseAudioDelay);
-    // Limit the time to stay under 1000 ms as this is a fixed timeout in ActiveAE's
-    // state machine timeout to get from unconfigured to configured
+    // Limited to 750 ms because CActiveAE::FlushStream, which a seek uses, gives up after 1 s,
+    // and a flush has to wait while the sink is being opened. When a device fails to open,
+    // the first listed device is tried and this wait runs again, which can exceed that 1 s.
     XMLUtils::GetInt(pElement, "recoverytime", m_recoveryTime, 0, 750);
   }
 
