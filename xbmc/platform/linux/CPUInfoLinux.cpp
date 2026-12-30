@@ -352,8 +352,8 @@ int CCPUInfoLinux::GetUsedPercentage()
     auto idleTime = data.GetIdleTime() - core.m_idleTime;
     auto totalTime = data.GetTotalTime() - core.m_totalTime;
 
-    // A core that comes back can have the times it left with
-    if (totalTime > 0)
+    // A core that comes back can have the times it left with, or lower ones
+    if (data.GetTotalTime() > core.m_totalTime)
       core.m_usagePercent = activeTime * 100.0 / totalTime;
 
     core.m_activeTime += activeTime;
