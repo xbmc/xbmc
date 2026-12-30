@@ -242,6 +242,9 @@ void CApplicationStackHelper::GetStackPartAndOptions(CFileItem& item,
   // Find stack part at this absolute time
   if (!updated)
   {
+    if (m_knownStackParts == m_originalStackItems.Size())
+      start = std::chrono::milliseconds(
+          CUtil::ClampStackTimeMs(start.count(), m_stackTotalTime.count()));
     m_currentStackPosition = GetStackPartNumberAtTime(start);
 
     // Disc stack parts beyond those already played have no times, so use the requested part

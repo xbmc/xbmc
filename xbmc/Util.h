@@ -278,6 +278,12 @@ public:
         std::nextafter(seconds * 1000.0, std::numeric_limits<double>::infinity()));
   }
 
+  // Stack part end times are exclusive. Keep the last millisecond in the last part.
+  static int64_t ClampStackTimeMs(int64_t timeMs, int64_t totalMs)
+  {
+    return totalMs > 0 && timeMs >= totalMs ? totalMs - 1 : timeMs;
+  }
+
   static int64_t ConvertSecsToMilliSecs(double secs) { return static_cast<int64_t>(secs * 1000); }
   static double ConvertMilliSecsToSecs(int64_t offset) { return offset / 1000.0; }
   static int64_t ConvertMilliSecsToSecsInt(int64_t offset) { return offset / 1000; }

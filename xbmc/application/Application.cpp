@@ -2621,9 +2621,8 @@ void CApplication::SeekTime( double dTime )
     const auto timeMs = CUtil::ConvertSeekTimeToMs(dTime);
     if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
     {
-      // Stack part end times are exclusive. Keep a seek to the end in the last part.
       const auto totalMs = stackHelper->GetStackTotalTime().count();
-      const auto stackMs = totalMs > 0 && timeMs >= totalMs ? totalMs - 1 : timeMs;
+      const auto stackMs = CUtil::ClampStackTimeMs(timeMs, totalMs);
       int partNumberToPlay =
           stackHelper->GetStackPartNumberAtTime(std::chrono::milliseconds(stackMs));
       uint64_t startOfNewFile = stackHelper->GetStackPartStartTime(partNumberToPlay).count();

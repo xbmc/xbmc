@@ -474,8 +474,9 @@ std::optional<std::tuple<int64_t, unsigned int>> GetStackResumeOffsetAndPartNumb
       int64_t offset{CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)};
       unsigned int partNumber{1};
       std::vector<std::chrono::milliseconds> times;
-      if (LIBRARY::GetStackTimes(path, times))
+      if (LIBRARY::GetStackTimes(path, times) && !times.empty())
       {
+        offset = CUtil::ClampStackTimeMs(offset, times.back().count());
         // Look backwards through the parts to find the part we are in
         const auto index{std::ranges::distance(
             std::ranges::find_if(times | std::views::reverse, [offset](auto t)
@@ -514,7 +515,8 @@ int64_t GetStackPartResumeOffset(const CFileItem& item, unsigned int partNumber)
       if (LIBRARY::GetStackTimes(path, times) && partNumber <= times.size())
       {
         offset = 0;
-        const int64_t offsetToCheck{CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)};
+        const int64_t offsetToCheck{CUtil::ClampStackTimeMs(
+            CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds), times.back().count())};
         const uint64_t partBegin{
             partNumber == 1 ? 0 : static_cast<uint64_t>(times[partNumber - 2].count())};
         const uint64_t partEnd{static_cast<uint64_t>(times[partNumber - 1].count())};

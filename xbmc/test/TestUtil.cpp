@@ -60,6 +60,15 @@ TEST(TestUtil, ConvertSeekTimeToMs)
   EXPECT_EQ(64105, CUtil::ConvertSeekTimeToMs(64.105708));
 }
 
+TEST(TestUtil, ClampStackTimeMs)
+{
+  EXPECT_EQ(60000, CUtil::ClampStackTimeMs(60000, 128046));
+  EXPECT_EQ(128045, CUtil::ClampStackTimeMs(128045, 128046));
+  EXPECT_EQ(128045, CUtil::ClampStackTimeMs(128046, 128046));
+  EXPECT_EQ(128045, CUtil::ClampStackTimeMs(128047, 128046));
+  EXPECT_EQ(128046, CUtil::ClampStackTimeMs(128046, 0));
+}
+
 TEST(TestUtil, GetQualifiedFilename)
 {
   std::string file = "../foo";
