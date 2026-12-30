@@ -10,6 +10,8 @@
 
 #include "cores/VideoPlayer/VideoRenderers/BaseRenderer.h"
 
+#include <atomic>
+
 class CVideoBuffer;
 class CVideoLayerBridgeDRMPRIME;
 
@@ -34,6 +36,7 @@ public:
   bool IsGuiLayer() override { return false; }
   bool CaptureVideoFrame(const KODI::RENDERING::CAPTURE::CaptureSpec& spec,
                          KODI::RENDERING::CAPTURE::CaptureResult& result) override;
+  bool CompositeVideoCapture(KODI::RENDERING::CAPTURE::CaptureResult& result) override;
   CRenderInfo GetRenderInfo() override;
   void Update() override;
   void RenderUpdate(
@@ -53,9 +56,12 @@ protected:
 private:
   bool m_bConfigured = false;
   int m_iLastRenderBuffer = -1;
+  uint32_t m_drmFormat = 0;
+  uint64_t m_drmModifier = 0;
   CRect m_planeDestRect;
 
   std::shared_ptr<CVideoLayerBridgeDRMPRIME> m_videoLayerBridge;
+  std::atomic<bool> m_planeRefused{false};
 
   struct BUFFER
   {

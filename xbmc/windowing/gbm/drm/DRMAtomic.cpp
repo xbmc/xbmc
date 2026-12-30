@@ -31,11 +31,7 @@ using namespace KODI::WINDOWING::GBM;
 
 void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer)
 {
-  // Declared at function scope so the blob outlives drmModeAtomicCommit.
-  // DRM requires the blob to remain alive for the duration of the commit;
-  // destroying it before the commit returns leaves the atomic request
-  // referencing an invalid id and the kernel rejects with EINVAL.
-  CDRMPropertyBlob modeBlob;
+  m_videoPlaneRefused = false;
 
   if (m_old_crtc != nullptr)
   {
@@ -78,11 +74,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     if (!AddProperty(m_connector, "CRTC_ID", m_crtc->GetCrtcId()))
       return;
 
-    modeBlob = CDRMPropertyBlob(m_fd, m_mode, sizeof(*m_mode));
-    if (!modeBlob.IsValid())
-      return;
-
-    if (!AddProperty(m_crtc, "MODE_ID", modeBlob.Get()))
+    auto modeBlob = std::make_shared<CDRMPropertyBlob>(m_fd, m_mode, sizeof(*m_mode));
+    if (!AddBlobProperty(m_crtc, "MODE_ID", modeBlob))
       return;
 
     if (!AddProperty(m_crtc, "ACTIVE", m_active ? 1 : 0))
@@ -107,12 +100,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     AddProperty(outputPlane, "CRTC_Y", 0);
     AddProperty(outputPlane, "CRTC_W", m_mode->hdisplay);
     AddProperty(outputPlane, "CRTC_H", m_mode->vdisplay);
-
-    if (m_inFenceFd != -1)
-    {
-      AddProperty(m_crtc, "OUT_FENCE_PTR", reinterpret_cast<uint64_t>(&m_outFenceFd));
-      AddProperty(outputPlane, "IN_FENCE_FD", m_inFenceFd);
-    }
+    AddFences(outputPlane);
   }
   //! @todo Reaching out to the window manager and application player
   //! singletons from inside the DRM layer is a layering violation. The
@@ -142,19 +130,38 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
                "request",
                strerror(errno));
 
-    auto oldRequest = m_atomicRequestQueue.front().get();
-    CDRMAtomicRequest::LogAtomicDiff(m_req, oldRequest);
-    m_req = oldRequest;
+    if (videoLayer && m_video_plane)
+      m_videoPlaneRefused = PassesWithout(m_video_plane, flags);
+
+    ret = UseLastRequest() ? 0 : -1;
 
     // update the old atomic request with the new fb id to avoid tearing
-    if (rendered)
+    if (ret == 0 && rendered)
+    {
       AddProperty(outputPlane, "FB_ID", fb_id);
+      AddProperty(outputPlane, "CRTC_ID", m_crtc->GetCrtcId());
+      AddProperty(outputPlane, "SRC_X", 0);
+      AddProperty(outputPlane, "SRC_Y", 0);
+      AddProperty(outputPlane, "SRC_W", m_width << 16);
+      AddProperty(outputPlane, "SRC_H", m_height << 16);
+      AddProperty(outputPlane, "CRTC_X", 0);
+      AddProperty(outputPlane, "CRTC_Y", 0);
+      AddProperty(outputPlane, "CRTC_W", m_mode->hdisplay);
+      AddProperty(outputPlane, "CRTC_H", m_mode->vdisplay);
+      AddFences(outputPlane);
+    }
   }
 
-  ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags, nullptr);
+  if (ret == 0)
+  {
+    ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags, nullptr);
+    if (ret < 0)
+      CLog::LogF(LOGERROR, "atomic commit failed: {}", strerror(errno));
+  }
+
+  // a failed request is not kept, so a fallback the kernel refused is not tried again
   if (ret < 0)
   {
-    CLog::LogF(LOGERROR, "atomic commit failed: {}", strerror(errno));
     m_atomicRequestQueue.pop_back();
   }
   else
@@ -173,7 +180,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     if (rendered)
       m_flipFailed = false;
 
-    if (m_atomicRequestQueue.size() > 1)
+    while (m_atomicRequestQueue.size() > 1)
       m_atomicRequestQueue.pop_front();
   }
 
@@ -185,6 +192,32 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
   m_atomicRequestQueue.emplace_back(std::make_unique<CDRMAtomicRequest>());
   m_req = m_atomicRequestQueue.back().get();
+}
+
+bool CDRMAtomic::UseLastRequest()
+{
+  if (m_atomicRequestQueue.size() < 2)
+    return false;
+
+  auto lastRequest = m_atomicRequestQueue.front().get();
+  CDRMAtomicRequest::LogAtomicDiff(m_req, lastRequest);
+
+  m_atomicRequestQueue.pop_back();
+  m_req = lastRequest;
+
+  // the fences of the frame it was committed with are closed by now
+  m_req->RemoveProperty("IN_FENCE_FD");
+  m_req->RemoveProperty("OUT_FENCE_PTR");
+  return true;
+}
+
+void CDRMAtomic::AddFences(CDRMPlane* plane)
+{
+  if (m_inFenceFd == -1)
+    return;
+
+  AddProperty(m_crtc, "OUT_FENCE_PTR", reinterpret_cast<uint64_t>(&m_outFenceFd));
+  AddProperty(plane, "IN_FENCE_FD", m_inFenceFd);
 }
 
 void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async)
@@ -375,6 +408,26 @@ bool CDRMAtomic::CommitProperty(CDRMObject* object, const char* name, uint64_t v
   return true;
 }
 
+bool CDRMAtomic::TestProperties(CDRMObject* object,
+                                const std::vector<std::pair<const char*, uint64_t>>& properties)
+{
+  CDRMAtomicRequest request;
+  for (const auto& [name, value] : properties)
+    if (!request.AddProperty(object, name, value))
+      return false;
+
+  return drmModeAtomicCommit(m_fd, request.Get(), DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0;
+}
+
+bool CDRMAtomic::PassesWithout(CDRMObject* object, int flags)
+{
+  CDRMAtomicRequest request;
+  if (!request.CopyWithout(*m_req, object))
+    return false;
+
+  return drmModeAtomicCommit(m_fd, request.Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0;
+}
+
 CDRMAtomic::CDRMAtomicRequest::CDRMAtomicRequest() : m_atomicRequest(drmModeAtomicAlloc())
 {
 }
@@ -387,12 +440,49 @@ bool CDRMAtomic::CDRMAtomicRequest::AddProperty(CDRMObject* object,
   if (propertyId == 0)
     return false;
 
+  return AddItem(object, propertyId, value);
+}
+
+bool CDRMAtomic::CDRMAtomicRequest::AddItem(CDRMObject* object, uint32_t propertyId, uint64_t value)
+{
   int ret = drmModeAtomicAddProperty(m_atomicRequest.get(), object->GetId(), propertyId, value);
   if (ret < 0)
     return false;
 
   m_atomicRequestItems[object][propertyId] = value;
   return true;
+}
+
+bool CDRMAtomic::CDRMAtomicRequest::CopyWithout(const CDRMAtomicRequest& source, CDRMObject* object)
+{
+  if (!source.m_atomicRequestItems.contains(object))
+    return false;
+
+  for (const auto& [other, properties] : source.m_atomicRequestItems)
+  {
+    if (other == object)
+      continue;
+
+    for (const auto& [propertyId, value] : properties)
+      if (!AddItem(other, propertyId, value))
+        return false;
+  }
+
+  return true;
+}
+
+void CDRMAtomic::CDRMAtomicRequest::RemoveProperty(const char* name)
+{
+  for (auto& [object, properties] : m_atomicRequestItems)
+    properties.erase(object->GetPropertyId(name));
+
+  // a libdrm request only grows, so it is built again from what is left
+  m_atomicRequest.reset(drmModeAtomicAlloc());
+  for (const auto& [object, properties] : m_atomicRequestItems)
+  {
+    for (const auto& [propertyId, value] : properties)
+      drmModeAtomicAddProperty(m_atomicRequest.get(), object->GetId(), propertyId, value);
+  }
 }
 
 void CDRMAtomic::CDRMAtomicRequest::CacheProperties()
