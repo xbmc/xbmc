@@ -136,6 +136,11 @@ typedef struct SScanSettings
      */
     void DeferMovieExtras() { m_deferMovieExtras = true; }
 
+    /*! \brief The file of the movie that RetrieveVideoInfo() adds again, which it stays on when its
+     disc offers no playlist but those of extras
+     */
+    void SetRefreshedFile(const std::string& file) { m_refreshedFile = file; }
+
     /*! \brief The paths of the videos RetrieveVideoInfo() added, or added again to their movie */
     std::vector<std::string> GetAddedPaths() const
     {
@@ -436,6 +441,9 @@ typedef struct SScanSettings
 
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
+
+    //! The file given to SetRefreshedFile()
+    std::string m_refreshedFile;
 
     //! The movie given to RefreshInPlace()
     int m_movieInPlace{-1};

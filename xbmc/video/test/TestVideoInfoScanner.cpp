@@ -3486,6 +3486,149 @@ TEST_F(TestVideoInfoScanner, ARefreshedStackOfDiscsTakesTheFileOfItsOwnVersionOr
     ASSERT_TRUE(m_db.DeleteMovie(tag.m_iDbId));
   }
 }
+
+// Without grouping similar videos a disc offers its main playlist alone. Where that is an extra of
+// the movie it stays one, and the movie stays where it was.
+TEST_F(TestVideoInfoScanner, ARefreshKeepsAMovieWhoseExtraIsOnTheMainPlaylist)
+{
+  UseTestScraper();
+  FilmFound();
+  for (const int playlist : {-1, 801})
+  {
+    SCOPED_TRACE(playlist);
+    const std::string disc{
+        BlurayRipOfPlaylist(Folder(m_root, "Film " + std::to_string(playlist)), 800)};
+    const std::string film{playlist < 0 ? disc : URIUtils::GetBlurayPlaylistPath(disc, playlist)};
+    const int idFilm{AddFilm(film)};
+    ASSERT_GT(idFilm, 0);
+    CFileItem extra{URIUtils::GetBlurayPlaylistPath(disc, 800), false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::EXTRA, extra));
+    CVideoInfoTag listed;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+    ASSERT_TRUE(Refresh(listed));
+
+    ASSERT_EQ(1, CountMovies());
+    const int idRefreshed{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idRefreshed));
+    EXPECT_EQ(film, tag.m_strFileNameAndPath);
+    const VideoAssetInfo asset{m_db.GetVideoVersionInfo(extra.GetPath())};
+    EXPECT_TRUE(asset.IsAsset(VideoAssetType::EXTRA));
+    EXPECT_EQ(idRefreshed, asset.m_idMedia);
+    ASSERT_TRUE(m_db.DeleteMovie(idRefreshed));
+  }
+}
+
+// An nfo that adds to what the scraper finds can name a playlist for the movie: that of the extra,
+// which becomes the movie's own file, or another
+TEST_F(TestVideoInfoScanner, ARefreshedMovieIsOnThePlaylistOfItsOverrideNfoBesideAnExtra)
+{
+  UseTestScraper();
+  FilmFound();
+  for (const int playlist : {800, 802})
+  {
+    SCOPED_TRACE(playlist);
+    const std::string disc{
+        BlurayRipOfPlaylist(Folder(m_root, "Film " + std::to_string(playlist)), 800)};
+    File(URIUtils::GetDirectory(disc), "index.nfo",
+         "<movie override=\"true\"><title>New</title><playlist>" + std::to_string(playlist) +
+             "</playlist></movie>");
+    const int idFilm{AddFilm(URIUtils::GetBlurayPlaylistPath(disc, 801))};
+    ASSERT_GT(idFilm, 0);
+    CFileItem extra{URIUtils::GetBlurayPlaylistPath(disc, 800), false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::EXTRA, extra));
+    CVideoInfoTag listed;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+    ASSERT_TRUE(Refresh(listed));
+
+    ASSERT_EQ(1, CountMovies());
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+    EXPECT_EQ("New", tag.m_strTitle);
+    EXPECT_EQ(URIUtils::GetBlurayPlaylistPath(disc, playlist), tag.m_strFileNameAndPath);
+    const VideoAssetInfo asset{m_db.GetVideoVersionInfo(extra.GetPath())};
+    EXPECT_EQ(playlist == 800 ? VideoAssetType::VERSION : VideoAssetType::EXTRA, asset.m_assetType);
+    EXPECT_EQ(tag.m_iDbId, asset.m_idMedia);
+    ASSERT_TRUE(m_db.DeleteMovie(tag.m_iDbId));
+  }
+}
+
+// Nor does the movie take the duration of that extra, which is an hour
+TEST_F(TestVideoInfoScanner, ARefreshedMovieKeepsItsDurationBesideAnExtraOnTheMainPlaylist)
+{
+  static constexpr const char* DETAILS{
+      R"(<details><title>Film</title><runtime>50</runtime></details>)"};
+  UseTestScraper();
+  Found("Film");
+  Details("Film", DETAILS);
+  Page("tmdb-100", DETAILS);
+  const std::string disc{BlurayRipOfPlaylist(Folder(m_root, "Film (2010)"), 800)};
+  const int idFilm{AddFilm(disc)};
+  ASSERT_GT(idFilm, 0);
+  CFileItem extra{URIUtils::GetBlurayPlaylistPath(disc, 800), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::EXTRA, extra));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, m_db.GetSingleValueInt("SELECT idMovie FROM movie")));
+  EXPECT_EQ(disc, tag.m_strFileNameAndPath);
+  EXPECT_EQ(50U * 60U, tag.GetDuration());
+}
+
+// The disc offers another playlist beside that extra, which becomes a version of a similar movie
+TEST_F(TestVideoInfoScanner, ARefreshedMovieWhoseOtherPlaylistJoinsAnotherKeepsItsExtra)
+{
+  UseTestScraper();
+  GroupSimilarVideosAutomatically();
+  FilmFound();
+  const std::string disc{BlurayRipOfPlaylist(Folder(m_root, "Film (2010)"), 800)};
+  XFILE::PlaylistMap playlists;
+  XFILE::ClipMap clips;
+  CFileItemList titles;
+  for (const auto& [playlist, duration] :
+       {std::pair{800U, std::chrono::minutes{60}}, std::pair{801U, std::chrono::minutes{50}}})
+  {
+    playlists[playlist].playlist = playlist;
+    playlists[playlist].duration = duration;
+    playlists[playlist].clips = {playlist};
+    clips[playlist] = {.duration = duration, .playlists = {playlist}};
+    titles.Add(std::make_shared<CFileItem>(
+        URIUtils::GetBlurayPlaylistPath(disc, static_cast<int>(playlist)), false));
+  }
+  CServiceBroker::GetBlurayDiscCache()->SetMaps(CURL{titles[0]->GetPath()}.GetHostName(), playlists,
+                                                clips, titles);
+  const int idOther{AddFilm(File(Folder(m_root, "Film Extended (2010)"), "Film.mkv"))};
+  ASSERT_GT(idOther, 0);
+  const int idFilm{AddFilm(disc)};
+  ASSERT_GT(idFilm, 0);
+  CFileItem extra{titles[0]->GetPath(), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::EXTRA, extra));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+  // The version added doesn't take the place of the other movie's own file
+  const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
+  const bool newIsDefault{settings->GetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT)};
+  settings->SetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT, false);
+  const bool refreshed{Refresh(listed)};
+  settings->SetBool(CSettings::SETTING_VIDEOLIBRARY_NEWVERSIONSAREDEFAULT, newIsDefault);
+  ASSERT_TRUE(refreshed);
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(idOther, m_db.GetVideoVersionInfo(titles[1]->GetPath()).m_idMedia);
+  const VideoAssetInfo asset{m_db.GetVideoVersionInfo(extra.GetPath())};
+  EXPECT_TRUE(asset.IsAsset(VideoAssetType::EXTRA));
+  EXPECT_EQ(idOther, asset.m_idMedia);
+}
 #endif
 
 // The disc of the default version is no other file, so an item opened in the file view is still
