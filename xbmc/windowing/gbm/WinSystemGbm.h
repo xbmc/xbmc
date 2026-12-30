@@ -13,6 +13,7 @@
 #include "drm/DRMUtils.h"
 #include "messaging/ApplicationMessenger.h"
 #include "settings/lib/ISettingCallback.h"
+#include "settings/lib/ISettingsHandler.h"
 #include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 #include "utils/DisplayInfo.h"
@@ -40,14 +41,17 @@ namespace WINDOWING
 namespace GBM
 {
 
-enum class ColorRange
+//! Value of the DRM connector property "Broadcast RGB". This only controls what the driver does
+//! to the pixels it is given. Whether Kodi itself renders limited range (16-235) is the separate
+//! "videoscreen.limitedrange" setting.
+enum class BroadcastRgb
 {
-  AUTO = 0, //!< leave it to the graphics driver
-  FULL = 1, //!< output full range (0-255) and signal it
-  LIMITED = 2, //!< output limited range (16-235) and signal it
+  AUTO = 0, //!< driver default, unless limited range is enabled
+  FULL = 1, //!< driver passes the pixels through untouched
+  LIMITED = 2, //!< driver compresses 0-255 to 16-235
 };
 
-class CWinSystemGbm : public CWinSystemBase, public ISettingCallback
+class CWinSystemGbm : public CWinSystemBase, public ISettingCallback, public ISettingsHandler
 {
 public:
   CWinSystemGbm();
@@ -67,8 +71,11 @@ public:
   void UpdateResolutions() override;
 
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
+  void OnSettingsLoaded() override;
 
   bool UseLimitedColor() override;
+  //! Set by the renderer that scans video out on its own plane, for as long as it exists
+  void SetDirectToPlaneActive(bool active);
 
   bool Hide() override;
   bool Show(bool raise = true) override;
@@ -130,25 +137,37 @@ private:
   void UpdateContentType();
   void ResetContentType();
   static void ApplyLimitGuiSize(void* userptr);
-  static void ApplyColorRangeSetting(void* userptr);
+  static void ApplyBroadcastRgbSetting(void* userptr);
 
   KODI::MESSAGING::ThreadMessageCallback m_limitGuiSizeCallback{ApplyLimitGuiSize, this};
-  KODI::MESSAGING::ThreadMessageCallback m_colorRangeCallback{ApplyColorRangeSetting, this};
+  KODI::MESSAGING::ThreadMessageCallback m_broadcastRgbCallback{ApplyBroadcastRgbSetting, this};
 
   void ApplyBroadcastRange(bool retry = false);
   void RetryBroadcastRange();
+  //! Put "Broadcast RGB" back to what it was before Kodi first set it
+  void RestoreBroadcastRange();
   void ReturnPlanesToGui();
 
-  ColorRange GetColorRange() const;
+  BroadcastRgb GetBroadcastRgb() const;
+  //! True if the connector has a "Broadcast RGB" property that can be written
+  bool CanSetBroadcastRgb() const;
+  //! Kodi is meant to render limited range itself
+  bool IsKodiLimitedRange() const;
+  //! Limited range is enabled, but the driver compresses instead of Kodi: with "Broadcast RGB" on
+  //! Auto while Direct to plane is the chosen PRIME render method or a video still uses it. Kodi
+  //! does not convert that video plane, so the driver has to handle both planes alike, which needs
+  //! a writable "Broadcast RGB"
+  bool IsDriverLimitedForDirectToPlane() const;
+  //! Move a "videoscreen.colorrange" saved by an earlier build to the settings that replace it.
+  //! A saved "Limited" is kept while the display cannot take it as "Broadcast RGB"
+  void MigrateColorRangeSetting();
+  //! Drop a kept "videoscreen.colorrange" once the user changes a setting that replaces it
+  void EndColorRangeMigration();
 
-  void MigrateLimitedRangeSetting();
+  std::atomic<int> m_broadcastRgb{static_cast<int>(BroadcastRgb::AUTO)};
+  std::optional<uint64_t> m_originalBroadcastRgb;
 
-  void UpdateDriverLimitedRange();
-
-  std::atomic<int> m_colorRange{static_cast<int>(ColorRange::AUTO)};
-
-  //! True while "Broadcast RGB" is committed as "Limited 16:235"
-  std::atomic<bool> m_driverLimitedRange{false};
+  std::atomic<bool> m_directToPlaneActive{false};
 
   bool m_migratingColorRange{false};
 
