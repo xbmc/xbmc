@@ -26019,7 +26019,7 @@ msgstr ""
 #. Help text for setting "Graphics: time shown" of label #39808
 #: system/settings/settings.xml
 msgctxt "#39809"
-msgid "How much time the CPU, frame time, A/V sync and network graphics show. They are at most a third of the screen wide, and show less if there is no room for it."
+msgid "How much time the CPU, frame time, A/V sync and network graphics show. They are at most a third of the screen wide, and show less if there is no room for it, or more if their text needs the width."
 msgstr ""
 
 #. Option of the setting "Graphics: time shown"
