@@ -78,7 +78,6 @@ public:
   int GetVideoBitrate() override;
   void SetSpeed(int iSpeed) override;
   std::string GetContentGeometryInfo() override { return m_liveGeometry.GetDebugInfo(); }
-  bool CanReadPictures() const override { return m_liveGeometry.CanReadPictures(); }
 
   // classes
   CDVDOverlayContainer* m_pOverlayContainer;

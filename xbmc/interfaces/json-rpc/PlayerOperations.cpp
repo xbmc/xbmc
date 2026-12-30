@@ -775,9 +775,9 @@ std::string GetStringFromViewMode(ViewMode viewMode)
 
 void GetNewValueForViewModeParameter(const CVariant &parameter, float stepSize, float minValue, float maxValue, float &result)
 {
-  if (parameter.isDouble())
+  if (parameter.isDouble() || parameter.isInteger())
   {
-    result = parameter.asDouble();
+    result = parameter.asFloat();
   }
   else if (parameter.isString())
   {

@@ -579,7 +579,7 @@
             "$ref": "#/$defs/Optional.Number",
             "minimum": 0.5,
             "maximum": 2.0,
-            "description": "Zoom where 1.0 means 100%. Fails for a video whose picture can be measured."
+            "description": "Zoom where 1.0 means 100%. Fails for a video whose picture can be measured, unless that video already has a zoom."
           }
         ]
       },

@@ -503,9 +503,9 @@ TEST(TestVideoDatabaseContentGeometryMigration, UpgradingFrom154AddsTheTableAndI
 
   CVideoDatabase migrated;
   ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
-            migrated.Connect("MyVideosMigration159", settings, false));
+            migrated.Connect("MyVideosMigration160", settings, false));
 
-  EXPECT_EQ(159, migrated.GetSingleValueInt("SELECT idVersion FROM version"));
+  EXPECT_EQ(160, migrated.GetSingleValueInt("SELECT idVersion FROM version"));
 
   // The zoom of the custom view mode is kept.
   CVideoSettings zoomed;
@@ -553,7 +553,7 @@ TEST(TestVideoDatabaseContentGeometryMigration, UpgradingFrom158AddsANeutralZoom
 
   CVideoDatabase migrated;
   ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
-            migrated.Connect("MyVideosZoom159", settings, false));
+            migrated.Connect("MyVideosZoom160", settings, false));
   CVideoSettings stored;
   ASSERT_TRUE(migrated.GetVideoSettings(1, stored));
   EXPECT_FLOAT_EQ(1.0f, stored.m_CustomZoomAmount);

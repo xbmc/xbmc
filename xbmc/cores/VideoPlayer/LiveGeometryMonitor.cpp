@@ -77,7 +77,8 @@ void CLiveGeometryMonitor::OnStreamOpened()
 
   m_settingsReadMs = 0;
   m_stereoMode.clear();
-  m_readable = true;
+  m_reductionFailed = false;
+  m_processInfo.SetVideoReadable(true);
   m_unreadableLogged = false;
   m_reducedLogged = false;
   SetState("waiting for a frame");
@@ -93,8 +94,9 @@ CRectInt CLiveGeometryMonitor::OnPicture(const VideoPicture& picture,
                                          int speed)
 {
   FrameRef planes;
-  m_readable = CVideoFileGeometry::BuildGeometryFrameRef(picture, hints, planes) ||
-               (picture.videoBuffer && picture.videoBuffer->CanReduceForAnalysis());
+  m_processInfo.SetVideoReadable(
+      CVideoFileGeometry::BuildGeometryFrameRef(picture, hints, planes) ||
+      (!m_reductionFailed && picture.videoBuffer && picture.videoBuffer->CanReduceForAnalysis()));
 
   // Every frame is measured; only the rules are re-read on a cadence.
   const int64_t now = CTimeUtils::MonotonicMs();
@@ -220,6 +222,8 @@ bool CLiveGeometryMonitor::AcquireFrame(const VideoPicture& picture,
     SetState("waiting for the readback");
     return false;
   }
+
+  m_reductionFailed = !reduced;
 
   if (!reduced)
   {

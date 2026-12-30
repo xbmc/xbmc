@@ -136,6 +136,11 @@ void CGUIDialogVideoSettings::OnSettingChanged(const std::shared_ptr<const CSett
   else if (settingId == SETTING_VIDEO_ZOOM || settingId == SETTING_VIDEO_VERTICAL_SHIFT ||
            settingId == SETTING_VIDEO_PIXEL_RATIO || settingId == SETTING_VIDEO_NONLIN_STRETCH)
   {
+    if (m_viewModeChanged)
+    {
+      return;
+    }
+
     CVideoSettings vs = appPlayer->GetVideoSettings();
     if (settingId == SETTING_VIDEO_ZOOM)
       vs.m_CustomZoomAmount =
@@ -147,13 +152,10 @@ void CGUIDialogVideoSettings::OnSettingChanged(const std::shared_ptr<const CSett
     else if (settingId == SETTING_VIDEO_NONLIN_STRETCH)
       vs.m_CustomNonLinStretch = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
 
-    // try changing the view mode to custom. If it already is set to custom
-    // manually call the render manager
-    if (GetSettingsManager()->GetInt(SETTING_VIDEO_VIEW_MODE) != ViewModeCustom)
-      GetSettingsManager()->SetInt(SETTING_VIDEO_VIEW_MODE, ViewModeCustom);
-    else
-      appPlayer->SetRenderViewMode(vs.m_ViewMode, vs.m_CustomZoomAmount, vs.m_CustomPixelRatio,
-                                   vs.m_CustomVerticalShift, vs.m_CustomNonLinStretch);
+    // Applied first, as changing the view mode below sets the controls from the player.
+    appPlayer->SetRenderViewMode(ViewModeCustom, vs.m_CustomZoomAmount, vs.m_CustomPixelRatio,
+                                 vs.m_CustomVerticalShift, vs.m_CustomNonLinStretch);
+    GetSettingsManager()->SetInt(SETTING_VIDEO_VIEW_MODE, ViewModeCustom);
   }
   else if (settingId == SETTING_VIDEO_POSTPROCESS)
   {

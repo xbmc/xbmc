@@ -6604,7 +6604,7 @@ bool CVideoPlayer::Supports(ERENDERFEATURE feature) const
   // Zoom is for a picture that cannot be measured. One already zoomed can always be set back.
   if (feature == ERENDERFEATURE::RENDERFEATURE_ZOOM)
   {
-    return !m_VideoPlayerVideo->CanReadPictures() ||
+    return !m_processInfo->IsVideoReadable() ||
            std::abs(m_processInfo->GetVideoSettings().m_CustomZoomAmount - 1.0f) > 0.001f;
   }
 

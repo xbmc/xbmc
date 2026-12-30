@@ -1595,7 +1595,7 @@ void CVideoDatabase::UpdateTables(int iVersion)
   }
 
   // v157 used to drop the zoom, so only a database that went through it lacks the column
-  if (iVersion == 157 || iVersion == 158)
+  if (iVersion >= 157 && iVersion < 160)
   {
     m_pDS->exec("ALTER TABLE settings ADD ZoomAmount float DEFAULT 1");
   }
@@ -1603,5 +1603,5 @@ void CVideoDatabase::UpdateTables(int iVersion)
 
 int CVideoDatabase::GetSchemaVersion() const
 {
-  return 159;
+  return 160;
 }

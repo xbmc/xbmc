@@ -227,10 +227,10 @@ TEST_F(TestLiveGeometryMonitor, SaysWhetherThePicturesCanBeRead)
 
   TurnLiveDetectionOff();
   OpenStream();
-  EXPECT_TRUE(m_monitor->CanReadPictures()) << "nothing is known yet";
+  EXPECT_TRUE(m_processInfo->IsVideoReadable()) << "nothing is known yet";
 
   Feed(LetterboxedMono());
-  EXPECT_TRUE(m_monitor->CanReadPictures()) << "a software picture";
+  EXPECT_TRUE(m_processInfo->IsVideoReadable()) << "a software picture";
 
   for (const bool reduces : {false, true})
   {
@@ -241,8 +241,34 @@ TEST_F(TestLiveGeometryMonitor, SaysWhetherThePicturesCanBeRead)
     buffer.Acquire();
     picture.videoBuffer = &buffer;
     Feed(picture);
-    EXPECT_EQ(reduces, m_monitor->CanReadPictures());
+    EXPECT_EQ(reduces, m_processInfo->IsVideoReadable());
   }
+}
+
+//! A device that refuses the reduction leaves the pictures unread, whatever the buffer offers.
+TEST_F(TestLiveGeometryMonitor, SaysThePicturesCannotBeReadOnceTheReductionFails)
+{
+  class CRefusingBuffer : public CVideoBuffer
+  {
+  public:
+    CRefusingBuffer() : CVideoBuffer(0) { m_pixFormat = AV_PIX_FMT_D3D11VA_VLD; }
+    bool CanReduceForAnalysis() const override { return true; }
+  };
+
+  CRefusingBuffer buffer;
+  VideoPicture picture;
+  picture.iWidth = 1920;
+  picture.iHeight = 1080;
+  buffer.Acquire();
+  picture.videoBuffer = &buffer;
+
+  OpenStream();
+  Feed(picture);
+  Feed(picture);
+  EXPECT_FALSE(m_processInfo->IsVideoReadable());
+
+  OpenStream();
+  EXPECT_TRUE(m_processInfo->IsVideoReadable()) << "a new stream is judged afresh";
 }
 
 //! The baseline, and the proof that the harness reads a frame at all: a plainly letterboxed
