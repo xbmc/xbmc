@@ -103,6 +103,35 @@ bool CLiveGeometrySelector::GainsPicture(const CRectInt& rect) const
          rect.y2 - base.y2 > floor;
 }
 
+bool CLiveGeometrySelector::Outgrows(const CRectInt& reading, float tolerance) const
+{
+  const CRectInt& base = m_published ? *m_published : m_coded;
+  const auto grows = [this, slack = std::exp(tolerance)](int read, int served)
+  {
+    return static_cast<float>(read) >
+           static_cast<float>(served) * slack + static_cast<float>(m_params.jitterFloor);
+  };
+  return grows(reading.Width(), base.Width()) || grows(reading.Height(), base.Height());
+}
+
+bool CLiveGeometrySelector::Widens(const CRectInt& reading) const
+{
+  if (!GainsPicture(reading))
+    return false;
+
+  // The thinnest bar the detector reports is as wide as what passes for jitter at an edge.
+  const CRectInt& base = m_published ? *m_published : m_coded;
+  const int floor = static_cast<int>(m_params.jitterFloor);
+  if (reading.x1 - base.x1 < floor && reading.y1 - base.y1 < floor &&
+      base.x2 - reading.x2 < floor && base.y2 - reading.y2 < floor)
+    return true;
+
+  // What is served can lie inside the picture by the matching tolerance, so a reading that is
+  // smaller on the other axis has to gain more than that.
+  return Outgrows(reading, m_publishedCorrection != 1.0f ? OTHER_SHAPE_TOLERANCE
+                                                         : CAspectRatioVocabulary::Tolerance());
+}
+
 std::optional<CLiveGeometrySelector::Snapped> CLiveGeometrySelector::Snap(const CRectInt& rect)
 {
   // Judged on the display ratio.
@@ -206,15 +235,41 @@ std::optional<LiveGeometryReading> CLiveGeometrySelector::Feed(const DetectionRe
     return std::nullopt;
   }
 
-  if (LosesPicture(candidate->rect))
+  // A reading in the other SD shape is a different picture even where the edges agree.
+  const bool reshaped = candidate->frameCorrection != m_publishedCorrection &&
+                        !Outgrows(sample.rect, OTHER_SHAPE_TOLERANCE);
+
+  // Losing picture on one axis while gaining it on the other is a wider picture, if the reading
+  // gains more than a dark frame can. Otherwise it has to last like a narrower one.
+  const bool gains = GainsPicture(candidate->rect);
+  if (reshaped || (gains ? !Widens(sample.rect) : LosesPicture(candidate->rect)))
   {
-    if (m_run && SameEdges(m_run->rect, candidate->rect))
+    const auto ratio = [](const CRectInt& rect)
+    { return static_cast<float>(rect.Width()) / static_cast<float>(rect.Height()); };
+
+    // A picture between two neighbouring ratios can read as either one from frame to frame. Each
+    // is within the matching tolerance of its reading, so they are at most twice that apart, and
+    // a little more once rounded to whole pixels.
+    const float matched{candidate->frameCorrection != 1.0f ? OTHER_SHAPE_TOLERANCE
+                                                           : CAspectRatioVocabulary::Tolerance()};
+    const float tolerance{2.0f * matched + 0.01f};
+
+    if (m_run && candidate->frameCorrection == m_run->widest.frameCorrection &&
+        CAspectRatioVocabulary::Distance(ratio(candidate->rect), ratio(m_run->rect)) <= tolerance)
+    {
       ++m_run->frames;
+      if (candidate->rect.Area() > m_run->widest.rect.Area())
+        m_run->widest = *candidate;
+    }
     else
-      m_run = Run{candidate->rect, 1};
+      m_run = Run{candidate->rect, 1, *candidate};
 
     if (m_run->frames < m_params.narrowFrames)
       return std::nullopt;
+
+    // Dark rows can pass for bars, so any one reading may be too narrow.
+    const Snapped widest{m_run->widest};
+    return Publish(widest);
   }
 
   return Publish(*candidate);
