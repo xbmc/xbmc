@@ -332,7 +332,7 @@ bool CPVREpg::Update(time_t start,
     }
   }
 
-  // remove obsolete tags
+  // remove obsolete tags; the container removes them from the database, see RemoveOldEntries
   Cleanup(iPastDays);
 
   bool bGrabSuccess = true;
