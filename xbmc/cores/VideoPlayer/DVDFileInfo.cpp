@@ -873,6 +873,12 @@ bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>
   return retVal;
 }
 
+void CDVDFileInfo::AddExternalSubtitles(CFileItem& item, CStreamDetails streams)
+{
+  ProcessExternalSubtitles(item, streams);
+  item.GetVideoInfoTag()->m_streamDetails = streams;
+}
+
 void CDVDFileInfo::ProcessExternalSubtitles(const CFileItem& item, CStreamDetails& details)
 {
   std::vector<std::string> externalSubtitles;

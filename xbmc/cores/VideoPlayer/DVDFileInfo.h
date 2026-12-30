@@ -51,6 +51,11 @@ public:
   // Probe the files streams and store the info in the VideoInfoTag
   static bool GetFileStreamDetails(CFileItem* pItem);
 
+  /*!
+   * @brief Store streams probed already in an item's tag, with the item's own external subtitles
+   */
+  static void AddExternalSubtitles(CFileItem& item, CStreamDetails streams);
+
   static bool GetFileDuration(const std::string& path, int& duration);
 
 private:

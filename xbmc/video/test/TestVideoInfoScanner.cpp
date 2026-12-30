@@ -23,6 +23,8 @@
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
+#include "filesystem/StackDirectory.h"
+#include "filesystem/bluray/PlaylistStructure.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
 #include "resources/LocalizeStrings.h"
@@ -31,6 +33,7 @@
 #include "settings/MediaSourceSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "test/TestUtils.h"
 #include "utils/Artwork.h"
 #include "utils/URIUtils.h"
 #include "video/FilenameAttributes.h"
@@ -1295,6 +1298,87 @@ TEST_F(TestVideoInfoScanner, ARefreshOfADiscGivesTheMovieBackItsOtherDisc)
   EXPECT_EQ(idRefreshed, m_db.GetMovieId(second));
   EXPECT_EQ("Film", m_db.GetMovieTitle(idRefreshed));
 }
+
+#ifdef HAVE_LIBBLURAY
+// A version that is a stack of discs isn't scanned again as its movie is refreshed. Its details are
+// read from every disc, as they were by the scan.
+TEST_F(TestVideoInfoScanner, ARefreshReadsEveryDiscOfAStackKeptAsAVersion)
+{
+  UseTestScraper(ADDON::AddonType::SCRAPER_MOVIES);
+  InstallTestScraper();
+  FilmFound();
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string film{File(folder, "Film.mkv")};
+  const int idMovie{AddFilm(film)};
+  ASSERT_GT(idMovie, 0);
+  const auto playlistOf{
+      [&folder](const std::string& part, std::chrono::hours duration)
+      {
+        const std::string index{BlurayRip(Folder(folder, part))};
+        const std::string playlist{URIUtils::GetBlurayPlaylistPath(index, 800)};
+        XFILE::BlurayPlaylistInformation read;
+        read.playlist = 800;
+        read.duration = duration;
+        read.clipStreamsRead = true;
+        XFILE::PlayItemInformation& playItem{read.playItems.emplace_back()};
+        playItem.outTime = duration;
+        playItem.angleClips.emplace_back(1, "M2TS");
+        XFILE::StreamInformation video;
+        video.coding = XFILE::ENCODING_TYPE::VIDEO_H264;
+        video.packetIdentifier = 0x1011;
+        playItem.videoStreams.emplace_back(video);
+        const std::string disc{CURL{playlist}.GetHostName()};
+        const auto cache{CServiceBroker::GetBlurayDiscCache()};
+        // As CBlurayDirectory identifies the disc, so that it doesn't drop what is cached
+        struct __stat64 st = {};
+        EXPECT_EQ(0, XFILE::CFile::Stat(index, &st));
+        cache->CheckDisc(disc, std::to_string(st.st_mtime) + ":" + std::to_string(st.st_size));
+        cache->SetPlaylistInfo(disc, 800, read);
+        cache->SetPlaylistStreamInfo(disc, 800, {});
+        return playlist;
+      }};
+  CFileItem stack{"stack://" + playlistOf("Part 1", std::chrono::hours{1}) + " , " +
+                      playlistOf("Part 2", std::chrono::hours{2}),
+                  false};
+  File(URIUtils::AddFileToFolder(folder, "Part 1"), "Part 1.en.srt",
+       "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+  File(URIUtils::AddFileToFolder(folder, "Part 2"), "Part 2.de.srt",
+       "1\n00:00:00,000 --> 00:00:01,000\nHallo\n");
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, stack));
+  // Another, whose first part is a file in a folder with a comma, which the stack's path doubles
+  const std::string mixed{Folder(folder, "Film, mixed")};
+  const std::string cd1{URIUtils::AddFileToFolder(mixed, "Film cd1.mkv")};
+  ASSERT_TRUE(XFILE::CFile::Copy(
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/test/testdata/h264_8bit_320x240.mkv"), cd1));
+  File(mixed, "Film cd1.en.srt", "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+  std::string mixedPath;
+  ASSERT_TRUE(XFILE::CStackDirectory::ConstructStackPath(
+      {cd1, playlistOf("Part 3", std::chrono::hours{1})}, mixedPath));
+  CFileItem mixedStack{mixedPath, false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, mixedStack));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo(film, listed, idMovie));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  EXPECT_EQ(m_db.GetMovieId(film), m_db.GetVideoVersionInfo(stack.GetPath()).m_idMedia);
+  CVideoInfoTag tag;
+  tag.m_iFileId = m_db.GetVideoVersionInfo(stack.GetPath()).m_idFile;
+  ASSERT_TRUE(m_db.GetStreamDetails(tag));
+  EXPECT_EQ("h264", tag.m_streamDetails.GetVideoCodec());
+  EXPECT_EQ(3 * 60 * 60, tag.m_streamDetails.GetVideoDuration());
+  ASSERT_EQ(1, tag.m_streamDetails.GetSubtitleStreamCount());
+  EXPECT_EQ("eng", tag.m_streamDetails.GetSubtitleLanguage(1));
+  CVideoInfoTag mixedTag;
+  mixedTag.m_iFileId = m_db.GetVideoVersionInfo(mixedPath).m_idFile;
+  ASSERT_TRUE(m_db.GetStreamDetails(mixedTag));
+  EXPECT_LE(60 * 60, mixedTag.m_streamDetails.GetVideoDuration());
+  ASSERT_EQ(1, mixedTag.m_streamDetails.GetSubtitleStreamCount());
+  EXPECT_EQ("eng", mixedTag.m_streamDetails.GetSubtitleLanguage(1));
+}
+#endif
 
 // The movie refreshed is as it was listed, as by the information dialog, which a scan may have
 // added extras to since. The database is asked which assets it has.
