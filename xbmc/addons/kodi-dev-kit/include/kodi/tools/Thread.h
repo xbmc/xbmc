@@ -142,6 +142,7 @@ public:
   ///
   bool IsRunning() const
   {
+    std::unique_lock<std::recursive_mutex> lock(m_threadMutex);
     if (m_thread != nullptr)
     {
       // it's possible that the thread exited on it's own without a call to StopThread. If so then
@@ -169,22 +170,32 @@ public:
   ///
   void CreateThread(bool autoDelete = false)
   {
-    if (m_thread != nullptr)
+    bool exited = false;
+    bool stillRunning = false;
     {
-      // if the thread exited on it's own, without a call to StopThread, then we can get here
-      // incorrectly. We should be able to determine this by checking the promise.
-      std::future_status stat = m_future.wait_for(std::chrono::milliseconds(0));
-      // a status of 'ready' means the future contains the value so the thread has exited
-      // since the thread can't exit without setting the future.
-      if (stat == std::future_status::ready) // this is an indication the thread has exited.
-        StopThread(true); // so let's just clean up
-      else
-      { // otherwise we have a problem.
-        kodi::Log(ADDON_LOG_FATAL, "%s - fatal error creating thread - old thread id not null",
-                  __func__);
-        exit(1);
+      std::unique_lock<std::recursive_mutex> lock(m_threadMutex);
+      if (m_thread != nullptr)
+      {
+        // if the thread exited on it's own, without a call to StopThread, then we can get here
+        // incorrectly. We should be able to determine this by checking the promise.
+        std::future_status stat = m_future.wait_for(std::chrono::milliseconds(0));
+        // a status of 'ready' means the future contains the value so the thread has exited
+        // since the thread can't exit without setting the future.
+        if (stat == std::future_status::ready) // this is an indication the thread has exited.
+          exited = true;
+        else
+          stillRunning = true; // otherwise we have a problem.
       }
     }
+    if (stillRunning)
+    {
+      // Not under the lock: exit() can destroy this object, which waits for the thread to stop.
+      kodi::Log(ADDON_LOG_FATAL, "%s - fatal error creating thread - old thread id not null",
+                __func__);
+      exit(1);
+    }
+    if (exited)
+      StopThread(true); // so let's just clean up
 
     m_autoDelete = autoDelete;
     m_threadStop = false;
@@ -192,8 +203,6 @@ public:
     m_stopEvent.notify_all();
 
     std::promise<bool> prom;
-    m_future = prom.get_future();
-
     {
       // The std::thread internals must be set prior to the lambda doing
       //   any work. This will cause the lambda to wait until m_thread
@@ -201,6 +210,7 @@ public:
       //   have the appropriate memory barrier behavior to accomplish the
       //   same thing so a full system mutex needs to be used.
       std::unique_lock<std::recursive_mutex> lock(m_threadMutex);
+      m_future = prom.get_future();
       m_thread = new std::thread(
           [](CThread* thread, std::promise<bool> promise)
           {
@@ -283,6 +293,7 @@ public:
       lock.unlock();
       if (lthread->joinable())
         lthread->join();
+      lock.lock();
       delete m_thread;
       m_thread = nullptr;
       m_threadId = std::thread::id();
@@ -386,7 +397,7 @@ private:
   bool m_running = false;
   std::condition_variable_any m_stopEvent;
   std::condition_variable_any m_startEvent;
-  std::recursive_mutex m_threadMutex;
+  mutable std::recursive_mutex m_threadMutex;
   std::thread::id m_threadId;
   std::thread* m_thread = nullptr;
   std::future<bool> m_future;
