@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <stdint.h>
 #include <string>
 
@@ -71,6 +73,20 @@ public:
   }
 
   bool operator==(const CGUIInfo& right) const = default;
+
+  struct Hash
+  {
+    size_t operator()(const CGUIInfo& info) const
+    {
+      const std::hash<std::string> hashString;
+      size_t hash = std::hash<int>{}(info.m_info);
+      for (const size_t value :
+           {static_cast<size_t>(info.m_data1), static_cast<size_t>(info.m_data2),
+            hashString(info.m_data3), static_cast<size_t>(info.m_data4), hashString(info.m_data5)})
+        hash ^= value + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+      return hash;
+    }
+  };
 
   int GetInfo() const { return m_info; }
 
