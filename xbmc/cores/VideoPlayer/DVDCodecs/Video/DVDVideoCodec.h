@@ -225,6 +225,8 @@ public:
     return 0;
   }
 
+  virtual bool ReplayPacketsOnReopen() const { return true; }
+
   /**
    * Number of references to old pictures that are allowed to be retained when
    * calling decode on the next demux packet
@@ -296,6 +298,7 @@ public:
   virtual CDVDVideoCodec::VCReturn Decode(AVCodecContext* avctx, AVFrame* frame) = 0;
   virtual bool GetPicture(AVCodecContext* avctx, VideoPicture* picture) = 0;
   virtual CDVDVideoCodec::VCReturn Check(AVCodecContext* avctx) = 0;
+  virtual bool HasFailed() const { return false; }
   virtual void Reset() {}
   virtual unsigned GetAllowedReferences() { return 0; }
   virtual bool CanSkipDeint() {return false; }
