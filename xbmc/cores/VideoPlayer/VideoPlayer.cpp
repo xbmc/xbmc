@@ -1588,7 +1588,6 @@ void CVideoPlayer::Prepare()
     if (lastCutEnd)
     {
       m_Edl.SetLastEditTime(*lastCutEnd);
-      m_Edl.SetLastEditActionType(EDL::Action::CUT);
       if (m_SkipCommercials)
       {
         const auto next = m_Edl.InEdit(starttime);
@@ -1599,10 +1598,14 @@ void CVideoPlayer::Prepare()
           MarkCommBreakSkipped(**next, starttime);
         }
       }
+      m_Edl.SetLastEditActionType(EDL::Action::CUT);
 
       // Disc demuxers can reject a seek to the end and play from the beginning.
-      if (IsNearStreamEnd(starttime))
+      if (IsNearStreamEnd(m_Edl.GetLastEditTime().value()))
       {
+        if (m_messenger.GetPacketCount(CDVDMsg::PLAYER_OPENFILE) > 0)
+          return;
+
         m_clock.Discontinuity(DVD_MSEC_TO_TIME(starttime.count()));
         UpdatePlayState(0);
         QueueAutoSceneSkip(starttime);
@@ -2985,7 +2988,6 @@ void CVideoPlayer::QueueAutoSceneSkip(std::chrono::milliseconds seekTime)
 
     // Abort the processing loop immediately, but keep the playback result as "ended".
     // The caller sets LastEditTime and suppresses any re-trigger (the player is terminating)
-    m_bCloseRequest = false;
     m_error = false;
     m_bAbortRequest = true;
 
