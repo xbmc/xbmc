@@ -228,19 +228,36 @@ bool CWinSystemGbmGLESContext::BeginGuiComposite(bool guiWillRender)
       CServiceBroker::GetGUI()->GetWindowManager().MarkDirty();
   }
 
-  return m_guiComposite.Begin(guiWillRender, m_nWidth, m_nHeight, true);
+  if (!m_guiComposite.IsActive())
+    return m_guiComposite.Begin(guiWillRender, m_nWidth, m_nHeight, true);
+
+  // the split stereo modes leave the viewport and scissor at one eye
+  CRect viewPort;
+  CRenderSystemGLES::GetViewPort(viewPort);
+  CRenderSystemGLES::SetViewPort(CRect(0, 0, m_nWidth, m_nHeight));
+  const bool ret = m_guiComposite.Begin(guiWillRender, m_nWidth, m_nHeight, true);
+  CRenderSystemGLES::SetViewPort(viewPort);
+  return ret;
 }
 
 void CWinSystemGbmGLESContext::EndGuiComposite()
 {
   const bool isD2P = m_DRM && m_DRM->GetVideoPlane() != nullptr && m_DRM->GetGuiPlane() != nullptr;
+  CRect viewPort;
+  CRenderSystemGLES::GetViewPort(viewPort);
+  CRenderSystemGLES::SetViewPort(CRect(0, 0, m_nWidth, m_nHeight));
   m_guiComposite.End(isD2P);
+  CRenderSystemGLES::SetViewPort(viewPort);
 }
 
 void CWinSystemGbmGLESContext::CompositeGui()
 {
   const bool isD2P = m_DRM && m_DRM->GetVideoPlane() != nullptr && m_DRM->GetGuiPlane() != nullptr;
+  CRect viewPort;
+  CRenderSystemGLES::GetViewPort(viewPort);
+  CRenderSystemGLES::SetViewPort(CRect(0, 0, m_nWidth, m_nHeight));
   m_guiComposite.Composite(*this, isD2P, GetGUIElementCount());
+  CRenderSystemGLES::SetViewPort(viewPort);
 }
 
 bool CWinSystemGbmGLESContext::DestroyRenderSystem()

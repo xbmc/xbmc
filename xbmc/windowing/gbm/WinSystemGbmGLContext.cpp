@@ -345,6 +345,8 @@ bool CWinSystemGbmGLContext::BeginGuiComposite(bool guiWillRender)
   // Clear only when the FBO holds stale content; idle frames are already clean.
   if (!m_guiFboClean)
   {
+    // the split stereo modes leave the viewport and scissor at one eye
+    CRenderSystemGL::SetViewPort(CRect(0, 0, m_nWidth, m_nHeight));
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     m_guiFboClean = true;
@@ -366,8 +368,12 @@ void CWinSystemGbmGLContext::EndGuiComposite()
   if (isD2P && !m_guiWillRender)
     return;
 
+  CRect viewPort;
+  CRenderSystemGL::GetViewPort(viewPort);
+  CRenderSystemGL::SetViewPort(CRect(0, 0, m_nWidth, m_nHeight));
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
+  CRenderSystemGL::SetViewPort(viewPort);
 }
 
 // CompositeGui is the last GL operation in the frame (called just before EndRender).
@@ -399,6 +405,10 @@ void CWinSystemGbmGLContext::CompositeGui()
   if (!m_guiWillRender && m_DRM && m_DRM->GetVideoPlane() != nullptr &&
       m_DRM->GetGuiPlane() != nullptr)
     return;
+
+  CRect viewPort;
+  CRenderSystemGL::GetViewPort(viewPort);
+  CRenderSystemGL::SetViewPort(CRect(0, 0, m_nWidth, m_nHeight));
 
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, m_guiFbo.Texture());
@@ -448,4 +458,6 @@ void CWinSystemGbmGLContext::CompositeGui()
   glDeleteBuffers(3, vbo);
 
   m_compositeShader->Disable();
+
+  CRenderSystemGL::SetViewPort(viewPort);
 }

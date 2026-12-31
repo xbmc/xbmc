@@ -974,8 +974,25 @@ void CApplication::Render()
   if (compositing)
     CServiceBroker::GetWinSystem()->EndGuiComposite();
 
-  // render video layer
-  CServiceBroker::GetGUI()->GetWindowManager().RenderEx();
+  // render video layer, once per eye when it is drawn into the same buffer as the GUI
+  CGraphicContext& gfxContext = CServiceBroker::GetWinSystem()->GetGfxContext();
+  if (compositing && gfxContext.GetStereoMode() != RenderStereoMode::OFF &&
+      !appPlayer->IsRenderingVideoLayer())
+  {
+    gfxContext.SetStereoView(RenderStereoView::LEFT);
+    CServiceBroker::GetGUI()->GetWindowManager().RenderEx();
+
+    if (gfxContext.GetStereoMode() != RenderStereoMode::MONO)
+    {
+      gfxContext.SetStereoView(RenderStereoView::RIGHT);
+      CServiceBroker::GetGUI()->GetWindowManager().RenderEx();
+    }
+    gfxContext.SetStereoView(RenderStereoView::OFF);
+  }
+  else
+  {
+    CServiceBroker::GetGUI()->GetWindowManager().RenderEx();
+  }
 
   if (compositing)
     CServiceBroker::GetWinSystem()->CompositeGui();
