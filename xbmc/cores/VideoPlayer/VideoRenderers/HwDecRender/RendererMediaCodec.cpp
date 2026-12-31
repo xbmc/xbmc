@@ -198,9 +198,9 @@ bool CRendererMediaCodec::RenderHook(int index)
   if (m_currentField == FIELD_FULL)
   {
     tex[0][0] = tex[3][0] = plane.rect.x1;
-    tex[0][1] = tex[1][1] = plane.rect.y2;
+    tex[0][1] = tex[1][1] = 1.0f - plane.rect.y1;
     tex[1][0] = tex[2][0] = plane.rect.x2;
-    tex[2][1] = tex[3][1] = plane.rect.y1;
+    tex[2][1] = tex[3][1] = 1.0f - plane.rect.y2;
   }
   else
   {
