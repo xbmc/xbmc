@@ -12,13 +12,18 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "XBDateTime.h"
+#include "application/Application.h"
 #include "cores/VideoSettings.h"
+#include "dialogs/GUIDialogYesNo.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/SpecialProtocol.h"
+#include "guilib/WindowIDs.h"
+#include "guilib/test/TestGUIStubs.h"
 #include "imagefiles/ImageFileURL.h"
 #include "interfaces/AnnouncementManager.h"
+#include "messaging/ApplicationMessenger.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSourceSettings.h"
 #include "utils/Artwork.h"
@@ -38,6 +43,8 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -948,6 +955,105 @@ protected:
   std::string m_root;
 };
 } // namespace
+
+namespace
+{
+//! How the question whether to keep the media of a source that isn't there ends
+enum class Answer
+{
+  KEEP,
+  REMOVE,
+  BACK,
+  NONE, //!< as when Kodi is minimised or something closes the dialog
+  NOT_ASKED, //!< the dialog can't open, as while the skin is unloaded
+};
+
+class CSourceQuestionDialog : public CGUIDialogYesNo
+{
+public:
+  CSourceQuestionDialog() : CGUIDialogYesNo(WINDOW_DIALOG_UNAVAILABLE_SOURCE) {}
+
+  Answer m_answer{Answer::NONE};
+  bool m_isQuit{false};
+  int m_asked{0};
+
+protected:
+  void Open_Internal(bool bProcessRenderLoop, const std::string& param) override
+  {
+    ++m_asked;
+    if (m_answer == Answer::NOT_ASKED)
+      return;
+    m_bConfirmed = m_answer == Answer::REMOVE;
+    m_bCanceled = m_answer == Answer::BACK;
+    g_application.m_bStop = m_isQuit;
+  }
+};
+
+//! A clean started by the user, which asks with a dialog
+class TestVideoDatabaseCleanQuestion : public TestVideoDatabaseClean
+{
+protected:
+  void SetUp() override
+  {
+    TestVideoDatabaseClean::SetUp();
+    m_previousWinSystem = CServiceBroker::GetWinSystem();
+    CServiceBroker::RegisterWinSystem(&m_winSystem);
+    CServiceBroker::GetAppMessenger()->SetProcessThread(std::this_thread::get_id());
+    m_gui = std::make_unique<KODI::GUILIB::TEST::CTestGUIComponent>(
+        KODI::GUILIB::TEST::CTestGUIComponent::InfoManager::WITH);
+    m_dialog = new CSourceQuestionDialog;
+    ASSERT_TRUE(m_gui->GetWindowManager().Add(m_dialog));
+  }
+
+  void TearDown() override
+  {
+    g_application.m_bStop = false;
+    m_gui.reset();
+    CServiceBroker::GetAppMessenger()->SetProcessThread({});
+    if (m_previousWinSystem)
+      CServiceBroker::RegisterWinSystem(m_previousWinSystem);
+    else
+      CServiceBroker::UnregisterWinSystem();
+    TestVideoDatabaseClean::TearDown();
+  }
+
+  CSourceQuestionDialog* m_dialog{nullptr};
+
+private:
+  CWinSystemBase* m_previousWinSystem{nullptr};
+  KODI::GUILIB::TEST::CTestWinSystem m_winSystem;
+  std::unique_ptr<KODI::GUILIB::TEST::CTestGUIComponent> m_gui;
+};
+} // namespace
+
+// While a server is off, all that it holds seems to have gone
+TEST_F(TestVideoDatabaseCleanQuestion, RemovesTheMoviesOfAMissingSourceOnlyWhenThatIsChosen)
+{
+  int run{0};
+  for (const auto& [answer, isQuit, isKept] :
+       {std::tuple{Answer::KEEP, false, true}, std::tuple{Answer::REMOVE, false, false},
+        std::tuple{Answer::NOT_ASKED, false, true}, // after a Remove
+        std::tuple{Answer::BACK, false, true}, std::tuple{Answer::NONE, false, true},
+        std::tuple{Answer::NONE, true, true}, std::tuple{Answer::REMOVE, true, false}})
+  {
+    SCOPED_TRACE(++run);
+    const std::string movies{Folder(m_root, std::to_string(run))};
+    AddSource(movies, "movies");
+    const int idMovie{AddMovie(File(Folder(movies, "Film (2010)"), "Film.mkv"))};
+    ASSERT_GT(idMovie, 0);
+    ASSERT_TRUE(XFILE::CDirectory::RemoveRecursive(movies));
+
+    m_dialog->m_answer = answer;
+    m_dialog->m_isQuit = isQuit;
+    m_dialog->m_asked = 0;
+    m_db.CleanDatabase(nullptr, {}, true);
+    g_application.m_bStop = false;
+
+    EXPECT_EQ(1, m_dialog->m_asked);
+    EXPECT_EQ(isKept, m_db.GetFileIdByMovie(idMovie) > 0);
+    m_db.DeleteMovie(idMovie); // so that it isn't asked about again
+  }
+}
 
 TEST_F(TestVideoDatabaseClean, PromotesAVersionWhenTheDefaultHasGone)
 {

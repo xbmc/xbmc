@@ -239,6 +239,7 @@ void CGUIWindowManager::CreateWindows()
   Add(new CGUIWindowDebugInfo);
   Add(new CGUIWindowPointer);
   Add(new CGUIDialogYesNo);
+  Add(new CGUIDialogYesNo(WINDOW_DIALOG_UNAVAILABLE_SOURCE));
   Add(new CGUIDialogProgress);
   Add(new CGUIDialogExtendedProgressBar);
   Add(new CGUIDialogKeyboardGeneric);
@@ -390,6 +391,7 @@ bool CGUIWindowManager::DestroyWindows()
     DestroyWindow(WINDOW_VIDEO_NAV);
     DestroyWindow(WINDOW_FILES);
     DestroyWindow(WINDOW_DIALOG_YES_NO);
+    DestroyWindow(WINDOW_DIALOG_UNAVAILABLE_SOURCE);
     DestroyWindow(WINDOW_DIALOG_PROGRESS);
     DestroyWindow(WINDOW_DIALOG_NUMERIC);
     DestroyWindow(WINDOW_DIALOG_GAMEPAD);

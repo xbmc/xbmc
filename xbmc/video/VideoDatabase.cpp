@@ -38,6 +38,7 @@
 #include "guilib/guiinfo/GUIInfoLabels.h"
 #include "imagefiles/ImageFileURL.h"
 #include "interfaces/AnnouncementManager.h"
+#include "messaging/helpers/DialogHelper.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/Artist.h"
 #include "playlists/SmartPlayList.h"
@@ -11186,20 +11187,22 @@ std::vector<int> CVideoDatabase::CleanMediaType(const std::string &mediaType, co
             del = false;
           else
           {
-            CGUIDialogYesNo* pDialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogYesNo>(WINDOW_DIALOG_YES_NO);
-            if (pDialog)
-            {
-              CURL sourceUrl(sourcePath);
-              pDialog->SetHeading(CVariant{15012});
-              pDialog->SetText(CVariant{StringUtils::Format(
-                  CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(15013),
-                  sourceUrl.GetWithoutUserDetails())});
-              pDialog->SetChoice(0, CVariant{15015});
-              pDialog->SetChoice(1, CVariant{15014});
-              pDialog->Open();
-
-              del = !pDialog->IsConfirmed();
-            }
+            // Only a press of Remove removes them, however else the question ends. It is asked in a
+            // window of its own, as another one may be asked in the shared window meanwhile.
+            auto* const dialog{
+                CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogYesNo>(
+                    WINDOW_DIALOG_UNAVAILABLE_SOURCE)};
+            HELPERS::DialogYesNoMessage question;
+            question.heading = CVariant{15012};
+            question.text = CVariant{StringUtils::Format(
+                CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(15013),
+                CURL(sourcePath).GetWithoutUserDetails())};
+            question.noLabel = CVariant{15014};
+            question.yesLabel = CVariant{15015};
+            // An earlier answer would stay if the window can't open, as while the skin is unloaded
+            if (dialog)
+              dialog->Reset();
+            del = dialog && dialog->ShowAndGetInput(question) == CGUIDialogYesNo::DIALOG_RESULT_YES;
           }
         }
 
