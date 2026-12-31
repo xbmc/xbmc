@@ -9,6 +9,8 @@
 #include "DVDInputStreamNavigator.h"
 
 #include "../DVDDemuxSPU.h"
+#include "DVDDiscImage.h"
+#include "FileItem.h"
 #include "ServiceBroker.h"
 #include "filesystem/IFileTypes.h"
 #include "language/Language.h"
@@ -150,6 +152,14 @@ bool CDVDInputStreamNavigator::Open()
     path = URIUtils::GetParentPath(path);
   URIUtils::RemoveSlashAtEnd(path);
 
+  // libdvdnav can't read from udf:// or iso9660://, so open the disc image itself
+  bool isDiscImage{m_item.IsDiscImage()};
+  if (const std::string image{KODI::VIDEO::DVD::GetDiscImageOfRoot(path)}; !image.empty())
+  {
+    path = image;
+    isDiscImage = URIUtils::IsDiscImage(path);
+  }
+
 #if defined(TARGET_DARWIN_OSX)
   // if physical DVDs, libdvdnav wants "/dev/rdiskN" device name for OSX,
   // strDVDFile will get realloc'ed and replaced IF this is a physical DVD.
@@ -164,11 +174,13 @@ bool CDVDInputStreamNavigator::Open()
 #endif
 
   // open up the DVD device
-  if (m_item.IsDiscImage())
+  if (isDiscImage)
   {
     // if dvd image file (ISO or alike) open using libdvdnav stream callback functions
+    CFileItem image{m_item, path};
+    image.SetDynPath(path);
     m_pstream =
-        std::make_unique<CDVDInputStreamFile>(m_item, XFILE::READ_TRUNCATED | XFILE::READ_BITRATE);
+        std::make_unique<CDVDInputStreamFile>(image, XFILE::READ_TRUNCATED | XFILE::READ_BITRATE);
 #if DVDNAV_VERSION >= 60100
     if (!m_pstream->Open() || m_dll.dvdnav_open_stream2(&m_dvdnav, m_pstream.get(), &loggerCallback,
                                                         &m_dvdnav_stream_cb) != DVDNAV_STATUS_OK)
