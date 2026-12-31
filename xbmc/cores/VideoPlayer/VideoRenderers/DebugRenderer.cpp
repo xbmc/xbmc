@@ -414,10 +414,10 @@ void CDebugRenderer::SetInfo(DEBUG_INFO_PLAYER& info, const DEBUG_INFO_FRAMES& f
     m_networkGraph.Update(info.networkState, info.cacheLevel, info.cacheBytes);
   m_showBufferGraph = advancedSettings->m_videoDebugBufferGraph;
   if (m_showBufferGraph)
-    m_bufferGraph.Update(info,
-                         {m_showNetworkGraph && m_networkVisible,
-                          advancedSettings->m_videoDebugPictureGraph && m_picturesVisible &&
-                              std::abs(info.cadenceState.fps - info.decoderState.fps) < 0.001});
+    m_bufferGraph.Update(info, {m_showNetworkGraph && m_networkVisible,
+                                advancedSettings->m_videoDebugPictureGraph && m_picturesVisible &&
+                                    std::abs(info.cadenceState.fps -
+                                             static_cast<float>(info.decoderState.fps)) < 0.001f});
   m_showPictureGraph = advancedSettings->m_videoDebugPictureGraph;
   if (m_showPictureGraph)
     m_pictureGraph.Update(info.cadenceState, info.pictures);
