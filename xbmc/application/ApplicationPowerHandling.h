@@ -105,7 +105,7 @@ protected:
 
 #ifdef TARGET_WINDOWS
   CWinIdleTimer m_idleTimer;
-  CWinIdleTimer m_screenSaverTimer;
+  CWinDisplayIdleTimer m_screenSaverTimer;
 #else
   CStopWatch m_idleTimer;
   CStopWatch m_screenSaverTimer;
