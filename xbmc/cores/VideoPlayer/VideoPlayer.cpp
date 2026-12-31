@@ -42,6 +42,7 @@
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/DebugInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
+#include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/StereoscopicsManager.h"
 #include "input/actions/Action.h"
@@ -573,6 +574,21 @@ void CSelectionStreams::Update(SelectionStream& s)
   }
 }
 
+void CSelectionStreams::MoveLast(StreamType type, int first, int to)
+{
+  std::vector<SelectionStream> streams{Get(type)};
+  std::rotate(streams.begin() + to, streams.begin() + first, streams.end());
+
+  int index{0};
+  for (SelectionStream& stream : m_Streams)
+  {
+    if (stream.type != type)
+      continue;
+    stream = streams[index];
+    stream.type_index = index++;
+  }
+}
+
 void CSelectionStreams::Update(const std::shared_ptr<CDVDInputStream>& input,
                                CDVDDemux* demuxer,
                                const std::string& filename2)
@@ -986,23 +1002,7 @@ bool CVideoPlayer::OpenInputStream()
   if (!m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) &&
       !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER))
   {
-    // find any available external subtitles
-    std::vector<std::string> filenames;
-
-    // A library item's source is the file of its tag
-    const std::string& source{URIUtils::IsVideoDb(m_item.GetPath()) && m_item.HasVideoInfoTag()
-                                  ? m_item.GetVideoInfoTag()->m_strFileNameAndPath
-                                  : m_item.GetPath()};
-
-    if (!URIUtils::IsUPnP(source) && !m_item.GetProperty("no-ext-subs-scan").asBoolean(false))
-      CUtil::ScanForExternalSubtitles(m_item.GetSubtitleAnchorPath(), filenames,
-                                      m_item.HasVideoInfoTag() ? m_item.GetVideoInfoTag()
-                                                               : nullptr);
-
-    // load any subtitles from file item
-    std::string key("subtitle:1");
-    for (unsigned s = 1; m_item.HasProperty(key); key = StringUtils::Format("subtitle:{}", ++s))
-      filenames.push_back(m_item.GetProperty(key).asString());
+    const std::vector<std::string> filenames{FindExternalSubtitles()};
 
     for (unsigned int i=0;i<filenames.size();i++)
     {
@@ -1027,6 +1027,27 @@ bool CVideoPlayer::OpenInputStream()
   m_dvd.Clear();
 
   return true;
+}
+
+std::vector<std::string> CVideoPlayer::FindExternalSubtitles() const
+{
+  std::vector<std::string> filenames;
+
+  // A library item's source is the file of its tag
+  const std::string& source{URIUtils::IsVideoDb(m_item.GetPath()) && m_item.HasVideoInfoTag()
+                                ? m_item.GetVideoInfoTag()->m_strFileNameAndPath
+                                : m_item.GetPath()};
+
+  if (!URIUtils::IsUPnP(source) && !m_item.GetProperty("no-ext-subs-scan").asBoolean(false))
+    CUtil::ScanForExternalSubtitles(m_item.GetSubtitleAnchorPath(), filenames,
+                                    m_item.HasVideoInfoTag() ? m_item.GetVideoInfoTag() : nullptr);
+
+  // load any subtitles from file item
+  std::string key("subtitle:1");
+  for (unsigned s = 1; m_item.HasProperty(key); key = StringUtils::Format("subtitle:{}", ++s))
+    filenames.push_back(m_item.GetProperty(key).asString());
+
+  return filenames;
 }
 
 bool CVideoPlayer::OpenDemuxStream()
@@ -3898,7 +3919,10 @@ void CVideoPlayer::HandleMessages()
     }
     else if (pMsg->IsType(CDVDMsg::SUBTITLE_ADDFILE))
     {
+      const int count = m_SelectionStreams.CountType(StreamType::SUBTITLE);
       int id = AddSubtitleFile(std::static_pointer_cast<CDVDMsgType<std::string>>(pMsg)->m_value);
+      if (id >= count)
+        id = MoveAddedSubtitle(id);
       if (id >= 0)
       {
         SetSubtitle(id);
@@ -6070,6 +6094,50 @@ int CVideoPlayer::AddSubtitleFile(const std::string& filename, const std::string
   m_SelectionStreams.Update(s);
   UpdateContent();
   return m_SelectionStreams.TypeIndexOf(StreamType::SUBTITLE, s.source, s.demuxerId, s.id);
+}
+
+int CVideoPlayer::MoveAddedSubtitle(int index)
+{
+  if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) ||
+      m_pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER))
+    return index;
+
+  const std::vector<SelectionStream> streams{m_SelectionStreams.Get(StreamType::SUBTITLE)};
+  const auto addedStream = streams.begin() + index;
+
+  // A .idx file that is added again gets new streams, the ones it already has keep their place
+  if (std::any_of(streams.begin(), addedStream, [&](const SelectionStream& stream)
+                  { return stream.filename == addedStream->filename; }))
+    return index;
+
+  // Scanning again could overwrite the cached languages of a .smi file that are in the list
+  if (std::any_of(streams.begin(), streams.end(), [](const SelectionStream& stream)
+                  { return stream.filename.starts_with("special://temp/subtitle."); }))
+    return index;
+
+  // A downloaded file is added with its real path, the scan may find it in a special:// folder
+  std::vector<std::string> filenames{FindExternalSubtitles()};
+  for (std::string& filename : filenames)
+    filename = CSpecialProtocol::TranslatePath(filename);
+  const auto added =
+      std::ranges::find(filenames, CSpecialProtocol::TranslatePath(addedStream->filename));
+  if (added == filenames.end())
+    return index;
+
+  // The selected subtitle is saved by its index, so the added one takes the place it has when the
+  // video is opened again: after the files found before it
+  const auto next =
+      std::find_if(streams.begin(), addedStream,
+                   [&](const SelectionStream& stream)
+                   {
+                     return std::find(filenames.begin(), added,
+                                      CSpecialProtocol::TranslatePath(stream.filename)) == added;
+                   });
+  const int to = static_cast<int>(std::distance(streams.begin(), next));
+
+  m_SelectionStreams.MoveLast(StreamType::SUBTITLE, index, to);
+  UpdateContent();
+  return to;
 }
 
 namespace

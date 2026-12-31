@@ -1146,6 +1146,32 @@ TEST(TestSelectionStreams, MatchesOnlyTheStreamsOfTheSource)
   EXPECT_FALSE(selection.Matches(StreamType::SUBTITLE, STREAM_SOURCE_VIDEOMUX, {&cc1}));
 }
 
+TEST(TestSelectionStreams, MovesTheLastStreamsOfOneType)
+{
+  SelectionStream audio;
+  audio.type = StreamType::AUDIO;
+  audio.source = STREAM_SOURCE_VIDEOMUX;
+
+  CSelectionStreams selection;
+  for (const SelectionStream& stream : {CaptionSelection(10), audio, CaptionSelection(11),
+                                        CaptionSelection(12), CaptionSelection(13)})
+  {
+    SelectionStream added{stream};
+    selection.Update(added);
+  }
+
+  // The last two subtitles go in front of the second one
+  selection.MoveLast(StreamType::SUBTITLE, 2, 1);
+
+  const int source{STREAM_SOURCE_VIDEOMUX};
+  EXPECT_EQ(selection.TypeIndexOf(StreamType::SUBTITLE, source, -1, 10), 0);
+  EXPECT_EQ(selection.TypeIndexOf(StreamType::SUBTITLE, source, -1, 12), 1);
+  EXPECT_EQ(selection.TypeIndexOf(StreamType::SUBTITLE, source, -1, 13), 2);
+  EXPECT_EQ(selection.TypeIndexOf(StreamType::SUBTITLE, source, -1, 11), 3);
+  EXPECT_EQ(selection.TypeIndexOf(StreamType::AUDIO, source, -1, audio.id), 0);
+  EXPECT_EQ(selection.Get(StreamType::SUBTITLE, 3).id, 11);
+}
+
 namespace
 {
 class CPlayerPropertiesAnnouncements : public ANNOUNCEMENT::CAnnouncementManager
