@@ -20,9 +20,87 @@
 #include "windowing/WinSystem.h"
 
 #include <algorithm>
-#include <functional>
-#include <iterator>
 #include <limits>
+#include <span>
+
+#include <graphemebreak.h>
+#include <linebreak.h>
+
+namespace
+{
+void MeasurePrefixes(CGUIFont& font,
+                     std::span<const character_t> text,
+                     float maxWidth,
+                     std::vector<float>& prefixWidths)
+{
+  // Bound the shaping work for long paragraphs. Grow the window only if it fits.
+  constexpr size_t INITIAL_WINDOW = 48;
+  size_t window = std::min(text.size(), INITIAL_WINDOW);
+  while (true)
+  {
+    prefixWidths.resize(window);
+    const size_t fit = font.GetFittingLength(text.first(window), maxWidth, prefixWidths);
+    if (fit < window || window == text.size())
+      return;
+    window = std::min(window * 2, text.size());
+  }
+}
+
+size_t FindGraphemeBreak(std::span<const character_t> word, size_t fit)
+{
+  const std::vector<utf32_t> chars(word.begin(), word.end());
+  std::vector<char> breaks(chars.size());
+  set_graphemebreaks_utf32(chars.data(), chars.size(), nullptr, breaks.data());
+
+  while (fit > 0 && breaks[fit - 1] != GRAPHEMEBREAK_BREAK)
+    --fit;
+
+  // Emit at least one complete grapheme, even if it is wider than the line.
+  if (fit == 0)
+  {
+    ++fit;
+    while (fit < breaks.size() && breaks[fit - 1] != GRAPHEMEBREAK_BREAK)
+      ++fit;
+  }
+  return fit;
+}
+
+size_t FindLineBreak(CGUIFont& font,
+                     std::span<const character_t> text,
+                     std::span<const char> breaks,
+                     float maxWidth,
+                     std::vector<float>& prefixWidths)
+{
+  MeasurePrefixes(font, text, maxWidth, prefixWidths);
+  size_t next = 0;
+  for (size_t pos = 1; pos <= text.size(); ++pos)
+  {
+    if (pos != text.size() && breaks[pos - 1] != LINEBREAK_ALLOWBREAK)
+      continue;
+
+    size_t end = pos;
+    while (end > 1 && (text[end - 1] & 0xffffffff) == U' ')
+      --end;
+
+    // Shaping can change at a line edge. Measure unsafe prefixes independently.
+    const auto span = text.first(end);
+    const float width = end <= prefixWidths.size() && prefixWidths[end - 1] >= 0
+                            ? prefixWidths[end - 1]
+                            : font.GetTextWidth(span);
+    if (width > maxWidth)
+    {
+      if (next != 0)
+        break;
+
+      const size_t cut = FindGraphemeBreak(span, font.GetFittingLength(span, maxWidth));
+      if (cut < end)
+        return cut;
+    }
+    next = end;
+  }
+  return next;
+}
+} // namespace
 
 CGUIString::CGUIString(iString start, iString end, bool carriageReturn)
 {
@@ -617,136 +695,51 @@ void CGUITextLayout::WrapText(const vecText &text, float maxWidth)
     return;
   }
 
-  if (maxWidth == 0) // Unlimited max width
-  {
-    LineBreakText(text, m_lines);
+  if (text.empty())
     return;
-  }
 
-  std::vector<CGUIString> lines;
-  LineBreakText(text, lines);
-
-  size_t nMaxLines;
+  size_t nMaxLines = std::numeric_limits<size_t>::max();
   if (m_maxHeight > 0 && m_font->GetLineHeight() > 0)
     nMaxLines = static_cast<size_t>(std::ceil(m_maxHeight / m_font->GetLineHeight()));
-  else
-    nMaxLines = std::numeric_limits<size_t>::max();
 
-  // Split lines that exceed the maximum width,
-  // lines can be split by last space char or if there are no spaces by character
-  // to mimics the line behavior of word processors
-  for (const CGUIString& line : lines)
+  // Only the low 32 bits are text. Keep the styled characters for shaping and rendering.
+  const std::vector<utf32_t> chars(text.begin(), text.end());
+  std::vector<char> breaks(chars.size());
+  set_linebreaks_utf32(chars.data(), chars.size(), nullptr, breaks.data());
+
+  std::vector<float> prefixWidths;
+  size_t start = 0;
+  while (start < text.size() && m_lines.size() < nMaxLines)
   {
-    if (m_lines.size() >= nMaxLines)
-      return;
+    const auto it = std::find(breaks.begin() + start, breaks.end(), LINEBREAK_MUSTBREAK);
+    const size_t separator = it - breaks.begin();
+    size_t end = separator;
+    // For CRLF the mandatory break is reported on the LF.
+    if (end > start && end < chars.size() && chars[end] == U'\n' && chars[end - 1] == U'\r')
+      --end;
 
-    if (line.m_text.empty()) // Blank line
+    // Unlimited width disables soft wrapping, but mandatory breaks still apply.
+    if (maxWidth == 0 || start == end)
+      m_lines.emplace_back(text.begin() + start, text.begin() + end, true);
+    else
     {
-      m_lines.emplace_back(line);
-      continue;
+      while (end > start && chars[end - 1] == U' ')
+        --end;
+
+      while (start < end && m_lines.size() < nMaxLines)
+      {
+        while (start < end && chars[start] == U' ')
+          ++start;
+
+        const auto remaining = std::span{text}.subspan(start, end - start);
+        const auto opportunities = std::span{breaks}.subspan(start, end - start);
+        const size_t next =
+            start + FindLineBreak(*m_font, remaining, opportunities, maxWidth, prefixWidths);
+        m_lines.emplace_back(text.begin() + start, text.begin() + next, next == end);
+        start = next;
+      }
     }
-
-    auto widthOf = [&](const std::vector<character_t>::const_iterator start,
-                       const std::vector<character_t>::const_iterator end)
-    {
-      if (start == end)
-        return 0.0f;
-      return m_font->GetTextWidth({start, end});
-    };
-
-    auto skipLeadingSpaces = [&](vecText::const_iterator& it)
-    {
-      it = std::find_if_not(it, line.m_text.end(),
-                            std::bind_front(&CGUITextLayout::CanWrapAtLetter, this));
-    };
-
-    auto current = line.m_text.begin();
-    skipLeadingSpaces(current);
-
-    float currentWidth = 0.0f;
-    std::vector<character_t>::const_iterator currentStart = current;
-    // track end without trailing spaces
-    std::vector<character_t>::const_iterator lastNonSpaceInLine = currentStart;
-
-    while (current != line.m_text.end())
-    {
-      // Find next candidate wrap position
-      auto wordEnd = std::find_if(current, line.m_text.end(),
-                                  std::bind_front(&CGUITextLayout::CanWrapAtLetter, this));
-      const bool hasSpace = (wordEnd != line.m_text.end());
-      const float wordWidth = widthOf(current, wordEnd);
-
-      // Try to include word + trailing space
-      if (const float spaceWidth = hasSpace ? widthOf(wordEnd, wordEnd + 1) : 0.0f;
-          currentWidth + wordWidth + spaceWidth <= maxWidth)
-      {
-        currentWidth += wordWidth + spaceWidth;
-        lastNonSpaceInLine = wordEnd; // exclude trailing space
-        current = wordEnd;
-        if (hasSpace)
-          ++current;
-        continue;
-      }
-
-      // Try to include word without trailing space
-      if (currentWidth + wordWidth <= maxWidth)
-      {
-        m_lines.emplace_back(currentStart, wordEnd, false);
-        if (m_lines.size() >= nMaxLines)
-          return;
-
-        current = wordEnd;
-        skipLeadingSpaces(current);
-        currentStart = current;
-        currentWidth = 0.0f;
-        lastNonSpaceInLine = currentStart;
-        continue;
-      }
-
-      // word itself doesn't fit after existing content: wrap before it (trim trailing spaces)
-      if (currentWidth > 0.0f)
-      {
-        const std::vector<character_t>::const_iterator emitEnd =
-            lastNonSpaceInLine > currentStart ? lastNonSpaceInLine : wordEnd;
-        m_lines.emplace_back(currentStart, emitEnd, false);
-        if (m_lines.size() >= nMaxLines)
-          return;
-
-        // Start a new line; keep pos at start of the overflowing word
-        skipLeadingSpaces(current);
-        currentStart = current;
-        currentWidth = 0.0f;
-        lastNonSpaceInLine = currentStart;
-        continue;
-      }
-
-      if (current == wordEnd)
-        break;
-
-      // current line is empty and word is too long: split it after the last character that fits,
-      // but take at least one to ensure progress
-      const size_t bestCount =
-          std::max<size_t>(m_font->GetFittingLength({current, wordEnd}, maxWidth), 1);
-
-      const auto cut = current + static_cast<ptrdiff_t>(bestCount);
-      m_lines.emplace_back(current, cut, false);
-      if (m_lines.size() >= nMaxLines)
-        return;
-
-      current = cut;
-      skipLeadingSpaces(current);
-      currentStart = current;
-      currentWidth = 0.0f;
-      lastNonSpaceInLine = currentStart;
-    }
-
-    // Add remaining text part of this paragraph line
-    if (currentStart < line.m_text.end())
-      m_lines.emplace_back(currentStart, line.m_text.end(), false);
-
-    // Restore carriage return marker for the end of paragraph
-    if (!m_lines.empty())
-      m_lines.back().m_carriageReturn = line.m_carriageReturn;
+    start = separator + 1;
   }
 }
 
