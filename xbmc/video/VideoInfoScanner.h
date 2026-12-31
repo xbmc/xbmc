@@ -147,9 +147,15 @@ typedef struct SScanSettings
 
     /*! \brief Read the details of this movie again, which is still in the library and stays on its
      file, whatever playlist its nfo names. For one that shares its disc with another movie, as the
-     disc can be taken for either.
+     disc can be taken for either, or whose disc isn't there.
+     \param keepWatched whether its nfo only gives it a play count and last played date if it wasn't
+     watched, and a resume point if it has none
      */
-    void RefreshInPlace(int dbId) { m_movieInPlace = dbId; }
+    void RefreshInPlace(int dbId, bool keepWatched)
+    {
+      m_movieInPlace = dbId;
+      m_keepWatched = keepWatched;
+    }
 
     /*! \brief Look the videos up with these scrapers, as CVideoDatabase::GetScraperForPath()
      cached them, so that the details already read with them are read from their cache.
@@ -446,6 +452,7 @@ typedef struct SScanSettings
 
     //! The movie given to RefreshInPlace()
     int m_movieInPlace{-1};
+    bool m_keepWatched{false};
 
     //! The ids RetrieveVideoInfo() looks movies and tv shows up by, where it would otherwise search
     ADDON::CScraper::UniqueIDs m_uniqueIDs;
