@@ -1,0 +1,10 @@
+--- a/libass/meson.build
++++ b/libass/meson.build
+@@ -123,7 +123,6 @@
+     libass_src,
+     config_h,
+     link_with: libass_link_with,
+-    version: libass_so_version,
+     # This emulates the GNU libtool compat/current versioning computation
+     darwin_versions: [
+         '@0@'.format(libass_lt_current + 1),
