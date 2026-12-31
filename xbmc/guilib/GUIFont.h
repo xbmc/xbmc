@@ -172,7 +172,11 @@ public:
 
   float GetTextWidth(std::span<const character_t> text);
   //! Number of characters from the start of text that fit into maxWidth, without splitting a cluster
-  size_t GetFittingLength(std::span<const character_t> text, float maxWidth);
+  //! Optional prefixWidths[i] measures the first i + 1 characters, or is negative if they
+  //! need to be shaped separately.
+  size_t GetFittingLength(std::span<const character_t> text,
+                          float maxWidth,
+                          std::span<float> prefixWidths = {});
   float GetCharWidth(character_t ch);
   float GetTextHeight(int numLines) const;
   float GetTextBaseLine() const;

@@ -337,6 +337,38 @@ TEST_F(TestGUIFontTTF, FittingLengthKeepsClustersTogether)
   }
 }
 
+TEST_F(TestGUIFontTTF, FittingLengthReusesWidthsOnBothSidesOfWrap)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  const vecText text{U'K', U'o', U'd', U'i', U'电', U'影', U' ', U'T', U'V'};
+  const float width = font.GetTextWidth({text.data(), 4});
+  std::vector<float> widths(text.size());
+
+  EXPECT_EQ(font.GetFittingLength(text, width, widths), 4u);
+  EXPECT_FLOAT_EQ(widths[3], width);
+  EXPECT_GT(widths[4], width);
+  for (size_t i = 0; i < widths.size(); ++i)
+  {
+    if (widths[i] >= 0)
+    {
+      EXPECT_FLOAT_EQ(widths[i], font.GetTextWidth({text.data(), i + 1}));
+    }
+  }
+}
+
+TEST_F(TestGUIFontTTF, FittingLengthRejectsContextDependentPrefixes)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  const vecText text{U'!', U' ', U'e', U'\u0301', U' ', U'影'};
+  std::vector<float> widths(text.size(), 42.0f);
+
+  EXPECT_EQ(font.GetFittingLength(text, 500.0f, widths), text.size());
+  EXPECT_LT(widths[0], 0.0f); // The punctuation inherits the script of the following letter.
+  EXPECT_LT(widths[2], 0.0f); // Inside a combining sequence.
+  EXPECT_LT(widths[3], 0.0f); // The last cluster spans multiple code points.
+  EXPECT_FLOAT_EQ(widths.back(), font.GetTextWidth(text));
+}
+
 TEST_F(TestGUIFontTTF, ScrollingListLabelWaitsWithoutRedrawing)
 {
   CGUIFont font("test", FONT_STYLE_NORMAL, 0, 0, 1.0f, 20.0f, m_font.get());
