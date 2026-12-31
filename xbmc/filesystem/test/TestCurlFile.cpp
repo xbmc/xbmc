@@ -11,7 +11,9 @@
 #include "URL.h"
 #include "filesystem/CurlFile.h"
 #include "filesystem/DAVDirectory.h"
+#include "filesystem/DAVFile.h"
 #include "platform/Environment.h"
+#include "utils/StringUtils.h"
 
 #include <algorithm>
 #include <atomic>
@@ -180,9 +182,34 @@ private:
         received.append(buffer, read);
         continue;
       }
-      const std::string requestLine = received.substr(0, received.find("\r\n"));
-      const bool authorized = received.substr(0, end).find("Authorization:") != std::string::npos;
+      const std::string requestHeaders = received.substr(0, end);
+      const std::string requestLine = requestHeaders.substr(0, requestHeaders.find("\r\n"));
+      const bool authorized = requestHeaders.find("Authorization:") != std::string::npos;
+      size_t contentLength = 0;
+      for (size_t lineStart = requestHeaders.find("\r\n"); lineStart != std::string::npos;)
+      {
+        lineStart += 2;
+        const size_t lineEnd = requestHeaders.find("\r\n", lineStart);
+        const std::string_view line =
+            std::string_view(requestHeaders)
+                .substr(lineStart,
+                        lineEnd == std::string::npos ? std::string::npos : lineEnd - lineStart);
+        if (line.size() > 15 && StringUtils::StartsWithNoCase(line, "Content-Length:"))
+          contentLength = std::strtoul(std::string(line.substr(15)).c_str(), nullptr, 10);
+        lineStart = lineEnd;
+      }
       received.erase(0, end + 4);
+      while (received.size() < contentLength && !m_stop)
+      {
+        if (!WaitReadable(client))
+          continue;
+        char buffer[4096];
+        const int read = recv(client, buffer, sizeof(buffer), 0);
+        if (read <= 0)
+          break;
+        received.append(buffer, read);
+      }
+      received.erase(0, std::min(contentLength, received.size()));
       const size_t methodEnd = requestLine.find(' ');
       const std::string method = requestLine.substr(0, methodEnd);
       std::string target =
@@ -476,4 +503,74 @@ TEST_F(TestCurlFile, DavFolderOpenedByDecodedNameDoesNotListItself)
       XFILE::CDAVDirectory().GetDirectory(CURL(m_server.Url("/movies/My Films/", "dav")), items));
   ASSERT_EQ(1, items.Size());
   EXPECT_EQ(m_server.Url("/movies/My%20Films/Extras/", "dav"), items[0]->GetPath());
+}
+
+TEST_F(TestCurlFile, DavRejectsTruncatedRawSpecialCharsAndKeepsRealOptions)
+{
+  CFileItemList items;
+  XFILE::CDAVDirectory davDir;
+  XFILE::CDAVFile davFile;
+
+  const std::vector<std::string> truncatedPaths{
+      "/movies/My Films/#1 Happy Family USA/",
+      "/movies/My Films/#Alive (2020).mkv",
+      "/movies/Shows/#Alive/",
+      "/movies/My Films/Film #1.mkv",
+      "/movies/My Films/What If?/",
+      "/movies/My Films/What If?.mkv",
+      "/movies/My Films/What If? (2021)/",
+      "/movies/My Films/?Mystery/",
+      "/movies/My Films/What If?a=1/",
+      "/movies/My Films/A|B/",
+      "/movies/My Films/A|B.mkv",
+      "/movies/My Films/|B/",
+      "/movies/My Films/A|B/C.mkv|verifypeer=false",
+  };
+  const CURL validTarget(m_server.Url("/movies/My Films/renamed.mkv", "dav"));
+
+  for (const std::string& path : truncatedPaths)
+  {
+    const CURL url(m_server.Url(path, "dav"));
+    struct __stat64 buffer{};
+    EXPECT_FALSE(davDir.GetDirectory(url, items)) << path;
+    EXPECT_FALSE(davDir.Remove(url)) << path;
+    EXPECT_FALSE(davDir.Exists(url)) << path;
+    EXPECT_FALSE(davFile.Delete(url)) << path;
+    EXPECT_FALSE(davFile.Rename(url, validTarget)) << path;
+    EXPECT_FALSE(davFile.Rename(validTarget, url)) << path;
+    EXPECT_FALSE(davFile.Exists(url)) << path;
+    EXPECT_FALSE(davFile.Open(url)) << path;
+    EXPECT_FALSE(davFile.OpenForWrite(url, true)) << path;
+    EXPECT_EQ(-1, davFile.Stat(url, &buffer)) << path;
+  }
+  const CURL leadingQueryFile(m_server.Url("/movies/My Films/?a=1.mkv", "dav"));
+  EXPECT_FALSE(davFile.Delete(leadingQueryFile));
+  EXPECT_FALSE(davFile.OpenForWrite(leadingQueryFile, true));
+  EXPECT_TRUE(m_server.Requests().empty());
+
+  ASSERT_TRUE(
+      davDir.GetDirectory(CURL(m_server.Url("/movies/My Films/|verifypeer=false", "dav")), items));
+  ASSERT_EQ(1, items.Size());
+  EXPECT_EQ(m_server.Url("/movies/My%20Films/Extras/|verifypeer=false", "dav"),
+            items[0]->GetPath());
+
+  ASSERT_TRUE(
+      davFile.Open(CURL(m_server.Url("/movies/My Films/a.mkv?mimetype=video%2fmp4", "dav"))));
+  davFile.Close();
+  EXPECT_TRUE(
+      davFile.Delete(CURL(m_server.Url("/movies/My Films/a.mkv?mimetype=video%2fmp4", "dav"))));
+  EXPECT_TRUE(davFile.Delete(CURL(m_server.Url("/movies/My Films/a.mkv|verifypeer=false", "dav"))));
+  EXPECT_TRUE(davFile.Rename(CURL(m_server.Url("/movies/My Films/a.mkv|verifypeer=false", "dav")),
+                             CURL(m_server.Url("/movies/My Films/b.mkv|verifypeer=false", "dav"))));
+  EXPECT_TRUE(davDir.Remove(CURL(m_server.Url("/movies/My Films/Old/|verifypeer=false", "dav"))));
+
+  EXPECT_EQ((std::vector<std::string>{
+                "PROPFIND /movies/My%20Films/",
+                "GET /movies/My%20Films/a.mkv?mimetype=video%2fmp4",
+                "DELETE /movies/My%20Films/a.mkv?mimetype=video%2fmp4",
+                "DELETE /movies/My%20Films/a.mkv",
+                "MOVE /movies/My%20Films/a.mkv",
+                "DELETE /movies/My%20Films/Old/",
+            }),
+            m_server.Requests());
 }

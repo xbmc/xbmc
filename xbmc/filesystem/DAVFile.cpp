@@ -27,8 +27,43 @@ CDAVFile::CDAVFile(void)
 
 CDAVFile::~CDAVFile(void) = default;
 
+bool CDAVFile::Open(const CURL& url)
+{
+  if (!CDAVCommon::HasValidUrlOptions(url))
+  {
+    CLog::LogF(LOGERROR, "Refusing dav request with invalid URL options ({})", url.GetRedacted());
+    return false;
+  }
+  return CCurlFile::Open(url);
+}
+
+bool CDAVFile::OpenForWrite(const CURL& url, bool bOverWrite /* = false */)
+{
+  if (!CDAVCommon::HasValidUrlOptions(url) ||
+      (url.GetOptions().starts_with('?') &&
+       (url.GetFileName().empty() || url.GetFileName().back() == '/')))
+  {
+    CLog::LogF(LOGERROR, "Refusing dav write with invalid URL options ({})", url.GetRedacted());
+    return false;
+  }
+  return CCurlFile::OpenForWrite(url, bOverWrite);
+}
+
+bool CDAVFile::Exists(const CURL& url)
+{
+  if (!CDAVCommon::HasValidUrlOptions(url))
+    return false;
+  return CCurlFile::Exists(url);
+}
+
 bool CDAVFile::Execute(const CURL& url)
 {
+  if (!CDAVCommon::HasValidUrlOptions(url))
+  {
+    CLog::LogF(LOGERROR, "Refusing dav request with invalid URL options ({})", url.GetRedacted());
+    return false;
+  }
+
   CURL url2(url);
   ParseAndCorrectUrl(url2);
 
@@ -97,6 +132,12 @@ bool CDAVFile::Execute(const CURL& url)
 
 int CDAVFile::Stat(const CURL& url, struct __stat64* buffer)
 {
+  if (!CDAVCommon::HasValidUrlOptions(url))
+  {
+    errno = ENOENT;
+    return -1;
+  }
+
   if (m_opened)
     return CCurlFile::Stat(url, buffer);
 
@@ -156,6 +197,14 @@ bool CDAVFile::Delete(const CURL& url)
   if (m_opened)
     return false;
 
+  if (!CDAVCommon::HasValidUrlOptions(url) ||
+      (url.GetOptions().starts_with('?') &&
+       (url.GetFileName().empty() || url.GetFileName().back() == '/')))
+  {
+    CLog::LogF(LOGERROR, "Refusing dav delete with invalid URL options ({})", url.GetRedacted());
+    return false;
+  }
+
   CDAVFile dav;
   std::string strRequest = "DELETE";
 
@@ -177,6 +226,19 @@ bool CDAVFile::Rename(const CURL& url, const CURL& urlnew)
 {
   if (m_opened)
     return false;
+
+  const auto isTruncatedQueryAtFolder = [](const CURL& u)
+  {
+    return u.GetOptions().starts_with('?') &&
+           (u.GetFileName().empty() || u.GetFileName().back() == '/');
+  };
+  if (!CDAVCommon::HasValidUrlOptions(url) || !CDAVCommon::HasValidUrlOptions(urlnew) ||
+      isTruncatedQueryAtFolder(url) || isTruncatedQueryAtFolder(urlnew))
+  {
+    CLog::LogF(LOGERROR, "Refusing dav rename with invalid URL options ({} -> {})",
+               url.GetRedacted(), urlnew.GetRedacted());
+    return false;
+  }
 
   CDAVFile dav;
 

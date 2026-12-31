@@ -35,6 +35,13 @@ CDAVDirectory::~CDAVDirectory(void) = default;
 
 bool CDAVDirectory::GetDirectory(const CURL& url, CFileItemList &items)
 {
+  if (!CDAVCommon::HasValidUrlOptions(url))
+  {
+    CLog::LogF(LOGERROR, "Refusing dav directory listing with invalid URL options ({})",
+               url.GetRedacted());
+    return false;
+  }
+
   CCurlFile dav;
   std::string strRequest = "PROPFIND";
 
@@ -132,6 +139,9 @@ bool CDAVDirectory::Create(const CURL& url)
 
 bool CDAVDirectory::Exists(const CURL& url)
 {
+  if (!CDAVCommon::HasValidUrlOptions(url))
+    return false;
+
   CCurlFile dav;
   // PROPFIND also finds directories on servers that do not expose them via HEAD.
   dav.SetCustomRequest("PROPFIND");
@@ -141,6 +151,15 @@ bool CDAVDirectory::Exists(const CURL& url)
 
 bool CDAVDirectory::Remove(const CURL& url)
 {
+  if (!CDAVCommon::HasValidUrlOptions(url) ||
+      (url.GetOptions().starts_with('?') &&
+       (url.GetFileName().empty() || url.GetFileName().back() == '/')))
+  {
+    CLog::LogF(LOGERROR, "Refusing dav directory removal with invalid URL options ({})",
+               url.GetRedacted());
+    return false;
+  }
+
   CDAVFile dav;
   std::string strRequest = "DELETE";
 

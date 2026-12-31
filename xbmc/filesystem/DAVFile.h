@@ -20,6 +20,9 @@ namespace XFILE
 
     virtual bool Execute(const CURL& url);
 
+    bool Open(const CURL& url) override;
+    bool OpenForWrite(const CURL& url, bool bOverWrite = false) override;
+    bool Exists(const CURL& url) override;
     int Stat(const CURL& url, struct __stat64* buffer) override;
 
     bool Delete(const CURL& url) override;

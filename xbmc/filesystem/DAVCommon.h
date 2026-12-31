@@ -22,6 +22,7 @@ class XMLNode;
 } // namespace tinyxml2
 
 class CFileItem;
+class CURL;
 
 namespace XFILE
 {
@@ -39,5 +40,8 @@ namespace XFILE
       // into a file item. Returns the href of the response.
       static std::string ParseDavDirectoryResponse(const tinyxml2::XMLElement* element,
                                                    CFileItem& item);
+      // Returns false when CURL::Parse() split a raw '#', '?' or '|' path into
+      // invalid options or protocol options rather than real URL options.
+      static bool HasValidUrlOptions(const CURL& url);
   };
 }
