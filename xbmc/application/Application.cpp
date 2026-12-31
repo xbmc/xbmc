@@ -1782,6 +1782,9 @@ bool CApplication::Stop(int exitCode)
     // Add this here to keep the same ordering behaviour for now
     // Needs cleaning up
     CServiceBroker::GetAppMessenger()->Stop();
+    // Release the threads whose messages are still queued, as the jobs among them are waited for
+    // below
+    CServiceBroker::GetAppMessenger()->Cleanup();
     m_AppFocused = false;
     m_ExitCode = exitCode;
     CLog::Log(LOGINFO, "Stopping all");
@@ -1795,8 +1798,6 @@ bool CApplication::Stop(int exitCode)
 
     // cancel any jobs from the jobmanager
     CServiceBroker::GetJobManager()->CancelJobs();
-
-    CServiceBroker::GetAppMessenger()->Cleanup();
 
     m_ServiceManager->GetNetwork().NetworkMessage(CNetworkBase::SERVICES_DOWN, 0);
 
