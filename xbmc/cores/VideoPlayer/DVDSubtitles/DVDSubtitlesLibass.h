@@ -17,6 +17,7 @@
 #include <ass/ass.h>
 #include <ass/ass_types.h>
 
+class CSubtitleClock;
 struct SubtitleUpdate;
 
 /** Wrapper for Libass **/
@@ -160,6 +161,7 @@ private:
   ASS_Library* m_library = nullptr;
   ASS_Track* m_track = nullptr;
   int m_lastSubtitleSequence{0};
+  std::shared_ptr<const CSubtitleClock> m_liveClock;
   ASS_Renderer* m_renderer = nullptr;
   mutable CCriticalSection m_section;
   ASSSubType m_subtitleType{NATIVE};

@@ -36,6 +36,7 @@
 #include "cores/DataCacheCore.h"
 #include "cores/EdlEdit.h"
 #include "cores/FFmpeg.h"
+#include "cores/SubtitleUpdate.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
 #include "dialogs/GUIDialogKaiToast.h"
@@ -727,6 +728,7 @@ bool CVideoPlayer::CloseFile(bool reopen)
   }
 
   m_Edl.Clear();
+  m_subtitleEditsChanged = true;
   CServiceBroker::GetDataCacheCore().Reset();
   m_processInfo->SetDataCache(&CServiceBroker::GetDataCacheCore());
 
@@ -3794,6 +3796,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     if (m_CurrentVideo.hint.fpsscale > 0.0f)
       fFramesPerSecond = static_cast<float>(m_CurrentVideo.hint.fpsrate) / static_cast<float>(m_CurrentVideo.hint.fpsscale);
     m_Edl.ReadEditDecisionLists(m_item, fFramesPerSecond);
+    m_subtitleEditsChanged = true;
     CServiceBroker::GetDataCacheCore().SetEditList(m_Edl.GetEditList());
     CServiceBroker::GetDataCacheCore().SetCuts(m_Edl.GetCutMarkers());
     CServiceBroker::GetDataCacheCore().SetSceneMarkers(m_Edl.GetSceneMarkers());
@@ -4669,7 +4672,9 @@ void CVideoPlayer::AddSubtitle(const std::string& strSubPath)
 bool CVideoPlayer::UpdateSubtitles(const SubtitleUpdate& update)
 {
   // No stream-selection message: the subtitle player lives until ~CVideoPlayer.
-  return m_VideoPlayerSubtitle->UpdateSubtitles(update);
+  SubtitleUpdate timedUpdate = update;
+  timedUpdate.clock = m_subtitleClock;
+  return m_VideoPlayerSubtitle->UpdateSubtitles(timedUpdate);
 }
 
 bool CVideoPlayer::IsCaching() const
@@ -4989,6 +4994,12 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.canpause = true;
   }
 
+  m_subtitleClock->Update(state.time_offset, m_playerOptions.stackPartStartMs,
+                          m_subtitleEditsChanged ? &m_Edl.GetRawEditList() : nullptr,
+                          m_VideoPlayerVideo->GetSubtitleDelay(),
+                          state.isInMenu ? std::make_optional(static_cast<int64_t>(state.time))
+                                         : std::nullopt);
+  m_subtitleEditsChanged = false;
   m_processInfo->SetPlayTimes(state.startTime, state.time, state.timeMin, state.timeMax);
 
   std::unique_lock<CCriticalSection> lock(m_StateSection);

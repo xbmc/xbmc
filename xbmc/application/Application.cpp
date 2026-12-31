@@ -2591,6 +2591,9 @@ bool CApplication::PlayFile(CFileItem item, const std::string& player, bool bRes
   }
 
   const auto appVolume = GetComponent<CApplicationVolumeHandling>();
+  if (stackHelper->IsPlayingRegularStack())
+    options.stackPartStartMs = stackHelper->GetCurrentStackPartStartTimeMs();
+
   appPlayer->OpenFile(item, options, m_ServiceManager->GetPlayerCoreFactory(), player, *this);
   appPlayer->SetVolume(appVolume->GetVolumeRatio());
   appPlayer->SetMute(appVolume->IsMuted());

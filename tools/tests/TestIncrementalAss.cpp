@@ -8,6 +8,7 @@
 // Standalone Linux test, no Kodi process or television required.
 // c++ -std=c++17 -Ixbmc tools/tests/TestIncrementalAss.cpp -lass -o /tmp/test-ass
 #include "cores/VideoPlayer/DVDSubtitles/IncrementalAss.h"
+#include "cores/VideoPlayer/SubtitleClock.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -72,7 +73,7 @@ struct TestTrack
   }
 
   // Bounding edge of the old scrolling row. New text is deliberately placed below it.
-  int left(int time, bool* lower = nullptr)
+  int left(int64_t time, bool* lower = nullptr)
   {
     int x = 640;
     for (auto* im = ass_render_frame(renderer, track, time, nullptr); im; im = im->next)
@@ -85,10 +86,58 @@ struct TestTrack
     return x;
   }
 };
+
+void TestPlayerClock()
+{
+  CSubtitleClock clock;
+  TestTrack track;
+  const auto visible = [&](double pts) { return track.left(clock.GetTimeMs(pts)) < 640; };
+  const std::string line = R"({\pos(10,20)}live)";
+  CHECK(clock.GetTimeMs(1234000) == 1234);
+
+  // Second part of a stack, with a 60 s cut and another future cut.
+  std::vector<EDL::Edit> edits{{5000, 65000}, {68000, 69000, EDL::Action::MUTE}, {70000, 72000}};
+  clock.Update(0, 100000, &edits);
+  edits.clear(); // the clock must own its snapshot
+  CHECK(clock.GetTimeMs(5000000) == 105001);
+  CHECK(clock.GetTimeMs(65001000) == 105001);
+  CHECK(clock.GetTimeMs(68500000) == 108500);
+  clock.Update(0, 100000, nullptr, 1000000);
+  CHECK(clock.GetTimeMs(64500000) == 104500);
+  clock.Update(0, 100000, nullptr, -1000000);
+  CHECK(clock.GetTimeMs(5500000) == 105500);
+  clock.Update(0, 100000, nullptr);
+  CHECK(track.send(1, 109000, 3000, line));
+  CHECK(track.send(2, 113000, 1000, line));
+  CHECK(!visible(68999000));
+  CHECK(visible(69000000));
+  CHECK(visible(73000000)); // still visible after the second cut
+  CHECK(!visible(74000000));
+
+  // A seek changes the offset in microseconds, including for queued lines.
+  clock.Update(-2000000, 100000, nullptr);
+  CHECK(!visible(76999000));
+  CHECK(visible(77000000));
+  clock.Update(3000000, 100000, nullptr);
+  CHECK(visible(72000000));
+  CHECK(track.send(3, 0, 0, ""));
+  CHECK(!visible(72000000));
+
+  clock.Update(-1000000, 0, &edits);
+  CHECK(clock.GetTimeMs(0) == -1000);
+  CHECK(clock.GetTimeMs(76000000) == 75000);
+  CHECK(track.send(4, 1000, 1000, line));
+  CHECK(visible(2000000));
+  clock.Update(5000000, 0, nullptr, 0, 1500);
+  CHECK(visible(999000000));
+  clock.Update(5000000, 0, nullptr, 0, 2000);
+  CHECK(!visible(999000000));
+}
 } // namespace
 
 int main()
 {
+  TestPlayerClock();
   std::cout << "libass=" << std::hex << ass_library_version() << std::dec << std::endl;
   TestTrack a;
   CHECK(a.left(0) == 640);

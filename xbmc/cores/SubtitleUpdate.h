@@ -7,7 +7,10 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
+
+class CSubtitleClock;
 
 // Synchronous only. References point into the caller's arguments.
 struct SubtitleUpdate
@@ -17,4 +20,5 @@ struct SubtitleUpdate
   int startMs;
   int durationMs;
   const std::string& text;
+  std::shared_ptr<const CSubtitleClock> clock{};
 };

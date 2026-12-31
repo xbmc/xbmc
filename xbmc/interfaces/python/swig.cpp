@@ -114,7 +114,15 @@ namespace PythonBindings
       // options, wchar_t is 16-bit or 32-bit depending on platform.
       // Avoid the complexity by just letting python convert the string.
 
-      buf = PyUnicode_AsUTF8(pObject);
+      const char* utf8 = PyUnicode_AsUTF8(pObject);
+      if (!utf8)
+      {
+        PyErr_Clear();
+        throw XBMCAddon::WrongTypeException(
+            "argument \"%s\" for method \"%s\" cannot be encoded as UTF-8", argumentName,
+            methodname);
+      }
+      buf = utf8;
       return;
     }
 

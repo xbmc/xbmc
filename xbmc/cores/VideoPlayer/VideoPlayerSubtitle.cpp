@@ -31,7 +31,6 @@ CVideoPlayerSubtitle::~CVideoPlayerSubtitle()
   CloseStream(true);
 }
 
-
 bool CVideoPlayerSubtitle::UpdateSubtitles(const SubtitleUpdate& update)
 {
   // Serialize with OpenStream, CloseStream, Flush and Process. Never retain a parser pointer.

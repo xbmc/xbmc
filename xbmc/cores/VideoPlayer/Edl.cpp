@@ -796,25 +796,7 @@ int CEdl::GetTimeWithoutCuts(int seek) const
   if (!HasCuts())
     return seek;
 
-  int cutTime = 0;
-  for (const EDL::Edit& edit : m_vecEdits)
-  {
-    if (edit.action != Action::CUT)
-      continue;
-
-    // inside cut
-    if (seek >= edit.start && seek <= edit.end)
-    {
-      // decrease cut lenght by 1 ms to jump over the end boundary.
-      cutTime += seek - edit.start - 1;
-    }
-    // cut has already been passed over
-    else if (seek >= edit.start)
-    {
-      cutTime += edit.end - edit.start;
-    }
-  }
-  return seek - cutTime;
+  return static_cast<int>(GetTimeWithoutCuts(seek, m_vecEdits));
 }
 
 double CEdl::GetTimeAfterRestoringCuts(double seek) const

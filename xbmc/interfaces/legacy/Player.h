@@ -545,16 +545,39 @@ namespace XBMCAddon
       void setSubtitles(const char* subtitleFile);
 #endif
 
-      /// Append one timed ASS Text field to an active, initially empty .live.ass file.
-      /// Use a unique filename per playback and strictly increasing positive sequence IDs.
-      /// Times are absolute player milliseconds and duration in milliseconds respectively.
-      /// An empty text with both times zero explicitly clears this live track.
-      /// Returns false if not ready, unsupported, stale, invalid or full. Never selects a stream.
+#ifdef DOXYGEN_SHOULD_USE_THIS
+      ///
+      /// \ingroup python_Player
+      /// @brief \python_func{ updateSubtitles(subtitleFile, sequence, startMs, durationMs, text) }
+      /// Append one timed line to the active external ASS subtitle.
+      ///
+      /// Load a unique .live.ass file per playback with setSubtitles() first. It must
+      /// contain no Dialogue rows and its [Events] Format must be exactly
+      /// "Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text".
+      /// Each line uses style Default on layer 0. At most 512 lines are retained.
+      /// To clear all lines, pass empty text and zero for both times with a new sequence.
+      ///
+      /// @param subtitleFile Exact path of the active .live.ass file.
+      /// @param sequence Positive integer greater than the last accepted sequence on this track.
+      /// @param startMs Non-negative position on the getTime() clock in milliseconds.
+      /// @param durationMs Duration from 1 to 60000 milliseconds.
+      /// @param text One ASS Text field of 1 to 4096 UTF-8 bytes without CR or LF.
+      ///             The Python binding ends the string at the first NUL.
+      /// @return True if accepted. False for invalid or stale updates, an unavailable
+      ///         or full track, or an unsupported player. Requires libass 0.17.4 or
+      ///         newer. Builds using Kodi 21's bundled libass 0.17.1 always return False.
+      ///
+      ///-----------------------------------------------------------------------
+      /// @python_v21 New function added.
+      ///
+      updateSubtitles(...);
+#else
       bool updateSubtitles(const String& subtitleFile,
                            int sequence,
                            int startMs,
                            int durationMs,
                            const String& text);
+#endif
 
 #ifdef DOXYGEN_SHOULD_USE_THIS
       ///

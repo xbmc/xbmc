@@ -12,6 +12,7 @@
 #include "IncrementalAss.h"
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
+#include "cores/VideoPlayer/SubtitleClock.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
@@ -257,7 +258,10 @@ bool CDVDSubtitlesLibass::UpdateSubtitles(const SubtitleUpdate& update)
 {
   // This is the same lock used by RenderImage. Only the external SSA parser calls here.
   std::unique_lock<CCriticalSection> lock(m_section);
-  return KODI::SUBTITLES::UpdateAssTrack(m_track, m_lastSubtitleSequence, update);
+  if (!KODI::SUBTITLES::UpdateAssTrack(m_track, m_lastSubtitleSequence, update))
+    return false;
+  m_liveClock = update.clock;
+  return true;
 }
 
 ASS_Image* CDVDSubtitlesLibass::RenderImage(double pts,
@@ -340,7 +344,8 @@ ASS_Image* CDVDSubtitlesLibass::RenderImage(double pts,
   // if the playback occurs in sequence (without seeks) the overlapped subtitles lines will be rendered in right order
   // if you seek forward/backward the video, the overlapped subtitles lines could be rendered in the wrong order
   // this is a known side effect from libass devs and not a bug from our part
-  return ass_render_frame(m_renderer, m_track, DVD_TIME_TO_MSEC(pts), changes);
+  const auto timeMs = m_liveClock ? m_liveClock->GetTimeMs(pts) : DVD_TIME_TO_MSEC(pts);
+  return ass_render_frame(m_renderer, m_track, timeMs, changes);
 }
 
 void CDVDSubtitlesLibass::ApplyStyle(const std::shared_ptr<struct style>& subStyle, renderOpts opts)

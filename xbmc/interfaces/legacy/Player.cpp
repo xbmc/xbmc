@@ -487,14 +487,13 @@ namespace XBMCAddon
       }
     }
 
-    bool Player::updateSubtitles(const String& subtitleFile,
-                                 int sequence,
-                                 int startMs,
-                                 int durationMs,
-                                 const String& text)
+    bool Player::updateSubtitles(
+        const String& subtitleFile, int sequence, int startMs, int durationMs, const String& text)
     {
       XBMC_TRACE;
-      return getAppPlayerMut()->UpdateSubtitles({subtitleFile, sequence, startMs, durationMs, text});
+      DelayedCallGuard dc(languageHook);
+      return getAppPlayerMut()->UpdateSubtitles(
+          {subtitleFile, sequence, startMs, durationMs, text});
     }
 
     void Player::showSubtitles(bool bVisible)

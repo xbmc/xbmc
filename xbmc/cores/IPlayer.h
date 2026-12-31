@@ -13,6 +13,7 @@
 #include "MenuType.h"
 #include "VideoSettings.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,6 +41,7 @@ public:
     videoOnly = false;
     preferStereo = false;
   }
+  uint64_t stackPartStartMs{0};
   double starttime; /* start time in seconds */
   double startpercent; /* start time in percent */
   std::string state;  /* potential playerstate to restore to */
