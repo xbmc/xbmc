@@ -9,7 +9,9 @@
 #include "GUIDialogBoxBase.h"
 
 #include "ServiceBroker.h"
+#include "application/Application.h"
 #include "guilib/GUIMessage.h"
+#include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "utils/StringUtils.h"
@@ -48,7 +50,10 @@ bool CGUIDialogBoxBase::OnMessage(CGUIMessage& message)
 
 bool CGUIDialogBoxBase::IsConfirmed() const
 {
-  return m_bConfirmed;
+  // Once Kodi is stopping, other threads can't open a dialog any more, and it still has its last
+  // answer then
+  return m_bConfirmed &&
+         (!g_application.IsStopping() || CServiceBroker::GetAppMessenger()->IsProcessThread());
 }
 
 void CGUIDialogBoxBase::SetHeading(const CVariant& heading)
