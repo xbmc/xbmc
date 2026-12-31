@@ -241,10 +241,16 @@ void CRenderer::Render(COverlay* o)
       // Align to screen by keeping aspect ratio to fit into the screen area
       float source_width = o->m_source_width > 0 ? o->m_source_width : m_rs.Width();
       float source_height = o->m_source_height > 0 ? o->m_source_height : m_rs.Height();
-      float ratio = std::min<float>(m_rv.Width() / source_width, m_rv.Height() / source_height);
+      // The pixels aren't square in the split stereo modes
+      RESOLUTION_INFO adjusted;
+      const float pixelRatio =
+          CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(adjusted).fPixelRatio;
+      const float relativePixelRatio = o->m_source_pixel_ratio / pixelRatio;
+      float ratio = std::min<float>(m_rv.Width() / (source_width * relativePixelRatio),
+                                    m_rv.Height() / source_height);
       scale_x = m_rv.Width();
       scale_y = m_rv.Height();
-      scale_w = ratio;
+      scale_w = ratio * relativePixelRatio;
       scale_h = ratio;
     }
     else if (align == COverlay::ALIGN_VIDEO)
@@ -635,7 +641,19 @@ std::shared_ptr<COverlay> CRenderer::Convert(SElement& e)
   }
 
   if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
+  {
     r = COverlay::Create(static_cast<CDVDOverlayImage&>(o), m_rs);
+
+    // One eye of a half-sbs or half-ou subtitle has the same squeezed pixels as the video
+    if (r && o.m_stereoView != DVDOverlayStereoView::BOTH && r->m_source_height > 0)
+    {
+      const float sourceRatio = r->m_source_width / r->m_source_height;
+      if (sourceRatio < 1.2f)
+        r->m_source_pixel_ratio = 2.0f;
+      else if (sourceRatio > 2.5f)
+        r->m_source_pixel_ratio = 0.5f;
+    }
+  }
   else if (o.IsOverlayType(DVDOVERLAY_TYPE_SPU))
     r = COverlay::Create(static_cast<CDVDOverlaySpu&>(o));
 

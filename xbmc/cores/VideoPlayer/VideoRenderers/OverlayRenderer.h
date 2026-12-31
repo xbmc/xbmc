@@ -88,6 +88,7 @@ namespace OVERLAY {
     float m_height{1.0f};
     float m_source_width{0}; // Video source width resolution used to calculate aspect ratio
     float m_source_height{0}; // Video source height resolution used to calculate aspect ratio
+    float m_source_pixel_ratio{1.0f}; // Pixel aspect ratio of the video source resolution
 
     // pixels are already HDR, matching video's colorimetry
     bool m_isHDROverlay{false};
