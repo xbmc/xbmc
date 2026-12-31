@@ -80,7 +80,7 @@ bool CWebSocketV13::Handshake(const char* data, size_t length, std::string &resp
   if (value == NULL || strlen(value) == 0)
   {
     CLog::Log(LOGINFO, "WebSocket [RFC6455]: \"Host\" header missing");
-    return true;
+    return false;
   }
 
   // There must be a "Upgrade" header with the value "websocket"
@@ -89,7 +89,7 @@ bool CWebSocketV13::Handshake(const char* data, size_t length, std::string &resp
                                                   strlen(WS_HEADER_UPGRADE_VALUE)) != 0)
   {
     CLog::Log(LOGINFO, "WebSocket [RFC6455]: invalid \"{}\" received", WS_HEADER_UPGRADE);
-    return true;
+    return false;
   }
 
   // There must be a "Connection" header with the value "Upgrade"
@@ -103,7 +103,7 @@ bool CWebSocketV13::Handshake(const char* data, size_t length, std::string &resp
           { return StringUtils::EqualsNoCase(StringUtils::Trim(elem), WS_HEADER_UPGRADE); }))
   {
     CLog::Log(LOGINFO, "WebSocket [RFC6455]: invalid \"{}\" received", WS_HEADER_CONNECTION_LC);
-    return true;
+    return false;
   }
 
   // There must be a base64 encoded 16 byte (=> 24 byte as base62) "Sec-WebSocket-Key" header
@@ -111,7 +111,7 @@ bool CWebSocketV13::Handshake(const char* data, size_t length, std::string &resp
   if (value == NULL || (websocketKey = value).size() != 24)
   {
     CLog::Log(LOGINFO, "WebSocket [RFC6455]: invalid \"Sec-WebSocket-Key\" received");
-    return true;
+    return false;
   }
 
   // There might be a "Sec-WebSocket-Protocol" header

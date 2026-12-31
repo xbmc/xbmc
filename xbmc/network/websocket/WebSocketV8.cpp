@@ -83,7 +83,7 @@ bool CWebSocketV8::Handshake(const char* data, size_t length, std::string &respo
   if (value == NULL || strlen(value) == 0)
   {
     CLog::Log(LOGINFO, "WebSocket [hybi-10]: \"Host\" header missing");
-    return true;
+    return false;
   }
 
   // There must be a base64 encoded 16 byte (=> 24 byte as base64) "Sec-WebSocket-Key" header
@@ -91,7 +91,7 @@ bool CWebSocketV8::Handshake(const char* data, size_t length, std::string &respo
   if (value == NULL || (websocketKey = value).size() != 24)
   {
     CLog::Log(LOGINFO, "WebSocket [hybi-10]: invalid \"Sec-WebSocket-Key\" received");
-    return true;
+    return false;
   }
 
   // There might be a "Sec-WebSocket-Protocol" header

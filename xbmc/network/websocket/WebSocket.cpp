@@ -14,6 +14,7 @@
 #include "utils/log.h"
 
 #include <cstdint>
+#include <cstring>
 #include <sstream>
 #include <string>
 
@@ -29,6 +30,8 @@
 #define CONTROL_FRAME 0x08
 
 #define LENGTH_MIN    0x2
+
+constexpr uint64_t MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 
 CWebSocketFrame::CWebSocketFrame(const char* data, uint64_t length)
 {
@@ -98,7 +101,8 @@ CWebSocketFrame::CWebSocketFrame(const char* data, uint64_t length)
     offset = 8;
   }
 
-  if (m_lengthFrame < LENGTH_MIN + offset + m_length)
+  const uint64_t headerLength = LENGTH_MIN + offset + (m_masked ? 4 : 0);
+  if (m_lengthFrame < headerLength || m_lengthFrame - headerLength < m_length)
   {
     CLog::Log(LOGINFO, "WebSocket: Frame with invalid length received");
     reset();
@@ -224,6 +228,20 @@ CWebSocketFrame::CWebSocketFrame(WebSocketFrameOpcode opcode, const char* data /
   }
 
   m_valid = true;
+}
+
+void CWebSocketFrame::OwnData()
+{
+  if (m_free || m_data == NULL)
+    return;
+
+  char* copy = new char[m_lengthFrame];
+  std::memcpy(copy, m_data, m_lengthFrame);
+  const char* appData = m_applicationData;
+  if (appData != NULL)
+    m_applicationData = copy + (appData - m_data);
+  m_data = copy;
+  m_free = true;
 }
 
 CWebSocketFrame::~CWebSocketFrame()
@@ -362,6 +380,21 @@ const CWebSocketMessage* CWebSocket::Handle(const char* &buffer, size_t &length,
           return NULL;
         }
 
+        // A non-final frame stays in m_message across Handle calls while the
+        // caller may release its buffer, so it must own its bytes
+        if (!frame->IsFinal())
+        {
+          m_messageBytes += frame->GetFrameLength();
+          if (m_messageBytes > MAX_MESSAGE_BYTES)
+          {
+            CLog::Log(LOGINFO, "WebSocket: fragmented message is too large");
+            delete frame;
+            m_state = WebSocketStateClosed;
+            return NULL;
+          }
+          frame->OwnData();
+        }
+
         m_message->AddFrame(frame);
         if (!m_message->IsComplete())
         {
@@ -373,6 +406,7 @@ const CWebSocketMessage* CWebSocket::Handle(const char* &buffer, size_t &length,
 
         CWebSocketMessage *msg = m_message;
         m_message = NULL;
+        m_messageBytes = 0;
         return msg;
       }
 
