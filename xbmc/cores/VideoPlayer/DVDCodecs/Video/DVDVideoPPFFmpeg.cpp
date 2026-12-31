@@ -102,7 +102,7 @@ void CDVDVideoPPFFmpeg::Process(VideoPicture* pPicture)
   pSource->videoBuffer->GetPlanes(srcPlanes);
   pSource->videoBuffer->GetStrides(srcStrides);
 
-  const int chromaRows = AV_CEIL_RSHIFT(pPicture->iHeight, 1);
+  const int chromaRows = AV_CEIL_RSHIFT(static_cast<int>(pPicture->iHeight), 1);
   const int size = srcStrides[0] * pPicture->iHeight + 2 * srcStrides[1] * chromaRows;
   if (!m_videoBufferPool || !m_videoBufferPool->IsCompatible(AV_PIX_FMT_YUV420P, size))
   {
