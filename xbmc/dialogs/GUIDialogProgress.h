@@ -44,12 +44,12 @@ public:
   static constexpr int CHOICE_CANCELED = -1;
   int GetChoice() const;
 
-  /*! \brief Wait for the progress dialog to be closed or canceled, while regularly
-   rendering to allow for pointer movement or progress to be shown. Used when showing
+  /*! \brief Wait for the progress dialog to be closed or canceled, or for Kodi to stop, while
+   regularly rendering to allow for pointer movement or progress to be shown. Used when showing
    the progress of a process that is taking place on a separate thread and may be
    reporting progress infrequently.
    \param progresstime the time in ms to wait between rendering the dialog (defaults to 10ms)
-   \return true if the dialog is closed, false if the user cancels early.
+   \return false if the user cancels early, otherwise true.
    */
   bool Wait(int progresstime = 10);
 

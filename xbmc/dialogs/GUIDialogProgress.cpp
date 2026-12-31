@@ -9,6 +9,7 @@
 #include "GUIDialogProgress.h"
 
 #include "ServiceBroker.h"
+#include "application/Application.h"
 #include "guilib/GUIProgressControl.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/guiinfo/GUIInfoLabels.h"
@@ -214,7 +215,9 @@ void CGUIDialogProgress::ShowProgressBar(bool bOnOff)
 bool CGUIDialogProgress::Wait(int progresstime /*= 10*/)
 {
   CEvent m_done;
-  while (!m_done.Wait(std::chrono::milliseconds(progresstime)) && m_active && !IsCanceled())
+  // Once Kodi has stopped, the dialog is no longer closed by what it shows the progress of
+  while (!m_done.Wait(std::chrono::milliseconds(progresstime)) && m_active && !IsCanceled() &&
+         !g_application.IsStopping())
     Progress();
 
   return !IsCanceled();
