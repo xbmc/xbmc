@@ -7,7 +7,9 @@
  */
 
 #include "ServiceBroker.h"
+#include "guilib/DirtyRegion.h"
 #include "guilib/GUIControlGroup.h"
+#include "guilib/GUIFont.h"
 #include "guilib/GUIMessage.h"
 #include "guilib/GUITextBox.h"
 #include "guilib/GUIWindow.h"
@@ -18,6 +20,7 @@
 #include <tuple>
 
 #include <gtest/gtest.h>
+#include <tinyxml2.h>
 
 namespace
 {
@@ -104,6 +107,42 @@ private:
   std::unique_ptr<KODI::GUILIB::TEST::CTestGUIComponent> m_gui;
 };
 
+class TestInterruptedAutoScroll : public TestGUITextBoxWindow
+{
+protected:
+  void SetUp() override
+  {
+    TestGUITextBoxWindow::SetUp();
+    tinyxml2::XMLDocument xml;
+    ASSERT_EQ(tinyxml2::XML_SUCCESS, xml.Parse(R"(<autoscroll delay="50" time="100"/>)"));
+    m_textbox.SetFont(&m_font);
+    m_textbox.SetLongText();
+    m_textbox.SetAutoScrolling(&xml);
+
+    CDirtyRegionList dirty;
+    m_textbox.DoProcess(1000, dirty);
+    m_textbox.DoProcess(1060, dirty);
+    m_textbox.DoProcess(1101, dirty);
+    ASSERT_TRUE(m_textbox.IsScrolling());
+    m_textbox.Render();
+  }
+
+  void ExpectOneRedraw()
+  {
+    CDirtyRegionList dirty;
+    m_textbox.DoProcess(1117, dirty);
+    EXPECT_FALSE(m_textbox.IsScrolling());
+    EXPECT_EQ(1u, dirty.size());
+
+    dirty.clear();
+    m_textbox.DoProcess(1133, dirty);
+    EXPECT_TRUE(dirty.empty());
+  }
+
+  CGUIFont m_font{"test", 0, 0xffffffff, 0, 1.0f, 20.0f, nullptr};
+  TestTextBox m_textbox;
+};
+
 enum class ResetOnLoad
 {
   Default,
@@ -185,6 +224,24 @@ TEST_F(TestGUITextBoxWindow, AutoScrollStaysActiveBetweenLines)
   EXPECT_TRUE(textbox.IsScrolling());
   textbox.Process(1202, dirty);
   EXPECT_FALSE(textbox.IsScrolling());
+}
+
+TEST_F(TestInterruptedAutoScroll, ConditionTurnsFalse)
+{
+  m_textbox.SetAutoScrolling(50, 100, 5000, "false");
+  ExpectOneRedraw();
+}
+
+TEST_F(TestInterruptedAutoScroll, ScrollToCurrentLine)
+{
+  m_textbox.Scroll(1);
+  ExpectOneRedraw();
+}
+
+TEST_F(TestInterruptedAutoScroll, LongerDelay)
+{
+  m_textbox.SetAutoScrolling(1000, 100, 5000);
+  ExpectOneRedraw();
 }
 
 TEST_F(TestGUITextBoxWindow, VisibilityRefreshPreservesScrollingButReopeningResets)

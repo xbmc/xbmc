@@ -99,6 +99,7 @@ protected:
 
   int m_pageControl;
   bool m_resetOnLoad{false};
+  bool m_renderedScrolling{false};
 
   KODI::GUILIB::GUIINFO::CGUIInfoLabel m_info;
 };
