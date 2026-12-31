@@ -1588,6 +1588,7 @@ void CVideoPlayer::Prepare()
     if (lastCutEnd)
     {
       m_Edl.SetLastEditTime(*lastCutEnd);
+      m_Edl.SetLastEditActionType(EDL::Action::CUT);
       if (m_SkipCommercials)
       {
         const auto next = m_Edl.InEdit(starttime);
@@ -1598,7 +1599,6 @@ void CVideoPlayer::Prepare()
           MarkCommBreakSkipped(**next, starttime);
         }
       }
-      m_Edl.SetLastEditActionType(EDL::Action::CUT);
 
       // Disc demuxers can reject a seek to the end and play from the beginning.
       if (IsNearStreamEnd(m_Edl.GetLastEditTime().value()))
@@ -3104,7 +3104,9 @@ void CVideoPlayer::CheckAutoSceneSkip()
       // Act - and log - only once per resolved target. This is re-entered on every pass for as
       // long as the clock is still inside the cut, which it can be after the seek too: it can
       // start a little before the end of the cut.
-      if (m_Edl.GetLastEditTime() != seek)
+      // A remembered break permits re-entry, but must not suppress its preceding cut.
+      if (m_Edl.GetLastEditTime() != seek ||
+          (absorbedCommBreak && m_Edl.GetLastEditActionType() == EDL::Action::COMM_BREAK))
       {
         // Report correctClock, not GetTime(): the edit boundaries are in raw source time, whereas
         // GetTime() has already had the preceding cuts removed and so would not line up with them.
