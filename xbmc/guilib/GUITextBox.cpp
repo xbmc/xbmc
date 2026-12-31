@@ -198,6 +198,15 @@ void CGUITextBox::Process(unsigned int currentTime, CDirtyRegionList &dirtyregio
     CServiceBroker::GetWinSystem()->GetGfxContext().RemoveTransform();
 }
 
+bool CGUITextBox::IsScrolling() const
+{
+  // The speed drops to zero for one frame between automatic line advances.
+  return m_scrollSpeed != 0.0f ||
+         (m_autoScrollTime &&
+          m_autoScrollDelayTime > static_cast<unsigned int>(m_autoScrollDelay) &&
+          m_offset + m_itemsPerPage < m_lines.size());
+}
+
 void CGUITextBox::Render()
 {
   if (CServiceBroker::GetWinSystem()->GetGfxContext().GetRenderOrder() ==
@@ -239,6 +248,7 @@ void CGUITextBox::Render()
     {
       m_font->Begin();
       int current = offset;
+      const bool scrolling = IsScrolling();
 
       // set the main text color
       if (!m_colors.empty())
@@ -253,7 +263,7 @@ void CGUITextBox::Render()
           align &= ~XBFONT_JUSTIFIED; // last line of a paragraph shouldn't be justified
 
         m_font->DrawVScrollingText(posX, posY, m_colors, m_label.shadowColor, lineString.m_text,
-                                   align, m_width, m_scrollSpeed != 0.0f);
+                                   align, m_width, scrolling);
         posY += m_itemHeight;
         current++;
       }

@@ -26,10 +26,12 @@ class TestTextBox : public CGUITextBox
 public:
   explicit TestTextBox(int parentID = 0) : CGUITextBox(parentID, 1, 0, 0, 100, 100, CLabelInfo{}) {}
 
-  void SetLongText()
+  using CGUITextBox::IsScrolling;
+
+  void SetLongText(size_t lines = 40)
   {
     const vecText line{'t', 'e', 'x', 't'};
-    m_lines.assign(40, CGUIString(line.begin(), line.end(), true));
+    m_lines.assign(lines, CGUIString(line.begin(), line.end(), true));
   }
 
   void SetScrolledState()
@@ -164,6 +166,26 @@ INSTANTIATE_TEST_SUITE_P(ManualAndAutoScroll,
                                                           ResetOnLoad::Disabled,
                                                           ResetOnLoad::Enabled),
                                           testing::Bool()));
+
+TEST_F(TestGUITextBoxWindow, AutoScrollStaysActiveBetweenLines)
+{
+  TestTextBox textbox;
+  textbox.SetLongText(12); // Two advances beyond the initial ten lines.
+  textbox.SetAutoScrolling(10, 100, 5000);
+  CDirtyRegionList dirty;
+  textbox.Process(1000, dirty);
+  EXPECT_FALSE(textbox.IsScrolling());
+
+  textbox.Process(1050, dirty);
+  EXPECT_TRUE(textbox.IsScrolling());
+  textbox.Process(1101, dirty);
+  EXPECT_TRUE(textbox.IsScrolling());
+
+  textbox.Process(1151, dirty);
+  EXPECT_TRUE(textbox.IsScrolling());
+  textbox.Process(1202, dirty);
+  EXPECT_FALSE(textbox.IsScrolling());
+}
 
 TEST_F(TestGUITextBoxWindow, VisibilityRefreshPreservesScrollingButReopeningResets)
 {

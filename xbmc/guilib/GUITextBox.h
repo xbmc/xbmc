@@ -68,6 +68,7 @@ protected:
   void UpdateInfo(const CGUIListItem *item = NULL) override;
   void UpdatePageControl();
   void ScrollToOffset(int offset, bool autoScroll = false);
+  bool IsScrolling() const;
   unsigned int GetRows() const;
   int GetCurrentPage() const;
   int GetNumPages() const;
