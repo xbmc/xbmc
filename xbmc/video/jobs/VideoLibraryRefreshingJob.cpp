@@ -19,7 +19,9 @@
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "dialogs/GUIDialogSelect.h"
 #include "dialogs/GUIDialogYesNo.h"
+#include "filesystem/Directory.h"
 #include "filesystem/DiscDirectoryHelper.h"
+#include "filesystem/File.h"
 #include "filesystem/PluginDirectory.h"
 #include "filesystem/StackDirectory.h"
 #include "guilib/GUIComponent.h"
@@ -144,6 +146,15 @@ std::vector<std::string> GetFiles(const std::string& path)
       file = URIUtils::GetDiscFile(file);
   }
   return files;
+}
+
+// Whether a file of a movie is there. GetDiscFile() takes a disc's index to be an index.bdmv, but
+// it can be an INDEX.BDMV, or the INDEX.BDM of an AVCHD disc, so its folder does as well.
+bool IsThere(const std::string& file)
+{
+  return XFILE::CFile::Exists(file, false) ||
+         (URIUtils::IsBDFile(file) &&
+          XFILE::CDirectory::Exists(URIUtils::GetDirectory(file), false));
 }
 
 bool IsMovieInLibrary(const CFileItem& item)
@@ -726,7 +737,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     std::string discFile;
     std::string discStack;
     std::string stackPath; // the stack as it is added again, perhaps to another movie
-    bool inPlace{false}; // where another movie is on the disc too
+    bool inPlace{false}; // where another movie is on the disc too, or the disc isn't there
+    bool isDiscMissing{false};
     CFileItemList items;
     if (m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0)
     {
@@ -764,6 +776,21 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           db.GetMovieInfo({}, *m_item->GetVideoInfoTag(), m_item->GetVideoInfoTag()->m_iDbId);
           db.GetScraperForPath(GetSettingsPath(m_item->GetVideoInfoTag()->m_strFileNameAndPath),
                                scanSettings, &scrapers);
+        }
+        else if ((URIUtils::IsDiscImage(disc) || URIUtils::IsBDFile(disc) || !discStack.empty()) &&
+                 !std::ranges::all_of(GetFiles(filePath), IsThere))
+        {
+          // No playlist can be chosen while the disc isn't there, as when its server is off, and
+          // the movie would be left on the disc itself. So it stays on its own file too. An image
+          // that isn't there can't be told to be a Blu-ray, so that goes for a DVD's as well.
+          CLog::Log(LOGWARNING,
+                    "CVideoLibraryRefreshingJob: the disc of '{}' isn't there, so its movie stays "
+                    "on its file",
+                    CURL::GetRedacted(filePath));
+          discFile.clear();
+          discStack.clear();
+          inPlace = true;
+          isDiscMissing = true;
         }
       }
 
@@ -964,8 +991,10 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     scanner.DeferMovieExtras();
     scanner.UseScrapers(scrapers);
     scanner.LookUpBy(uniqueIDs);
+    // What was watched of a movie stays when it moves to a playlist of its disc, so it does while
+    // that isn't there
     if (inPlace)
-      scanner.RefreshInPlace(origDbId);
+      scanner.RefreshInPlace(origDbId, isDiscMissing);
     // Other movies on the same discs that were watched, which keep that. An nfo can give one a play
     // count or resume point that isn't its own, so this is read before the scan.
     auto watchedStacks{db.GetMoviesOfDiscStack(discStack)};
