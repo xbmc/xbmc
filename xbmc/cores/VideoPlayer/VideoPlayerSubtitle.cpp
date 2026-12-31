@@ -32,6 +32,13 @@ CVideoPlayerSubtitle::~CVideoPlayerSubtitle()
 }
 
 
+bool CVideoPlayerSubtitle::UpdateSubtitles(const SubtitleUpdate& update)
+{
+  // Serialize with OpenStream, CloseStream, Flush and Process. Never retain a parser pointer.
+  std::unique_lock<CCriticalSection> lock(m_section);
+  return m_pSubtitleFileParser && m_pSubtitleFileParser->UpdateSubtitles(update);
+}
+
 void CVideoPlayerSubtitle::Flush()
 {
   SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_FLUSH), 0);

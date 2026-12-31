@@ -78,6 +78,7 @@ public:
 
   // proxy calls
   void AddSubtitle(const std::string& strSubPath);
+  bool UpdateSubtitles(const SubtitleUpdate& update);
   bool CanPause() const;
   bool CanSeek() const;
   int GetAudioDelay() const;

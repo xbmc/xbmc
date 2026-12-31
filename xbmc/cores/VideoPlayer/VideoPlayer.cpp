@@ -4666,6 +4666,12 @@ void CVideoPlayer::AddSubtitle(const std::string& strSubPath)
       std::make_shared<CDVDMsgType<std::string>>(CDVDMsg::SUBTITLE_ADDFILE, strSubPath));
 }
 
+bool CVideoPlayer::UpdateSubtitles(const SubtitleUpdate& update)
+{
+  // No stream-selection message: the subtitle player lives until ~CVideoPlayer.
+  return m_VideoPlayerSubtitle->UpdateSubtitles(update);
+}
+
 bool CVideoPlayer::IsCaching() const
 {
   std::unique_lock<CCriticalSection> lock(m_StateSection);

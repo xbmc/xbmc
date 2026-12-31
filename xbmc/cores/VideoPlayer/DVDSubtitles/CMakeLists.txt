@@ -26,6 +26,7 @@ set(HEADERS DVDFactorySubtitle.h
             DVDSubtitleTagMicroDVD.h
             DVDSubtitleTagSami.h
             DVDSubtitlesLibass.h
+            IncrementalAss.h
             SubtitleParserWebVTT.h
             SubtitlesAdapter.h
             SubtitlesStyle.h)

@@ -9,6 +9,7 @@
 #include "DVDSubtitlesLibass.h"
 
 #include "FileItem.h"
+#include "IncrementalAss.h"
 #include "ServiceBroker.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "filesystem/Directory.h"
@@ -250,6 +251,13 @@ bool CDVDSubtitlesLibass::CreateTrack(char* buf, size_t size)
     return false;
 
   return true;
+}
+
+bool CDVDSubtitlesLibass::UpdateSubtitles(const SubtitleUpdate& update)
+{
+  // This is the same lock used by RenderImage. Only the external SSA parser calls here.
+  std::unique_lock<CCriticalSection> lock(m_section);
+  return KODI::SUBTITLES::UpdateAssTrack(m_track, m_lastSubtitleSequence, update);
 }
 
 ASS_Image* CDVDSubtitlesLibass::RenderImage(double pts,

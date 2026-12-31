@@ -20,6 +20,7 @@ public:
   ~CDVDSubtitleParserSSA() = default;
 
   bool Open(CDVDStreamInfo& hints) override;
+  bool UpdateSubtitles(const SubtitleUpdate& update) override;
 
 private:
   std::shared_ptr<CDVDSubtitlesLibass> m_libass;

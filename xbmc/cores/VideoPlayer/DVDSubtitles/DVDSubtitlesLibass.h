@@ -17,6 +17,8 @@
 #include <ass/ass.h>
 #include <ass/ass_types.h>
 
+struct SubtitleUpdate;
+
 /** Wrapper for Libass **/
 
 static constexpr int ASS_NO_ID = -1;
@@ -71,6 +73,7 @@ public:
   * \return True if success, false if error
   */
   bool CreateTrack(char* buf, size_t size);
+  bool UpdateSubtitles(const SubtitleUpdate& update);
 
   /*!
   * \brief Flush buffered events
@@ -156,6 +159,7 @@ private:
 
   ASS_Library* m_library = nullptr;
   ASS_Track* m_track = nullptr;
+  int m_lastSubtitleSequence{0};
   ASS_Renderer* m_renderer = nullptr;
   mutable CCriticalSection m_section;
   ASSSubType m_subtitleType{NATIVE};

@@ -545,6 +545,17 @@ namespace XBMCAddon
       void setSubtitles(const char* subtitleFile);
 #endif
 
+      /// Append one timed ASS Text field to an active, initially empty .live.ass file.
+      /// Use a unique filename per playback and strictly increasing positive sequence IDs.
+      /// Times are absolute player milliseconds and duration in milliseconds respectively.
+      /// An empty text with both times zero explicitly clears this live track.
+      /// Returns false if not ready, unsupported, stale, invalid or full. Never selects a stream.
+      bool updateSubtitles(const String& subtitleFile,
+                           int sequence,
+                           int startMs,
+                           int durationMs,
+                           const String& text);
+
 #ifdef DOXYGEN_SHOULD_USE_THIS
       ///
       /// \ingroup python_Player

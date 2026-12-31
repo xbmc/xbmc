@@ -298,6 +298,7 @@ public:
   void SetSubtitleVerticalPosition(const int value, bool save) override;
 
   void AddSubtitle(const std::string& strSubPath) override;
+  bool UpdateSubtitles(const SubtitleUpdate& update) override;
 
   int GetAudioStreamCount() const override;
   int GetAudioStream() override;

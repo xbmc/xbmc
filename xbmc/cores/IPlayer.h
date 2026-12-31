@@ -23,6 +23,7 @@
 #define CAPTUREFORMAT_BGRA 0x01
 
 struct TextCacheStruct_t;
+struct SubtitleUpdate;
 class TiXmlElement;
 class CStreamDetails;
 class CAction;
@@ -267,6 +268,8 @@ public:
    * game, false otherwise
    */
   virtual bool HasGameAgent() const { return false; }
+
+  virtual bool UpdateSubtitles(const SubtitleUpdate&) { return false; }
 
   std::string m_name;
   std::string m_type;

@@ -20,6 +20,7 @@ class CDVDSubtitleStream;
 class CDVDSubtitleParser;
 class CDVDInputStreamNavigator;
 class CDVDOverlayCodec;
+struct SubtitleUpdate;
 
 class CVideoPlayerSubtitle : public IDVDStreamPlayer
 {
@@ -28,6 +29,7 @@ public:
   ~CVideoPlayerSubtitle() override;
 
   void Process(double pts, double offset);
+  bool UpdateSubtitles(const SubtitleUpdate& update);
   void Flush();
   void FindSubtitles(const char* strFilename);
   int GetSubtitleCount();
