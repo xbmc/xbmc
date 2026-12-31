@@ -68,11 +68,8 @@ void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhe
   // The units are those of the player's own lines
   constexpr double KBIT = 1024.0;
   m_text = {};
-  if (elsewhere.avDifference)
-    m_text.left = "Buffers";
-  else
-    m_text.left = info.avDifference ? StringUtils::Format("a/v {:+.3f} s", *info.avDifference)
-                                    : std::string("a/v -");
+  m_text.left = info.avDifference ? StringUtils::Format("a/v {:+.3f} s", *info.avDifference)
+                                  : std::string("a/v -");
   m_text.right = StringUtils::Format("dropped {}  skipped {}", info.decoderState.dropped,
                                      info.decoderState.skipped);
   m_text.maxPictures = StringUtils::Format("of {}", info.maxReadyPictures);

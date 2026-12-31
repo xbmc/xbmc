@@ -30,7 +30,6 @@ public:
   //! The values that other graphics on screen have too, which are left out here
   struct ShownElsewhere
   {
-    bool avDifference;
     bool cacheFill; //!< in percent and bytes
     bool frameRate;
   };
