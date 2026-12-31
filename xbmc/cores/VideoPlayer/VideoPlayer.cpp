@@ -1569,13 +1569,45 @@ void CVideoPlayer::Prepare()
           std::chrono::duration<double>(m_playerOptions.starttime)));
     }
 
-    // Restoring cuts leaves the first two milliseconds of a cut unchanged.
-    // At start-up there are no synchronised streams to trigger an automatic skip.
-    while (const auto edit = m_Edl.InEdit(starttime))
+    // The clock can start just before the cut ends. Remember the end, even when
+    // restoring the requested time already placed us beyond it.
+    std::optional<std::chrono::milliseconds> lastCutEnd;
+    for (const auto& edit : m_Edl.GetRawEditList())
     {
-      if ((*edit)->action != EDL::Action::CUT)
+      if (edit.start > starttime)
         break;
-      starttime += (*edit)->end - (*edit)->start;
+      if (edit.action != EDL::Action::CUT)
+        continue;
+
+      // Restoring cuts leaves the first two milliseconds of a cut unchanged.
+      if (starttime < edit.end)
+        starttime += edit.end - edit.start;
+      lastCutEnd = edit.end;
+    }
+
+    if (lastCutEnd)
+    {
+      m_Edl.SetLastEditTime(*lastCutEnd);
+      m_Edl.SetLastEditActionType(EDL::Action::CUT);
+      if (m_SkipCommercials)
+      {
+        const auto next = m_Edl.InEdit(starttime);
+        if (next && (*next)->action == EDL::Action::COMM_BREAK && (*next)->start == *lastCutEnd &&
+            starttime < (*next)->end - 1s)
+        {
+          starttime = m_Edl.GetNextPlayableTime((*next)->end);
+          MarkCommBreakSkipped(**next, starttime);
+        }
+      }
+
+      // Disc demuxers can reject a seek to the end and play from the beginning.
+      if (IsNearStreamEnd(starttime))
+      {
+        m_clock.Discontinuity(DVD_MSEC_TO_TIME(starttime.count()));
+        UpdatePlayState(0);
+        QueueAutoSceneSkip(starttime);
+        return;
+      }
     }
 
     CLog::Log(LOGDEBUG, "{} - Start position set to last stopped position: {}", __FUNCTION__,
