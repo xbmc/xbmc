@@ -224,9 +224,9 @@ int CCPUInfoFreebsd::GetUsedPercentage()
 
   for (size_t core = 0; core < cpuData.size(); core++)
   {
-    auto activeTime = cpuData[core].GetActiveTime() - m_cores[core].m_activeTime;
-    auto idleTime = cpuData[core].GetIdleTime() - m_cores[core].m_idleTime;
-    auto totalTime = cpuData[core].GetTotalTime() - m_cores[core].m_totalTime;
+    std::size_t activeTime = cpuData[core].GetActiveTime() - m_cores[core].m_activeTime;
+    std::size_t idleTime = cpuData[core].GetIdleTime() - m_cores[core].m_idleTime;
+    std::size_t totalTime = cpuData[core].GetTotalTime() - m_cores[core].m_totalTime;
 
     m_cores[core].m_usagePercent = activeTime * 100.0 / totalTime;
 

@@ -192,24 +192,24 @@ int CCPUInfoWin32::GetUsedPercentage()
   if (GetSystemTimes(&idleTimestamp, &kernelTimestamp, &userTimestamp) == 0)
     return m_lastUsedPercentage;
 
-  size_t kernelTime = 0;
-  size_t userTime = 0;
-  size_t activeTime = 0;
-  size_t idleTime = 0;
-  size_t totalTime = 0;
+  uint64_t kernelTime = 0;
+  uint64_t userTime = 0;
+  uint64_t activeTime = 0;
+  uint64_t idleTime = 0;
+  uint64_t totalTime = 0;
 
-  idleTime = (static_cast<size_t>(idleTimestamp.dwHighDateTime) << 32) +
-             static_cast<size_t>(idleTimestamp.dwLowDateTime);
-  kernelTime = (static_cast<size_t>(kernelTimestamp.dwHighDateTime) << 32) +
-               static_cast<size_t>(kernelTimestamp.dwLowDateTime);
-  userTime = (static_cast<size_t>(userTimestamp.dwHighDateTime) << 32) +
-             static_cast<size_t>(userTimestamp.dwLowDateTime);
+  idleTime = (static_cast<uint64_t>(idleTimestamp.dwHighDateTime) << 32) +
+             static_cast<uint64_t>(idleTimestamp.dwLowDateTime);
+  kernelTime = (static_cast<uint64_t>(kernelTimestamp.dwHighDateTime) << 32) +
+               static_cast<uint64_t>(kernelTimestamp.dwLowDateTime);
+  userTime = (static_cast<uint64_t>(userTimestamp.dwHighDateTime) << 32) +
+             static_cast<uint64_t>(userTimestamp.dwLowDateTime);
   if (userTime + kernelTime + idleTime == 0)
     return m_lastUsedPercentage;
 
   // Teturned "kernelTime" includes "idleTime"
-  activeTime = static_cast<size_t>(userTime + kernelTime - idleTime);
-  totalTime = static_cast<size_t>(userTime + kernelTime);
+  activeTime = static_cast<uint64_t>(userTime + kernelTime - idleTime);
+  totalTime = static_cast<uint64_t>(userTime + kernelTime);
 
   activeTime -= m_activeTime;
   idleTime -= m_idleTime;
