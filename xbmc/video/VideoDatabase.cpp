@@ -7343,6 +7343,7 @@ bool CVideoDatabase::GetStackTimes(const std::string& filePath,
       times.clear();
       for (const auto &i : timeString)
       {
+        // Convert from seconds to milliseconds keeping fractional part
         const std::chrono::milliseconds partTime{std::llround(std::stod(i) * 1000.0)};
         times.emplace_back(partTime);
         timeTotal += partTime;
