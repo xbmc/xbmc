@@ -3456,7 +3456,8 @@ void CVideoPlayer::HandleMessages()
         time -= m_State.time_offset/1000l;
 
       CLog::Log(LOGDEBUG, "demuxer seek to: {:f}", time);
-      if (SeekDemuxer(time, backward, &start))
+      const bool seekDone{SeekDemuxer(time, backward, &start)};
+      if (seekDone)
       {
         CLog::Log(LOGDEBUG, "demuxer seek to: {:f}, success", time);
         if(m_pSubtitleDemuxer)
@@ -3493,6 +3494,11 @@ void CVideoPlayer::HandleMessages()
       if(!msg.GetTrickPlay())
       {
         m_processInfo->SeekFinished(0);
+        if (!seekDone)
+        {
+          m_debugSeekStart.reset();
+          m_debugSeeking = false;
+        }
       }
 
       // dvd's will issue a HOP_CHANNEL that we need to skip
@@ -3584,6 +3590,11 @@ void CVideoPlayer::HandleMessages()
             FinishChapterSeek();
           }
         }
+      }
+      if (!seekDone)
+      {
+        m_debugSeekStart.reset();
+        m_debugSeeking = false;
       }
     }
     else if (pMsg->IsType(CDVDMsg::DEMUXER_RESET))
