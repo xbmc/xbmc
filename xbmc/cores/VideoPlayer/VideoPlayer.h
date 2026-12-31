@@ -12,6 +12,7 @@
 #include "DVDMessageQueue.h"
 #include "Edl.h"
 #include "FileItem.h"
+#include "IPlatformPlayback.h"
 #include "IVideoPlayer.h"
 #include "VideoPlayerAudioID3.h"
 #include "VideoPlayerRadioRDS.h"
@@ -307,7 +308,10 @@ class CVideoPlayer : public IPlayer, public CThread, public IVideoPlayer,
   };
 
 public:
-  explicit CVideoPlayer(IPlayerCallback& callback);
+  explicit CVideoPlayer(IPlayerCallback& callback,
+                        IPlatformPlayback::Factory factory = nullptr);
+  void SetMute(bool muted) override;
+  void SetVolume(float volume) override;
   ~CVideoPlayer() override;
   bool OpenFile(const CFileItem& file, const CPlayerOptions &options) override;
   bool CloseFile(bool reopen = false) override;
@@ -462,6 +466,19 @@ protected:
   void DestroyPlayers();
 
   virtual void Prepare();
+
+  std::shared_ptr<IPlatformPlayback> Platform() const
+  {
+    return m_platformFactory ? std::atomic_load(&m_platform) : nullptr;
+  }
+  bool UpdatePlatformState(IPlatformPlayback& session);
+  void HandlePlatformMessage(IPlatformPlayback& session, const std::shared_ptr<CDVDMsg>& msg);
+  void ClosePlatform();
+
+  IPlatformPlayback::Factory m_platformFactory;
+  std::shared_ptr<IPlatformPlayback> m_platform;
+  std::atomic<float> m_platformVolume{1.0f};
+  std::atomic<bool> m_platformMuted{false};
   //! \brief Why presentation is suspended. While any is held, audio, video and the clock pause.
   enum class SuspendReason : unsigned
   {

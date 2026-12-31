@@ -792,9 +792,10 @@ void CVideoPlayer::DestroyPlayers()
   m_players_created = false;
 }
 
-CVideoPlayer::CVideoPlayer(IPlayerCallback& callback)
+CVideoPlayer::CVideoPlayer(IPlayerCallback& callback, IPlatformPlayback::Factory factory)
   : IPlayer(callback),
     CThread("VideoPlayer"),
+    m_platformFactory(factory),
     m_CurrentAudio(StreamType::AUDIO, VideoPlayer_AUDIO),
     m_CurrentVideo(StreamType::VIDEO, VideoPlayer_VIDEO),
     m_CurrentSubtitle(StreamType::SUBTITLE, VideoPlayer_SUBTITLE),
@@ -867,7 +868,6 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
     CDVDMsgOpenFile::FileParams params;
     params.m_item = file;
     params.m_options = options;
-    params.m_item.SetMimeTypeForInternetFile();
     m_messenger.Put(std::make_shared<CDVDMsgOpenFile>(params), 1);
 
     return true;
@@ -1502,6 +1502,40 @@ void CVideoPlayer::Prepare()
     cb->RequestVideoSettings(fileItem);
   });
 
+  if (auto session = m_platformFactory ? m_platformFactory(m_item) : nullptr)
+  {
+    // The previous item may have left its decoders and audio sink open for reuse.
+    CloseStreamPlayers(false);
+    CloseStream(m_CurrentSubtitle, false);
+    CloseStream(m_CurrentTeletext, false);
+    CloseStream(m_CurrentRadioRDS, false);
+    CloseStream(m_CurrentAudioID3, false);
+    m_overlayContainer.Clear();
+    m_Edl.Clear();
+    SetCaching(CACHESTATE_DONE);
+    m_processInfo->SetStateStreaming(true);
+    m_processInfo->SetStateRealtime(false);
+    m_HasAudio = m_HasVideo = true;
+    const bool opened = session->Open(m_item, m_playerOptions);
+    std::atomic_store(&m_platform, session);
+    if (!opened)
+    {
+      m_error = m_bAbortRequest = true;
+      return;
+    }
+    session->SetVolume(m_platformVolume);
+    session->SetMute(m_platformMuted || m_playerOptions.videoOnly);
+    session->SetSubTitleDelay(m_processInfo->GetVideoSettings().m_SubtitleDelay);
+    if (m_suspendReasons != 0)
+      session->SetSpeed(0.0f);
+    return;
+  }
+
+  // Try to resolve the correct mime type. This can take some time, for example if a requested
+  // item is located at a slow/not reachable remote source. So, do mime type detection in vp worker
+  // thread, not directly when initializing the player to keep GUI responsible.
+  m_item.SetMimeTypeForInternetFile();
+
   if (!OpenInputStream())
   {
     m_bAbortRequest = true;
@@ -1666,11 +1700,6 @@ void CVideoPlayer::ForgetSubtitleSelection()
 
 void CVideoPlayer::Process()
 {
-  // Try to resolve the correct mime type. This can take some time, for example if a requested
-  // item is located at a slow/not reachable remote source. So, do mime type detection in vp worker
-  // thread, not directly when initializing the player to keep GUI responsible.
-  m_item.SetMimeTypeForInternetFile();
-
   CServiceBroker::GetWinSystem()->RegisterRenderLoop(this);
 
   Prepare();
@@ -1706,13 +1735,21 @@ void CVideoPlayer::Process()
     }
 
     // check if in an edit (cut or commercial break) that should be automatically skipped
-    CheckAutoSceneSkip();
+    if (!Platform())
+      CheckAutoSceneSkip();
 
     // handle messages send to this thread, like seek or demuxer reset requests
     HandleMessages();
 
     if (m_bAbortRequest)
       break;
+
+    if (auto session = Platform())
+    {
+      if (!UpdatePlatformState(*session))
+        break;
+      continue;
+    }
 
     // should we open a new input stream?
     if (!m_pInputStream)
@@ -3167,6 +3204,15 @@ void CVideoPlayer::SendPlayerMessage(std::shared_ptr<CDVDMsg> pMsg, unsigned int
 
 bool CVideoPlayer::UpdateClosingItem(CFileItem& item, bool& closed)
 {
+  if (auto session = Platform())
+  {
+    const auto state = session->GetState();
+    std::unique_lock lock(m_StateSection);
+    m_State.time = state.positionMs;
+    m_State.timeMax = state.durationMs;
+    return m_State.streamsReady;
+  }
+
   const bool openedOnPlaylist{IsBlurayPlaylist(item.GetDynPath())};
   UpdateFileItemStreamDetails(item, UpdateStreamDetails::UPDATE_IF_FLAGGED);
 
@@ -3194,6 +3240,105 @@ bool CVideoPlayer::UpdateClosingItem(CFileItem& item, bool& closed)
   return true;
 }
 
+void CVideoPlayer::ClosePlatform()
+{
+  if (!m_platformFactory)
+    return;
+  if (auto session = std::atomic_exchange(&m_platform, std::shared_ptr<IPlatformPlayback>{}))
+  {
+    session->Close();
+    m_HasAudio = m_HasVideo = false;
+    m_processInfo->SetVideoRender(false);
+    m_processInfo->SetStateSeeking(false);
+  }
+}
+
+bool CVideoPlayer::UpdatePlatformState(IPlatformPlayback& session)
+{
+  const auto state = session.GetState();
+  using enum IPlatformPlayback::Status;
+  if (state.status == FAILED || state.status == ENDED)
+  {
+    m_error = state.status == FAILED;
+    return false;
+  }
+
+  bool started{false};
+  {
+    std::unique_lock lock(m_StateSection);
+    m_State.canpause = true;
+    m_State.canseek = state.status == READY && state.durationMs > 0;
+    m_State.timeInFile = m_State.time = state.positionMs;
+    m_State.timeMax = state.durationMs;
+    started = state.status == READY && !m_State.streamsReady;
+    if (started)
+      m_State.streamsReady = true;
+  }
+  m_processInfo->SetPlayTimes(0, state.positionMs, 0, state.durationMs);
+  if (started)
+  {
+    m_processInfo->SetVideoRender(true);
+    if (m_playerOptions.fullscreen)
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_SWITCHTOFULLSCREEN);
+    m_outboundEvents->Submit([cb = &m_callback, item = m_item]() { cb->OnAVStarted(item); });
+  }
+  return true;
+}
+
+void CVideoPlayer::HandlePlatformMessage(IPlatformPlayback& session,
+                                         const std::shared_ptr<CDVDMsg>& msg)
+{
+  switch (msg->GetMessageType())
+  {
+    case CDVDMsg::PLAYER_SETSPEED:
+      m_playSpeed = std::static_pointer_cast<CDVDMsgPlayerSetSpeed>(msg)->GetSpeed();
+      if (m_suspendReasons == 0)
+        session.SetSpeed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL);
+      m_processInfo->SetSpeed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL);
+      break;
+    case CDVDMsg::PLAYER_SEEK:
+    {
+      const auto seek = std::static_pointer_cast<CDVDMsgPlayerSeek>(msg);
+      const auto state = session.GetState();
+      const int64_t target = llrint(seek->GetTime()) + (seek->GetRelative() ? state.positionMs : 0);
+      if (state.durationMs > 0)
+        session.SeekTime(std::clamp<int64_t>(target, 0, state.durationMs));
+      m_processInfo->SetStateSeeking(false);
+      break;
+    }
+    case CDVDMsg::PLAYER_SET_AUDIOSTREAM:
+      session.SetAudioStream(
+          std::static_pointer_cast<CDVDMsgPlayerSetAudioStream>(msg)->GetStreamId());
+      break;
+    case CDVDMsg::PLAYER_SET_SUBTITLESTREAM:
+      session.SetSubtitle(
+          std::static_pointer_cast<CDVDMsgPlayerSetSubtitleStream>(msg)->GetStreamId());
+      break;
+    case CDVDMsg::PLAYER_SET_SUBTITLESTREAM_VISIBLE:
+      session.SetSubtitleVisible(std::static_pointer_cast<CDVDMsgBool>(msg)->m_value);
+      break;
+    case CDVDMsg::SUBTITLE_ADDFILE:
+      session.AddSubtitle(std::static_pointer_cast<CDVDMsgType<std::string>>(msg)->m_value);
+      break;
+    default:
+      break;
+  }
+}
+
+void CVideoPlayer::SetMute(bool muted)
+{
+  m_platformMuted = muted;
+  if (auto session = Platform())
+    session->SetMute(muted || m_playerOptions.videoOnly);
+}
+
+void CVideoPlayer::SetVolume(float volume)
+{
+  m_platformVolume = volume;
+  if (auto session = Platform())
+    session->SetVolume(volume);
+}
+
 void CVideoPlayer::OnExit()
 {
   CLog::Log(LOGINFO, "CVideoPlayer::OnExit()");
@@ -3210,6 +3355,7 @@ void CVideoPlayer::OnExit()
 
   CFileItem fileItem(m_item);
   const bool played{UpdateClosingItem(fileItem, m_bCloseRequest)};
+  ClosePlatform();
 
   CloseStreamPlayers(!m_bAbortRequest);
   CloseStream(m_CurrentTeletext,!m_bAbortRequest);
@@ -3279,8 +3425,12 @@ void CVideoPlayer::HandleMessages()
 {
   std::shared_ptr<CDVDMsg> pMsg = nullptr;
 
-  while (m_messenger.Get(pMsg, 0ms) == MSGQ_OK)
+  // The native pipeline supplies no packets to block on. Wake for commands
+  // immediately, otherwise sample the session clock and terminal state.
+  auto timeout = Platform() ? 50ms : 0ms;
+  while (m_messenger.Get(pMsg, timeout) == MSGQ_OK)
   {
+    timeout = 0ms;
     if (pMsg->IsType(CDVDMsg::PLAYER_OPENFILE) &&
         m_messenger.GetPacketCount(CDVDMsg::PLAYER_OPENFILE) == 0)
     {
@@ -3323,11 +3473,12 @@ void CVideoPlayer::HandleMessages()
 
       m_processInfo->SetPlayTimes(0,0,0,0);
 
-      m_outboundEvents->Submit([this]() {
-        m_callback.OnPlayBackStarted(m_item);
-      });
+      m_outboundEvents->Submit([cb, item = m_item]() { cb->OnPlayBackStarted(item); });
 
-      FlushBuffers(DVD_NOPTS_VALUE, true, true);
+      if (Platform())
+        ClosePlatform();
+      else
+        FlushBuffers(DVD_NOPTS_VALUE, true, true);
       m_renderManager.Flush(false, false);
       m_pDemuxer.reset();
       m_pSubtitleDemuxer.reset();
@@ -3340,6 +3491,11 @@ void CVideoPlayer::HandleMessages()
       m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_NONE);
 
       Prepare();
+    }
+    else if (auto session = Platform(); session && !pMsg->IsType(CDVDMsg::GENERAL_SYNCHRONIZE) &&
+                                        !pMsg->IsType(CDVDMsg::PLAYER_AVCHANGE))
+    {
+      HandlePlatformMessage(*session, pMsg);
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_SEEK) &&
         m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
@@ -4368,16 +4524,22 @@ float CVideoPlayer::GetAVDelay()
 void CVideoPlayer::SetSubTitleDelay(float fValue)
 {
   m_processInfo->GetVideoSettingsLocked().SetSubtitleDelay(fValue);
+  if (auto session = Platform())
+    return session->SetSubTitleDelay(fValue);
   m_VideoPlayerVideo->SetSubtitleDelay(static_cast<double>(-fValue) * DVD_TIME_BASE);
 }
 
 float CVideoPlayer::GetSubTitleDelay()
 {
+  if (Platform())
+    return m_processInfo->GetVideoSettings().m_SubtitleDelay;
   return (float) -m_VideoPlayerVideo->GetSubtitleDelay() / DVD_TIME_BASE;
 }
 
 bool CVideoPlayer::GetSubtitleVisible() const
 {
+  if (auto session = Platform())
+    return session->GetTracks().subtitleVisible;
   if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
   {
     std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
@@ -4487,6 +4649,8 @@ bool CVideoPlayer::RereadSubtitleData()
 void CVideoPlayer::SetSubtitleVerticalPosition(int value, bool save)
 {
   m_processInfo->GetVideoSettingsLocked().SetSubtitleVerticalPosition(value, save);
+  if (auto session = Platform())
+    return session->SetSubtitleVerticalPosition(value, save);
   m_renderManager.SetSubtitleVerticalPosition(value, save);
 }
 
@@ -4567,6 +4731,8 @@ int64_t CVideoPlayer::GetTime() const
 
 void CVideoPlayer::SetSpeed(float speed)
 {
+  if (speed != 0.0f && speed != 1.0f && Platform())
+    return;
   // can't rewind in menu as seeking isn't possible
   // forward is fine
   if (speed < 0 && IsInMenu())
@@ -6136,6 +6302,8 @@ int ToVisibleChapter(const std::vector<int>& rawChapters, int rawChapter)
 
 void CVideoPlayer::UpdatePlayState(double timeout)
 {
+  if (Platform())
+    return;
   if (m_State.timestamp != 0 &&
       m_State.timestamp + DVD_MSEC_TO_TIME(timeout) > m_clock.GetAbsoluteClock())
     return;
@@ -6457,6 +6625,11 @@ void CVideoPlayer::SetVideoSettings(CVideoSettings& settings)
   vs.m_subtitleVerticalPositionSave = current.m_subtitleVerticalPositionSave;
 
   m_processInfo->SetVideoSettings(vs);
+  if (auto session = Platform())
+  {
+    session->SetSubTitleDelay(vs.m_SubtitleDelay);
+    return;
+  }
   m_renderManager.SetVideoSettings(vs);
   m_renderManager.SetDelay(static_cast<int>(vs.m_AudioDelay * 1000.0f));
   m_VideoPlayerVideo->EnableSubtitle(vs.m_SubtitleOn);
@@ -6470,6 +6643,12 @@ void CVideoPlayer::FrameMove()
 
 void CVideoPlayer::Render(bool clear, uint32_t alpha, bool gui)
 {
+  if (auto session = Platform())
+  {
+    if (gui)
+      session->RenderOverlays();
+    return;
+  }
   m_renderManager.Render(clear, 0, alpha, gui);
 }
 
@@ -6513,6 +6692,8 @@ void CVideoPlayer::TriggerUpdateResolution()
 
 bool CVideoPlayer::IsRenderingVideo() const
 {
+  if (Platform())
+    return IsPlaying();
   return m_renderManager.IsConfigured();
 }
 
@@ -6691,6 +6872,8 @@ bool CVideoPlayer::SuspendPresentation(SuspendReason reason)
     if (m_VideoPlayerVideo->IsInited())
       m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgBool>(CDVDMsg::GENERAL_PAUSE, true),
                                       1);
+    if (auto session = Platform())
+      session->SetSpeed(0.0f);
     m_clock.Pause(true);
   }
   return true;
@@ -6710,6 +6893,8 @@ bool CVideoPlayer::ResumePresentation(SuspendReason reason)
                                     1);
     m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgBool>(CDVDMsg::GENERAL_PAUSE, false),
                                     1);
+    if (auto session = Platform())
+      session->SetSpeed(m_processInfo->GetNewSpeed());
     m_clock.Pause(false);
   }
   return true;
@@ -6889,6 +7074,14 @@ void CVideoPlayer::UpdateContentState()
 
 void CVideoPlayer::GetVideoStreamInfo(int streamId, VideoStreamInfo& info) const
 {
+  if (auto session = Platform())
+  {
+    const auto tracks = session->GetTracks();
+    const int selected = streamId == CURRENT_STREAM ? 0 : streamId;
+    if (selected >= 0 && selected < static_cast<int>(tracks.video.size()))
+      info = tracks.video[selected];
+    return;
+  }
   std::unique_lock lock(m_content.m_section);
 
   if (streamId == CURRENT_STREAM)
@@ -6944,12 +7137,16 @@ void CVideoPlayer::GetVideoStreamInfo(int streamId, VideoStreamInfo& info) const
 
 int CVideoPlayer::GetVideoStreamCount() const
 {
+  if (auto session = Platform())
+    return static_cast<int>(session->GetTracks().video.size());
   std::unique_lock lock(m_content.m_section);
   return m_content.m_selectionStreams.CountType(StreamType::VIDEO);
 }
 
 int CVideoPlayer::GetVideoStream() const
 {
+  if (auto session = Platform())
+    return session->GetTracks().video.empty() ? -1 : 0;
   std::unique_lock lock(m_content.m_section);
   return m_content.m_videoIndex;
 }
@@ -6964,6 +7161,14 @@ void CVideoPlayer::SetVideoStream(int iStream)
 
 void CVideoPlayer::GetAudioStreamInfo(int index, AudioStreamInfo& info) const
 {
+  if (auto session = Platform())
+  {
+    const auto tracks = session->GetTracks();
+    const int selected = index == CURRENT_STREAM ? tracks.audioIndex : index;
+    if (selected >= 0 && selected < static_cast<int>(tracks.audio.size()))
+      info = tracks.audio[selected];
+    return;
+  }
   std::unique_lock lock(m_content.m_section);
 
   if (index == CURRENT_STREAM)
@@ -6992,12 +7197,16 @@ void CVideoPlayer::GetAudioStreamInfo(int index, AudioStreamInfo& info) const
 
 int CVideoPlayer::GetAudioStreamCount() const
 {
+  if (auto session = Platform())
+    return static_cast<int>(session->GetTracks().audio.size());
   std::unique_lock lock(m_content.m_section);
   return m_content.m_selectionStreams.CountType(StreamType::AUDIO);
 }
 
 int CVideoPlayer::GetAudioStream()
 {
+  if (auto session = Platform())
+    return session->GetTracks().audioIndex;
   std::unique_lock lock(m_content.m_section);
   return m_content.m_audioIndex;
 }
@@ -7012,6 +7221,14 @@ void CVideoPlayer::SetAudioStream(int iStream)
 
 void CVideoPlayer::GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info) const
 {
+  if (auto session = Platform())
+  {
+    const auto tracks = session->GetTracks();
+    const int selected = index == CURRENT_STREAM ? tracks.subtitleIndex : index;
+    if (selected >= 0 && selected < static_cast<int>(tracks.subtitles.size()))
+      info = tracks.subtitles[selected];
+    return;
+  }
   std::unique_lock lock(m_content.m_section);
 
   if (index == CURRENT_STREAM)
@@ -7047,12 +7264,16 @@ void CVideoPlayer::SetSubtitle(int iStream)
 
 int CVideoPlayer::GetSubtitleCount() const
 {
+  if (auto session = Platform())
+    return static_cast<int>(session->GetTracks().subtitles.size());
   std::unique_lock lock(m_content.m_section);
   return m_content.m_selectionStreams.CountType(StreamType::SUBTITLE);
 }
 
 int CVideoPlayer::GetSubtitle()
 {
+  if (auto session = Platform())
+    return session->GetTracks().subtitleIndex;
   std::unique_lock lock(m_content.m_section);
   return m_content.m_subtitleIndex;
 }

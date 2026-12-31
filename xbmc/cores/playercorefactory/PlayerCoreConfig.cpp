@@ -16,6 +16,9 @@
 #ifdef HAS_UPNP
 #include "network/upnp/UPnPPlayer.h"
 #endif
+#ifdef TARGET_DARWIN
+#include "platform/darwin/avplayer/AVPlayerDarwin.h"
+#endif
 #ifdef TARGET_WEBOS
 #include "VideoPlayerWebOS.h"
 #endif
@@ -61,6 +64,8 @@ std::shared_ptr<IPlayer> CPlayerCoreConfig::CreatePlayer(IPlayerCallback& callba
     player = std::make_shared<CVideoPlayerWebOS>(callback);
 #elif defined(TARGET_WASM)
     player = std::make_shared<CVideoPlayerWasm>(callback);
+#elif defined(TARGET_DARWIN)
+    player = std::make_shared<CVideoPlayer>(callback, CAVPlayerDarwin::Create);
 #else
     player = std::make_shared<CVideoPlayer>(callback);
 #endif

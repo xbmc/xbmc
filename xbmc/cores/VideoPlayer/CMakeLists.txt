@@ -48,6 +48,7 @@ set(HEADERS AudioSinkAE.h
             Edl/EdlParsers/MultipleEpisodeEdlParser.h
             Edl/EdlParsers/PvrEdlParser.h
             Edl/EdlParsers/VideoReDoParser.h
+            IPlatformPlayback.h
             IVideoPlayer.h
             LiveGeometryMonitor.h
             PTSTracker.h
