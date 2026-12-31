@@ -11,6 +11,7 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "ServiceBroker.h"
+#include "TextureCache.h"
 #include "TextureDatabase.h"
 #include "URL.h"
 #include "Util.h"
@@ -25,6 +26,7 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIKeyboardFactory.h"
 #include "guilib/GUIWindowManager.h"
+#include "imagefiles/ImageFileURL.h"
 #include "media/MediaType.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "playlists/PlayListFileItemClassify.h"
@@ -180,6 +182,29 @@ bool ReadStreamDetails(CFileItem& item)
 
   return CDVDFileInfo::GetFileStreamDetails(&item);
 }
+
+// The scan may cache the art only at its end, or not at all
+void CheckArtForChanges(const CFileItem& item)
+{
+  std::vector<std::string> cachedArt;
+  CTextureDatabase textureDb;
+  if (textureDb.Open())
+  {
+    for (const auto& artwork : item.GetArt())
+    {
+      const std::string cacheKey{IMAGE_FILES::ToCacheKey(artwork.second)};
+      textureDb.InvalidateCachedTexture(cacheKey);
+      // only an image whose file is checked for changes has a hash
+      if (CTextureDetails details;
+          textureDb.GetCachedTexture(cacheKey, details) && !details.hash.empty())
+        cachedArt.push_back(artwork.second);
+    }
+
+    textureDb.Close();
+  }
+  for (const std::string& url : cachedArt)
+    CServiceBroker::GetTextureCache()->BackgroundCacheImage(url);
+}
 } // unnamed namespace
 
 CVideoLibraryRefreshingJob::CVideoLibraryRefreshingJob(std::shared_ptr<CFileItem> item,
@@ -268,6 +293,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     bool localFound{false};
     bool onlineFound{false};
     std::string overview{};
+
+    CheckArtForChanges(*m_item);
 
     if (db.GetMoviesBySet(m_item->GetPath(), movies, dbId))
     {
@@ -564,6 +591,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       if (!isMovieInLibrary && !scraper->IsLocalInformationOnly() &&
           CFilenameAttributes(itemTitle, nullptr).HasIdentifier())
       {
+        CheckArtForChanges(*m_item);
+
         CFileItemList items;
         items.Add(m_scanItem);
         items.SetPath(m_scanItem->IsFolder() ? URIUtils::GetParentPath(m_scanItem->GetPath())
@@ -818,14 +847,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     }
 
     // before we start downloading all the necessary information cleanup any existing artwork and hashes
-    CTextureDatabase textureDb;
-    if (textureDb.Open())
-    {
-      for (const auto& artwork : m_item->GetArt())
-        textureDb.InvalidateCachedTexture(artwork.second);
-
-      textureDb.Close();
-    }
+    CheckArtForChanges(*m_item);
     m_item->ClearArt();
 
     // an item created from a video info tag is given the default icon, which is not art to save
