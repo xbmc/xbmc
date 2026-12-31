@@ -73,9 +73,9 @@ HRESULT KXAudio2Create(IXAudio2** ppXAudio2,
     return E_FAIL;
 }
 
-// Probing a device means opening it once per sample rate, which costs up to seconds per
-// device, while an enumeration is repeated for every device change notification. Results
-// are kept for devices that report the same identity and default format as before.
+// Probing a device means opening it, while an enumeration is repeated for every device change
+// notification. Results are kept for devices that report the same identity and default format
+// as before.
 struct ProbedDevice
 {
   unsigned int channels{0};
@@ -475,24 +475,19 @@ void CAESinkXAudio::EnumerateDevicesEx(AEDeviceInfoList &deviceInfoList, bool fo
     wfxex.Format.nBlockAlign = wfxex.Format.nChannels * (wfxex.Format.wBitsPerSample >> 3);
     wfxex.Format.nAvgBytesPerSec = wfxex.Format.nSamplesPerSec * wfxex.Format.nBlockAlign;
 
-    // The loaded runtime's sample-rate limits can differ from the SDK's.
+    // The loaded runtime's sample-rate limits can differ from the SDK's. They are the same for
+    // mastering and source voices, and only a mastering voice has to open the device.
     for (int j = 0; j < WASAPISampleRateCount; j++)
     {
       SafeDestroyVoice(&mSourceVoice);
-      SafeDestroyVoice(&mMasterVoice);
 
       wfxex.Format.nSamplesPerSec = WASAPISampleRates[j];
       wfxex.Format.nAvgBytesPerSec = wfxex.Format.nSamplesPerSec * wfxex.Format.nBlockAlign;
 
-      if (SUCCEEDED(xaudio2->CreateMasteringVoice(&mMasterVoice, wfxex.Format.nChannels,
-                                                  wfxex.Format.nSamplesPerSec, 0, pDevice, nullptr,
-                                                  streamCategory)))
-      {
-        hr = xaudio2->CreateSourceVoice(&mSourceVoice, &wfxex.Format);
+      hr = xaudio2->CreateSourceVoice(&mSourceVoice, &wfxex.Format);
 
-        if (SUCCEEDED(hr))
-          deviceInfo.m_sampleRates.push_back(WASAPISampleRates[j]);
-      }
+      if (SUCCEEDED(hr))
+        deviceInfo.m_sampleRates.push_back(WASAPISampleRates[j]);
     }
 
     SafeDestroyVoice(&mSourceVoice);
