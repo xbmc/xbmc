@@ -7,6 +7,7 @@ set(SOURCES TestAutoSwitch.cpp
             TestEpisodeUtils.cpp
             TestFileItem.cpp
             TestGUILargeTextureManager.cpp
+            TestGUIPassword.cpp
             TestMediaManager.cpp
             TestMediaSource.cpp
             TestPasswordManager.cpp

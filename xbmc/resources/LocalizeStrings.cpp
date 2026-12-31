@@ -177,6 +177,13 @@ const std::string& CLocalizeStrings::Get(uint32_t dwCode) const
   return i == m_strings.end() ? StringUtils::Empty : i->second.strTranslated;
 }
 
+std::string CLocalizeStrings::Localize(std::uint32_t code) const
+{
+  std::shared_lock lock(m_stringsMutex);
+  const auto i = m_strings.find(code);
+  return i == m_strings.end() ? std::string{} : i->second.strTranslated;
+}
+
 void CLocalizeStrings::Clear()
 {
   std::unique_lock<CSharedSection> lock(m_stringsMutex);

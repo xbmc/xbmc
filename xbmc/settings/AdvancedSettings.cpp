@@ -16,8 +16,6 @@
 #include "language/i18n/LanguageTable.h"
 #include "network/DNSNameCache.h"
 #include "profiles/ProfileManager.h"
-#include "resources/LocalizeStrings.h"
-#include "resources/ResourcesComponent.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
@@ -246,15 +244,6 @@ void CAdvancedSettings::Uninitialize(CSettingsManager& settingsMgr)
   m_initialized = false;
 }
 
-namespace
-{
-std::string EscapeSpecialChars(const std::string& str)
-{
-  static const std::regex specialChars{R"([-[\]{}()*+?.,\^$|#\s])"};
-  return std::regex_replace(str, specialChars, R"(\$&)");
-}
-} // namespace
-
 void CAdvancedSettings::Initialize()
 {
   if (m_initialized)
@@ -432,18 +421,10 @@ void CAdvancedSettings::Initialize()
   // a date or a codec after one (_2023-11-05, _x264) gives no more episodes.
   m_tvshowMultiPartEnumRegExp = "^([-_]?e|x|-)([0-9]{1,3})(?![0-9])(.*)";
 
-  // Build regex inserting local specific spelling of disc (xxx)
-  // [ _.-]*\((?:xxx|dis[ck])[ _.-]*\d{1,3}\)$
-  std::string localeDiscStr{CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(427)};
-  if (!localeDiscStr.empty())
-    localeDiscStr = EscapeSpecialChars(localeDiscStr) + "|";
-  m_titleTrailingPartNumberRegExp =
-      R"([ _.-]*\((?:)" + localeDiscStr + R"(dis[ck])[ _.-]*\d{1,3}\)$)";
-
-  // Build regex inserting local specific spelling of disc (xxx)
-  // \/?:cd|dvd|xxx|dis[ck][ _.-]*([0-9]+)$
-  m_trailingPartNumberRegExp =
-      R"([\\\/](?:cd|dvd|)" + localeDiscStr + R"(dis[ck])[ _.-]*(\d{1,3})$)";
+  // A title ending in (Disc n), and a folder named Disc n. URIUtils adds the GUI language's word for
+  // a disc to both, as the language is loaded after the advanced settings.
+  m_titleTrailingPartNumberRegExp = R"([ _.-]*\((?:dis[ck])[ _.-]*\d{1,3}\)$)";
+  m_trailingPartNumberRegExp = R"([\\\/](?:cd|dvd|dis[ck])[ _.-]*([0-9]{1,3})$)";
 
   m_remoteDelay = 3;
   m_bScanIRServer = false;

@@ -657,9 +657,10 @@ bool CGUIPassword::IsMediaFileUnlocked(MediaSection section, const std::string& 
   // try to find the best matching source for this file
 
   bool isSourceName{false};
-  const std::string fileBasePath = URIUtils::GetBasePath(file);
+  // A 'Disc n' folder may be a source itself
+  const std::string fileFolder{URIUtils::GetContainingFolder(file)};
 
-  int iIndex = CUtil::GetMatchingSource(fileBasePath, sources, isSourceName);
+  int iIndex = CUtil::GetMatchingSource(fileFolder, sources, isSourceName);
 
   if (iIndex > -1 && iIndex < static_cast<int>(sources.size()))
     return sources[iIndex].GetLockInfo().GetState() < LOCK_STATE_LOCKED;
