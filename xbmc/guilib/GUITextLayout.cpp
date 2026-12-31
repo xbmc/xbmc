@@ -718,14 +718,17 @@ void CGUITextLayout::WrapText(const vecText &text, float maxWidth)
     if (end > start && end < chars.size() && chars[end] == U'\n' && chars[end - 1] == U'\r')
       --end;
 
+    if (maxWidth > 0)
+    {
+      while (end > start && chars[end - 1] == U' ')
+        --end;
+    }
+
     // Unlimited width disables soft wrapping, but mandatory breaks still apply.
     if (maxWidth == 0 || start == end)
       m_lines.emplace_back(text.begin() + start, text.begin() + end, true);
     else
     {
-      while (end > start && chars[end - 1] == U' ')
-        --end;
-
       while (start < end && m_lines.size() < nMaxLines)
       {
         while (start < end && chars[start] == U' ')

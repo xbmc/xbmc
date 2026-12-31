@@ -338,6 +338,16 @@ TEST_F(TestGUIFontTTF, FittingLengthKeepsClustersTogether)
   }
 }
 
+TEST_F(TestGUIFontTTF, FittingLengthMeasuresTabBeforeGlyphCacheInsertion)
+{
+  // Measuring the tab inserts the regular 'X' before the styled tab in the glyph cache.
+  const vecText text{U'\t' | (static_cast<character_t>(FONT_STYLE_BOLD) << 40)};
+  std::array<float, 1> widths{};
+
+  ASSERT_EQ(m_font->GetFittingLengthInternal(text, 500.0f, widths), 1u);
+  EXPECT_FLOAT_EQ(widths[0], m_font->GetTextWidthInternal(text));
+}
+
 TEST_F(TestGUIFontTTF, FittingLengthReusesWidthsOnBothSidesOfWrap)
 {
   CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
@@ -451,6 +461,24 @@ TEST_F(TestGUIFontTTF, WrapHonorsMandatoryBreaksAndBlankLines)
     EXPECT_EQ(layout.m_lines[4].m_text, vecText{U'd'});
     for (const auto& line : layout.m_lines)
       EXPECT_TRUE(line.m_carriageReturn);
+  }
+}
+
+TEST_F(TestGUIFontTTF, WrapPreservesSpaceOnlyLines)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText text{U'a', U'\n', U' ', U' ', U'\u2028', U'b'};
+
+  for (float width : {0.0f, 500.0f})
+  {
+    SCOPED_TRACE(width);
+    layout.WrapText(text, width);
+    ASSERT_EQ(layout.m_lines.size(), 3u);
+    EXPECT_EQ(layout.m_lines[0].m_text, vecText{U'a'});
+    EXPECT_EQ(layout.m_lines[1].m_text, width == 0 ? vecText(2, U' ') : vecText{});
+    EXPECT_TRUE(layout.m_lines[1].m_carriageReturn);
+    EXPECT_EQ(layout.m_lines[2].m_text, vecText{U'b'});
   }
 }
 

@@ -975,9 +975,10 @@ size_t CGUIFontTTF::GetFittingLengthInternal(std::span<const character_t> text,
     float renderWidth = 0;
     if (c)
     {
+      // GetTabSpaceLength() can insert a glyph and invalidate c.
+      renderWidth = std::max(c->m_right - c->m_left + c->m_offsetX, c->m_advance);
       advance =
           (ch & 0xffffffff) == static_cast<character_t>('\t') ? GetTabSpaceLength() : c->m_advance;
-      renderWidth = std::max(c->m_right - c->m_left + c->m_offsetX, c->m_advance);
     }
 
     // Like GetTextWidthInternal(), the last glyph of the prefix counts with its render width
