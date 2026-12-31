@@ -303,6 +303,7 @@ protected:
     float m_translateZ;
     float m_offsetX; // skews the "raw" mesh before applying UI matrix (useful for scrolling)
     float m_offsetY;
+    bool m_vScrolling;
     const CVertexBuffer* m_vertexBuffer;
     CRect m_clip;
     CTranslatedVertices(float translateX,
@@ -310,17 +311,21 @@ protected:
                         float translateZ,
                         const CVertexBuffer* vertexBuffer,
                         const CRect& clip,
-                        float offsetX = 0.0f,
-                        float offsetY = 0.0f)
+                        float offsetX,
+                        float offsetY,
+                        bool vScrolling)
       : m_translateX(translateX),
         m_translateY(translateY),
         m_translateZ(translateZ),
         m_offsetX(offsetX),
         m_offsetY(offsetY),
+        m_vScrolling(vScrolling),
         m_vertexBuffer(vertexBuffer),
         m_clip(clip)
     {
     }
+
+    CPoint GetPixelAlignmentOffset(const CGraphicContext& context) const;
   };
   std::vector<CTranslatedVertices> m_vertexTrans;
   std::vector<SVertex> m_vertex;

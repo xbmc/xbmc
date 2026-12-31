@@ -46,6 +46,7 @@ public:
   using CGUIFontTTF::GetHarfBuzzShapedGlyphs;
   using CGUIFontTTF::GetTextWidthInternal;
   using CGUIFontTTF::m_color;
+  using CGUIFontTTF::m_vertexTrans;
   using CGUIFontTTF::RenderCharacter;
 
   std::vector<uint8_t> m_pixels;
@@ -130,6 +131,28 @@ TEST_F(TestGUIFontTTF, FadeAndZoomReuseTextAndShadowBuffers)
 
   font.DrawText(0, 0, 0x80ffffff, 0, text, 0, 0);
   EXPECT_EQ(m_font->m_buffersCreated, 3u);
+}
+
+TEST_F(TestGUIFontTTF, VerticalScrollingPreservesSubpixelMotionAfterScaling)
+{
+  CGUIFont font("test", 0, 0xffffffff, 0, 1.0f, 20.0f, m_font.get());
+  const vecText text{U'A'};
+  constexpr std::array<KODI::UTILS::COLOR::Color, 1> colors{0xffffffff};
+  auto& context = m_winSystem.GetGfxContext();
+  context.AddTransform(TransformMatrix::CreateScaler(1.25f, 1.25f));
+
+  font.DrawVScrollingText(1.0f, 1.25f, colors, 0, text, 0, 0, true);
+  ASSERT_FALSE(m_font->m_vertexTrans.empty());
+  const auto& moving = m_font->m_vertexTrans.back();
+  EXPECT_FLOAT_EQ(1.25f, moving.m_translateY);
+  EXPECT_EQ(CPoint(-0.25f, 0.0f), moving.GetPixelAlignmentOffset(context));
+
+  font.DrawVScrollingText(1.0f, 1.25f, colors, 0, text, 0, 0, false);
+  const auto& still = m_font->m_vertexTrans.back();
+  EXPECT_FLOAT_EQ(1.0f, still.m_translateY);
+  EXPECT_EQ(CPoint(-0.25f, -0.25f), still.GetPixelAlignmentOffset(context));
+  EXPECT_EQ(1u, m_font->m_buffersCreated);
+  context.RemoveTransform();
 }
 
 TEST_F(TestGUIFontTTF, MissingSymbolUsesFallback)

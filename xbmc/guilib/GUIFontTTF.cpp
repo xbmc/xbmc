@@ -571,6 +571,14 @@ void CGUIFontTTF::End()
   LastEnd();
 }
 
+CPoint CGUIFontTTF::CTranslatedVertices::GetPixelAlignmentOffset(
+    const CGraphicContext& context) const
+{
+  const float x = context.ScaleFinalXCoord(m_translateX, m_translateY);
+  const float y = context.ScaleFinalYCoord(m_translateX, m_translateY);
+  return {std::round(x) - x, m_vScrolling ? 0.0f : std::round(y) - y};
+}
+
 void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
                                    float x,
                                    float y,
@@ -920,7 +928,7 @@ void CGUIFontTTF::DrawTextInternal(CGraphicContext& context,
     *vertexBuffer = newVertexBuffer;
   }
 
-  m_vertexTrans.emplace_back(x, y, 0.0f, vertexBuffer, context.GetClipRegion(), dx, dy);
+  m_vertexTrans.emplace_back(x, y, 0.0f, vertexBuffer, context.GetClipRegion(), dx, dy, vScrolling);
 
   End();
 }
