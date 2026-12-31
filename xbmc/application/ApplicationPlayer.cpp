@@ -730,6 +730,12 @@ void CApplicationPlayer::AddSubtitle(const std::string& strSubPath)
     player->AddSubtitle(strSubPath);
 }
 
+bool CApplicationPlayer::UpdateSubtitles(const SubtitleUpdate& update)
+{
+  const auto player = GetInternal();
+  return player && player->UpdateSubtitles(update);
+}
+
 void CApplicationPlayer::SetSubTitleDelay(float fValue)
 {
   std::shared_ptr<IPlayer> player = GetInternal();

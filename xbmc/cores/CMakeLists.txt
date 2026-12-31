@@ -9,6 +9,7 @@ set(HEADERS DataCacheCore.h
             IPlayer.h
             IPlayerCallback.h
             MenuType.h
+            SubtitleUpdate.h
             VideoSettings.h)
 
 core_add_library(cores)

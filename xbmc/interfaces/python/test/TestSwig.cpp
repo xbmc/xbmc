@@ -12,6 +12,29 @@
 
 using namespace PythonBindings;
 
+TEST(TestSwig, UnicodeConversion)
+{
+  const bool initialize = !Py_IsInitialized();
+  if (initialize)
+    Py_Initialize();
+  const PyGILState_STATE state = PyGILState_Ensure();
+
+  std::string value;
+  PyObject* surrogate = PyUnicode_FromOrdinal(0xD83D);
+  EXPECT_THROW(PyXBMCGetUnicodeString(value, surrogate), XBMCAddon::WrongTypeException);
+  EXPECT_EQ(nullptr, PyErr_Occurred());
+  Py_DECREF(surrogate);
+
+  PyObject* text = PyUnicode_FromStringAndSize("a\0b", 3);
+  EXPECT_NO_THROW(PyXBMCGetUnicodeString(value, text));
+  EXPECT_EQ("a", value);
+  Py_DECREF(text);
+
+  PyGILState_Release(state);
+  if (initialize)
+    Py_FinalizeEx();
+}
+
 TEST(TestSwig, TypeConversion)
 {
   EXPECT_TRUE(isParameterRightType("p.XBMCAddon::xbmcgui::ListItem","p.XBMCAddon::xbmcgui::ListItem","XBMCAddon::xbmc::"));

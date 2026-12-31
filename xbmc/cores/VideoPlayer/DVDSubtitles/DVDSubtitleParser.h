@@ -17,6 +17,7 @@
 #include <string>
 
 class CDVDStreamInfo;
+struct SubtitleUpdate;
 
 class CDVDSubtitleParser
 {
@@ -26,6 +27,7 @@ public:
   virtual void Reset() = 0;
   virtual std::shared_ptr<CDVDOverlay> Parse(double iPts) = 0;
   virtual const std::string& GetName() const = 0;
+  virtual bool UpdateSubtitles(const SubtitleUpdate&) { return false; }
 };
 
 class CDVDSubtitleParserCollection

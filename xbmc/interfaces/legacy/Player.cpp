@@ -19,6 +19,7 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "cores/IPlayer.h"
+#include "cores/SubtitleUpdate.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "messaging/ApplicationMessenger.h"
@@ -484,6 +485,15 @@ namespace XBMCAddon
       {
         getAppPlayerMut()->AddSubtitle(cLine);
       }
+    }
+
+    bool Player::updateSubtitles(
+        const String& subtitleFile, int sequence, int startMs, int durationMs, const String& text)
+    {
+      XBMC_TRACE;
+      DelayedCallGuard dc(languageHook);
+      return getAppPlayerMut()->UpdateSubtitles(
+          {subtitleFile, sequence, startMs, durationMs, text});
     }
 
     void Player::showSubtitles(bool bVisible)

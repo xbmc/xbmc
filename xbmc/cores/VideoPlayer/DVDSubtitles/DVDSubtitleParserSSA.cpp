@@ -10,6 +10,7 @@
 
 #include "DVDCodecs/Overlay/DVDOverlaySSA.h"
 #include "ServiceBroker.h"
+#include "cores/SubtitleUpdate.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "settings/SettingsComponent.h"
 #include "settings/SubtitlesSettings.h"
@@ -22,6 +23,11 @@ CDVDSubtitleParserSSA::CDVDSubtitleParserSSA(std::unique_ptr<CDVDSubtitleStream>
     m_libass(std::make_shared<CDVDSubtitlesLibass>())
 {
   m_libass->Configure();
+}
+
+bool CDVDSubtitleParserSSA::UpdateSubtitles(const SubtitleUpdate& update)
+{
+  return m_filename == update.path && m_libass->UpdateSubtitles(update);
 }
 
 bool CDVDSubtitleParserSSA::Open(CDVDStreamInfo& hints)

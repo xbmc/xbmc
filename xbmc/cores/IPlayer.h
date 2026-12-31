@@ -13,6 +13,7 @@
 #include "MenuType.h"
 #include "VideoSettings.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@
 #define CAPTUREFORMAT_BGRA 0x01
 
 struct TextCacheStruct_t;
+struct SubtitleUpdate;
 class TiXmlElement;
 class CStreamDetails;
 class CAction;
@@ -39,6 +41,7 @@ public:
     videoOnly = false;
     preferStereo = false;
   }
+  uint64_t stackPartStartMs{0};
   double starttime; /* start time in seconds */
   double startpercent; /* start time in percent */
   std::string state;  /* potential playerstate to restore to */
@@ -267,6 +270,8 @@ public:
    * game, false otherwise
    */
   virtual bool HasGameAgent() const { return false; }
+
+  virtual bool UpdateSubtitles(const SubtitleUpdate&) { return false; }
 
   std::string m_name;
   std::string m_type;

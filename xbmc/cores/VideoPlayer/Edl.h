@@ -10,6 +10,7 @@
 
 #include "cores/EdlEdit.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -56,6 +57,21 @@ public:
    * @return the seek time without considering EDL cut blocks
   */
   int GetTimeWithoutCuts(int seek) const;
+
+  // Also used by the renderer on a snapshot of the player's raw edits.
+  static int64_t GetTimeWithoutCuts(int64_t seek, const std::vector<EDL::Edit>& edits)
+  {
+    int64_t cutTime = 0;
+    for (const auto& edit : edits)
+    {
+      if (edit.action != EDL::Action::CUT || seek < edit.start)
+        continue;
+
+      // Within a cut jump one millisecond past its start boundary.
+      cutTime += seek <= edit.end ? seek - edit.start - 1 : edit.end - edit.start;
+    }
+    return seek - cutTime;
+  }
 
   /*!
    * @brief Provided a given seek time, return the time after correction with

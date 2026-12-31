@@ -13,6 +13,7 @@
 #include "Edl.h"
 #include "FileItem.h"
 #include "IVideoPlayer.h"
+#include "SubtitleClock.h"
 #include "VideoPlayerAudioID3.h"
 #include "VideoPlayerRadioRDS.h"
 #include "VideoPlayerSubtitle.h"
@@ -298,6 +299,7 @@ public:
   void SetSubtitleVerticalPosition(const int value, bool save) override;
 
   void AddSubtitle(const std::string& strSubPath) override;
+  bool UpdateSubtitles(const SubtitleUpdate& update) override;
 
   int GetAudioStreamCount() const override;
   int GetAudioStream() override;
@@ -581,6 +583,8 @@ protected:
   XbmcThreads::EndTime<> m_syncTimer;
 
   CEdl m_Edl;
+  const std::shared_ptr<CSubtitleClock> m_subtitleClock{std::make_shared<CSubtitleClock>()};
+  bool m_subtitleEditsChanged{true};
   bool m_SkipCommercials;
 
   bool m_HasVideo;
