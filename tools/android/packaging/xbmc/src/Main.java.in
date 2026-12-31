@@ -30,6 +30,10 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
 {
   private static final String TAG = "@APP_NAME@";
 
+  private static final int VSYNC_SETTLE_MS = 300;
+  private static final int VSYNC_CHECK_FRAMES = 8;
+  private static final int VSYNC_PAUSE_MS = 1200;
+
   public static Main MainActivity = null;
   public XBMCMainView mMainView = null;
 
@@ -51,6 +55,11 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   }
   private ArrayList<DelayedIntent> mDelayedIntents = new ArrayList<>();
   private boolean mPaused = true;
+  private float mRefreshRate = 0;
+  private int mVsyncCheckFrames = 0;
+  private int mVsyncMismatches = 0;
+  private long mVsyncCheckStartNanos = 0;
+  private long mLastFrameTimeNanos = 0;
   private static boolean mActivityRunning = false;
   // Never reset: once the activity goes away, the native side exits the process.
   private static boolean mShuttingDown = false;
@@ -68,6 +77,15 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   native void _doFrame(long frameTimeNanos);
 
   native void _onVisibleBehindCanceled();
+
+  private final Runnable mRequestVsync = new Runnable()
+  {
+    @Override
+    public void run()
+    {
+      Choreographer.getInstance().postFrameCallback(Main.this);
+    }
+  };
 
   private Runnable leanbackUpdateRunnable = new Runnable()
   {
@@ -225,8 +243,9 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
     super.onStart();
     mActivityRunning = true;
 
-    Choreographer.getInstance().removeFrameCallback(this);
-    Choreographer.getInstance().postFrameCallback(this);
+    stopVsyncRequests();
+    mRequestVsync.run();
+    startVsyncCheck();
   }
 
   @Override
@@ -295,6 +314,15 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   }
 
   @Override
+  public void onStop()
+  {
+    super.onStop();
+
+    // Kodi is no longer visible and doesn't wait for a vsync. onStart() requests them again.
+    stopVsyncRequests();
+  }
+
+  @Override
   public void onActivityResult(int requestCode, int resultCode,
                                Intent resultData)
   {
@@ -354,7 +382,64 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   public void doFrame(long frameTimeNanos)
   {
     Choreographer.getInstance().postFrameCallback(this);
+    if (mVsyncCheckFrames > 0)
+      checkVsync(frameTimeNanos);
     _doFrame(frameTimeNanos);
+  }
+
+  public void handleDisplayChanged()
+  {
+    if (getRefreshRate() != mRefreshRate)
+      startVsyncCheck();
+  }
+
+  private void stopVsyncRequests()
+  {
+    handler.removeCallbacks(mRequestVsync);
+    Choreographer.getInstance().removeFrameCallback(this);
+  }
+
+  private float getRefreshRate()
+  {
+    return getWindowManager().getDefaultDisplay().getRefreshRate();
+  }
+
+  private void startVsyncCheck()
+  {
+    mRefreshRate = getRefreshRate();
+    mVsyncCheckFrames = VSYNC_CHECK_FRAMES;
+    mVsyncMismatches = 0;
+    mLastFrameTimeNanos = 0;
+  }
+
+  /**
+   * After a refresh rate change, Android may go on to pace the apps at the refresh rate before it
+   * (seen on Fire OS 8). It corrects that with the next vsync request after there was none for
+   * 750 ms, so pause the requests if the frames don't come at the refresh rate of the display.
+   * The tolerance of 2 % is half the distance between 24 and 25 Hz.
+   */
+  private void checkVsync(long frameTimeNanos)
+  {
+    if (mLastFrameTimeNanos == 0)
+      mVsyncCheckStartNanos = frameTimeNanos;
+
+    final double periods = (frameTimeNanos - mLastFrameTimeNanos) / 1e9 * mRefreshRate;
+    mLastFrameTimeNanos = frameTimeNanos;
+
+    // The first frames may still be paced for the refresh rate before
+    if (frameTimeNanos - mVsyncCheckStartNanos < VSYNC_SETTLE_MS * 1000000L)
+      return;
+
+    if (Math.abs(periods - 1) > 0.02)
+      ++mVsyncMismatches;
+    --mVsyncCheckFrames;
+
+    if (mVsyncCheckFrames == 0 && mVsyncMismatches > 1)
+    {
+      Log.i(TAG, "Main: vsyncs don't match the refresh rate, pausing the requests");
+      stopVsyncRequests();
+      handler.postDelayed(mRequestVsync, VSYNC_PAUSE_MS);
+    }
   }
 
   private native void _callNative(long funcAddr, long variantAddr);
