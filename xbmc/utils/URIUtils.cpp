@@ -478,7 +478,13 @@ void URIUtils::Split(const std::string& strFileNameAndPath,
   {
     size_t extras = strFileName.find_last_of("?|");
     if (extras != std::string::npos)
-      strFileName.resize(extras);
+    {
+      // Protocols without options, such as smb and sftp, keep '?' and '|' in CURL's file name.
+      // CURL parses no options for file:// either, but they have always been dropped here.
+      const CURL url{strFileNameAndPath};
+      if (url.IsProtocol("file") || !url.GetFileName().ends_with(strFileName))
+        strFileName.resize(extras);
+    }
   }
 }
 
