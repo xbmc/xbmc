@@ -163,6 +163,23 @@ bool IsPassedOver(const CFileItem& item)
                                         ->m_moviesExcludeFromScanRegExps,
                                     nullptr);
 }
+
+// Reads the stream details of a video again
+bool ReadStreamDetails(CFileItem& item)
+{
+  const std::string path{item.GetPath()};
+  if (URIUtils::IsBlurayPath(path))
+    return XFILE::CDiscDirectoryHelper::ReadResolvedPlaylist(item);
+
+  // Read as a file, a stack of Blu-ray playlists has the length of its first disc only
+  std::vector<std::string> parts;
+  if (URIUtils::IsStack(path) && XFILE::CStackDirectory::GetPaths(path, parts) &&
+      std::ranges::any_of(parts,
+                          [](const std::string& part) { return URIUtils::IsBlurayPath(part); }))
+    return VIDEO::CVideoInfoScanner::ReadBlurayStack(item);
+
+  return CDVDFileInfo::GetFileStreamDetails(&item);
+}
 } // unnamed namespace
 
 CVideoLibraryRefreshingJob::CVideoLibraryRefreshingJob(std::shared_ptr<CFileItem> item,
@@ -1147,9 +1164,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       for (const auto& version : keptVersions)
       {
         CFileItem versionItem{version->GetDynPath(), false};
-        if (URIUtils::IsBlurayPath(versionItem.GetPath())
-                ? XFILE::CDiscDirectoryHelper::ReadResolvedPlaylist(versionItem)
-                : CDVDFileInfo::GetFileStreamDetails(&versionItem))
+        if (ReadStreamDetails(versionItem))
         {
           db.SetStreamDetailsForFileId(versionItem.GetVideoInfoTag()->m_streamDetails,
                                        version->GetVideoInfoTag()->m_iDbId);

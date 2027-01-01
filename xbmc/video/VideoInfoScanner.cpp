@@ -1666,6 +1666,21 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   } // unnamed namespace
 
+  bool CVideoInfoScanner::ReadBlurayStack(CFileItem& item)
+  {
+    std::vector<std::string> parts;
+    if (!ResolveBlurayStack(&item, false) || !item.GetVideoInfoTag()->HasStreamDetails() ||
+        !CStackDirectory::GetPaths(item.GetDynPath(), parts))
+      return false;
+
+    // Of the external subtitles, the player loads those of the first part as it plays that
+    CFileItem firstPart{item};
+    firstPart.SetDynPath(parts.front());
+    CDVDFileInfo::AddExternalSubtitles(firstPart, item.GetVideoInfoTag()->m_streamDetails);
+    item.GetVideoInfoTag()->m_streamDetails = firstPart.GetVideoInfoTag()->m_streamDetails;
+    return true;
+  }
+
   std::string CVideoInfoScanner::GetEditionFromFolderName(const std::string& folderName)
   {
     if (folderName.empty())
