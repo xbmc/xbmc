@@ -1193,11 +1193,13 @@ bool CGUIWindowSlideShow::OnAction(const CAction &action)
     break;
 
   case ACTION_ZOOM_OUT:
-    Zoom(m_iZoomFactor - 1);
+    if (action.GetAmount())
+      Zoom(m_iZoomFactor - 1);
     break;
 
   case ACTION_ZOOM_IN:
-    Zoom(m_iZoomFactor + 1);
+    if (action.GetAmount())
+      Zoom(m_iZoomFactor + 1);
     break;
 
   case ACTION_GESTURE_SWIPE_UP:

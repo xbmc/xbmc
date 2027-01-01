@@ -145,7 +145,7 @@ bool CGUIEditControl::OnAction(const CAction &action)
       return true;
     }
     else if (action.GetID() == ACTION_MOVE_LEFT ||
-             action.GetID() == ACTION_CURSOR_LEFT)
+             (action.GetID() == ACTION_CURSOR_LEFT && action.GetAmount()))
     {
       if (m_cursorPos > 0)
       {
@@ -155,7 +155,7 @@ bool CGUIEditControl::OnAction(const CAction &action)
       }
     }
     else if (action.GetID() == ACTION_MOVE_RIGHT ||
-             action.GetID() == ACTION_CURSOR_RIGHT)
+             (action.GetID() == ACTION_CURSOR_RIGHT && action.GetAmount()))
     {
       if (m_cursorPos < m_text2.size())
       {

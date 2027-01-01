@@ -334,12 +334,19 @@ void CInputManager::QueueAction(const CAction& action)
 {
   std::unique_lock lock(m_actionMutex);
 
-  // Avoid dispatching multiple analog actions per frame with the same ID
+  // Avoid dispatching multiple analog actions per frame with the same ID, but keep a press when
+  // its release follows
   if (action.IsAnalog())
   {
+    const auto isRelease = [](const CAction& analogAction)
+    { return analogAction.GetAmount(0) == 0.0f && analogAction.GetAmount(1) == 0.0f; };
+
     m_queuedActions.erase(std::remove_if(m_queuedActions.begin(), m_queuedActions.end(),
-                                         [&action](const CAction& queuedAction)
-                                         { return action.GetID() == queuedAction.GetID(); }),
+                                         [&](const CAction& queuedAction)
+                                         {
+                                           return action.GetID() == queuedAction.GetID() &&
+                                                  (!isRelease(action) || isRelease(queuedAction));
+                                         }),
                           m_queuedActions.end());
   }
 
