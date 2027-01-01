@@ -77,6 +77,11 @@ CRect ToSquarePixels(const CRectInt& coded, const StreamGeometry& stream);
 //! pixels are \p pixelRatio wide.
 CRect FitAspect(float aspect, const CRect& frame, float pixelRatio = 1.0f);
 
+//! \brief What the masks of a stated screen leave of \p window, whose pixels are \p pixelRatio
+//! wide: the widest stored shape \p maskAspect, widened where the picture is shown at a wider
+//! \p pictureAspect.
+CRect MaskOpening(float maskAspect, float pictureAspect, const CRect& window, float pixelRatio);
+
 //! \brief The ratio to show a picture of \p pictureAspect at so it fills a screen of
 //! \p screenAspect, when that stretches it by no more than \p limit (0.1 for 10%); none when
 //! it would take more.
