@@ -59,6 +59,9 @@ int AddTag(const std::string& tag);
 
 bool AddTagToItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type);
 
+//! \brief The same for a tag that no item may have, which is added again if a clean has removed it
+bool AddTagToItems(const std::string& tag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type);
+
 bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath);
 
 bool DeleteItem(VideoDbContentType type, int id);

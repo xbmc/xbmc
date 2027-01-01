@@ -1073,8 +1073,9 @@ bool CGUIWindowVideoNav::OnClick(int iItem, const std::string &player)
     std::vector<int> items;
     std::string strLabel = StringUtils::Format(
         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(20464), localizedType);
+    // No item has the tag yet, so a library clean may have removed it meanwhile
     if (CGUIDialogVideoInfo::GetItemsForTag(strLabel, mediaType, items, idTag))
-      VIDEO::LIBRARY::AddTagToItems(idTag, items, MediaTypeFromName(mediaType));
+      VIDEO::LIBRARY::AddTagToItems(strTag, items, MediaTypeFromName(mediaType));
 
     Refresh(true);
     return true;

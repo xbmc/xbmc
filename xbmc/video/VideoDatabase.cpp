@@ -2120,6 +2120,21 @@ bool CVideoDatabase::AddTagToItems(int idTag, const std::vector<int>& idItems, M
   return inTransaction || CommitTransaction();
 }
 
+bool CVideoDatabase::AddTagToItems(const std::string& tag,
+                                   const std::vector<int>& idItems,
+                                   MEDIA::TYPE type)
+{
+  BeginTransaction();
+  // On SQLite that waits for a library clean which may be removing the tag. On a server this does.
+  const bool isLocked{ExecuteQuery(
+      PrepareSQL("UPDATE tag SET name = name WHERE name = '%s'", tag.substr(0, 255).c_str()))};
+  if (const int idTag{isLocked ? AddTag(tag) : -1};
+      idTag > 0 && AddTagToItems(idTag, idItems, type) && CommitTransaction())
+    return true;
+  RollbackTransaction();
+  return false;
+}
+
 bool CVideoDatabase::RemoveTagFromItems(int idTag,
                                         const std::vector<int>& idItems,
                                         MEDIA::TYPE type)
@@ -12103,11 +12118,6 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
             "studio.studio_id)";
       m_pDS->exec(sql);
 
-      CLog::LogFC(LOGDEBUG, LOGDATABASE, "Cleaning tag table");
-      sql = "DELETE FROM tag "
-            "WHERE NOT EXISTS (SELECT 1 FROM tag_link WHERE tag_link.tag_id = tag.tag_id)";
-      m_pDS->exec(sql);
-
       CLog::LogFC(LOGDEBUG, LOGDATABASE, "Cleaning set table");
       sql = "DELETE FROM `sets` "
             "WHERE NOT EXISTS (SELECT 1 FROM movie WHERE movie.idSet = `sets`.idSet)";
@@ -12120,6 +12130,11 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
                              VideoAssetType::EXTRA, VideoAssetTypeOwner::SYSTEM));
 
       CommitTransaction();
+
+      // By itself, as a server may end it in favour of AddTagToItems(), and all else with it
+      CLog::LogFC(LOGDEBUG, LOGDATABASE, "Cleaning tag table");
+      ExecuteQuery("DELETE FROM tag "
+                   "WHERE NOT EXISTS (SELECT 1 FROM tag_link WHERE tag_link.tag_id = tag.tag_id)");
 
       if (handle)
         handle->SetTitle(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(331));
