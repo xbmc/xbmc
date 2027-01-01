@@ -743,6 +743,7 @@ bool CWin32SMBDirectory::ConnectAndAuthenticate(CURL& url, bool allowPromptForCr
   connInfo.dwType = RESOURCETYPE_ANY;
   connInfo.lpRemoteName = (LPWSTR)serverShareNameW.c_str();
   DWORD connRes;
+  bool loginRefused = false;
 
   for (int i = 0; i < 3; i++) // make up to three attempts to connect
   {
@@ -755,7 +756,18 @@ bool CWin32SMBDirectory::ConnectAndAuthenticate(CURL& url, bool allowPromptForCr
         (connRes == ERROR_ACCESS_DENIED || connRes == ERROR_BAD_USERNAME ||
          connRes == ERROR_INVALID_PASSWORD || connRes == ERROR_LOGON_FAILURE ||
          connRes == ERROR_LOGON_TYPE_NOT_GRANTED || connRes == ERROR_LOGON_NOT_GRANTED))
-      connRes = WNetAddConnection2W(&connInfo, L"", L"guest", CONNECT_TEMPORARY);
+    {
+      loginRefused = true;
+      const DWORD guestRes = WNetAddConnection2W(&connInfo, L"", L"guest", CONNECT_TEMPORARY);
+      // a failed guest login must not hide the error that asks for credentials, unless it's one
+      // that is tried again below
+      if (guestRes == NO_ERROR || guestRes == ERROR_BUSY ||
+          guestRes == ERROR_SESSION_CREDENTIAL_CONFLICT)
+        connRes = guestRes;
+      else
+        CLog::LogF(LOGDEBUG, "Can't connect to \"{}\" as guest. Error code: {}", serverShareName,
+                   guestRes);
+    }
 
     if (connRes == NO_ERROR)
     {
@@ -763,8 +775,10 @@ bool CWin32SMBDirectory::ConnectAndAuthenticate(CURL& url, bool allowPromptForCr
       return true;
     }
 
-    if (connRes == ERROR_ACCESS_DENIED || connRes == ERROR_BAD_USERNAME || connRes == ERROR_INVALID_PASSWORD ||
-        connRes == ERROR_LOGON_FAILURE || connRes == ERROR_LOGON_TYPE_NOT_GRANTED || connRes == ERROR_LOGON_NOT_GRANTED)
+    if (connRes == ERROR_ACCESS_DENIED || connRes == ERROR_BAD_USERNAME ||
+        connRes == ERROR_INVALID_PASSWORD || connRes == ERROR_LOGON_FAILURE ||
+        connRes == ERROR_LOGON_TYPE_NOT_GRANTED || connRes == ERROR_LOGON_NOT_GRANTED ||
+        connRes == ERROR_ACCOUNT_DISABLED)
     {
       if (connRes == ERROR_ACCESS_DENIED)
         CLog::LogF(LOGERROR, "Doesn't have permissions to access \"{}\" {}", serverShareName,
@@ -800,5 +814,8 @@ bool CWin32SMBDirectory::ConnectAndAuthenticate(CURL& url, bool allowPromptForCr
 
   CLog::LogF(LOGWARNING, "Can't connect to \"{}\" {}. Error code: {}", serverShareName, loginDescr,
              (unsigned long)connRes);
+  if (loginRefused && allowPromptForCredential)
+    RequireAuthentication(url);
+
   return false;
 }
