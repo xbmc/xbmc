@@ -576,7 +576,8 @@ ResumeInformation GetItemResumeInformation(const CFileItem& item)
 
   int64_t startOffset{0};
   int partNumber{0};
-  if (item.GetCurrentResumeTimeAndPartNumber(startOffset, partNumber) && startOffset > 0)
+  if (item.GetCurrentResumeTimeAndPartNumber(startOffset, partNumber) &&
+      item.GetCurrentResumeTime() > 0.0)
   {
     ResumeInformation resumeInfo;
     // Take a stack's part from its stack times (or next part bookmark) as the resume choice does
@@ -590,7 +591,7 @@ ResumeInformation GetItemResumeInformation(const CFileItem& item)
     }
     else
     {
-      resumeInfo.startOffset = CUtil::ConvertSecsToMilliSecs(startOffset);
+      resumeInfo.startOffset = CUtil::ConvertSeekTimeToMs(item.GetCurrentResumeTime());
       resumeInfo.partNumber = partNumber;
     }
     resumeInfo.isResumable = true;
