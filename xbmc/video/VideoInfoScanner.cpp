@@ -2050,6 +2050,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
           continue;
         }
 
+        // Nor is an entry for a playlist put on a movie's file that has none, as where the nfo is
+        // also that of a disc beside it
+        if (!inPlace && stackPath.empty() && loader->GetBlurayPlaylist() > -1 &&
+            !IsBluray(movieFile) && !URIUtils::IsBlurayPath(movieFile))
+          continue;
+
         // While a movie is refreshed in place, each movie on the disc keeps its files: another's
         // aren't taken as a version, and this one's own isn't made an extra, or it would have no
         // version
