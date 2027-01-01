@@ -284,7 +284,14 @@ The listing of a merged node is named after its member with the highest priority
 
 ## Going up
 
-"Go up" from an identity path, after jumping in from a favourite or a widget, leads to the instance's section.
+"Go up" from a path Kodi jumped to, such as from a favourite or a widget, leads to where browsing would have come from.
+
+- **An item leads to its holder**, such as a season to its TV show. Its identity path doesn't name the holder, so the listing of the item's children tells it: the listing is named after the item and has it already.
+- **An item without a holder** leads to the instance's node of its type, such as its TV shows, or to the section if it has no such node.
+- **A listing below an item**, such as its variants, its extras or the episodes within a show, leads to the item when the item opens as a listing, and otherwise as the item itself does.
+- **A browse path** leads up as it is built: a value to its node, a node to its section, a section to the instance's content and on to the instance, to every instance and to `media://`.
+
+After browsing, going up follows the way the user came.
 
 ## The local databases
 
