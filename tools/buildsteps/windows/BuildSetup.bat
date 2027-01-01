@@ -113,13 +113,17 @@ IF DEFINED BUILDDIR (
   rem UWP packaging and ARM64 cross-builds need the Visual Studio generator.
   IF DEFINED JENKINS_URL IF "%TARGET_PLATFORM%"=="x64" SET cmakeGenerator=Ninja
   IF DEFINED JENKINS_URL IF "%TARGET_PLATFORM%"=="x86" SET cmakeGenerator=Ninja
+  rem Otherwise every Visual Studio project checks whether CMake has to run again, and these checks
+  rem can fail with an access error on generate.stamp when they run at the same time.
+  SET cmakeRegeneration=
+  IF DEFINED JENKINS_URL SET cmakeRegeneration=-DCMAKE_SUPPRESS_REGENERATION=ON
   SET buildParallel=--parallel
   IF "%cmakeGenerator%"=="Ninja" (
     IF DEFINED MAXTHREADS SET buildParallel=--parallel %MAXTHREADS%
     cmake.exe -G Ninja -DCMAKE_BUILD_TYPE=%buildconfig% ^
       "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY:PATH=%BUILDDIR%\%buildconfig%" "%base_dir%"
   ) ELSE (
-    cmake.exe -G "%cmakeGenerator%" -A %cmakeArch% -T host=x64 %cmakeProps% %base_dir%
+    cmake.exe -G "%cmakeGenerator%" -A %cmakeArch% -T host=x64 %cmakeProps% %cmakeRegeneration% %base_dir%
   )
   SET configureresult=%errorlevel%
   IF NOT "%configureresult%"=="0" (
