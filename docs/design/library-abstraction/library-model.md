@@ -210,7 +210,7 @@ flowchart TB
 
   Labels are free text. A label of a type that its content type doesn't declare is left out. What differs in the streams (resolution, HDR, 3D, languages, codecs) stays in the stream details, which are the same for every backend.
 
-  Skins show the labels joined in their declared order with `ListItem.VariantName`, for any type, along with `ListItem.HasVariants` and `ListItem.IsDefaultVariant`. Later, custom types get a label by type (`ListItem.VariantLabel(region)`). The video labels that skins use today (`ListItem.VideoVersionName`, `HasVideoVersions`, `IsDefaultVideoVersionName`) stay, and for the versions of the local library the generic labels fall back to them.
+  Skins show the labels joined in their declared order with `ListItem.VariantName`, for any type, along with `ListItem.HasRelations(variants)` and `ListItem.IsDefaultVariant`. Later, custom types get a label by type (`ListItem.VariantLabel(region)`). The video labels that skins use today (`ListItem.VideoVersionName`, `HasVideoVersions`, `IsDefaultVideoVersionName`) stay, and for the versions of the local library the generic labels fall back to them.
 - **Variants are one level deep.** Variants have no variants of their own; two qualities of one edition are siblings. An item can have a default variant, as every movie with versions in the local database has.
 - **Relations are generic, not per media type.** A movie with a variant is what skins know as `videoversion`. A song with a variant, or a picture with a variant (RAW and JPEG), needs no new kind of relation. Existing types such as `VIDEO_VERSION` stay as mappings at the boundary, just as `ACTOR`, `DIRECTOR` and `WRITER` map to a person link with a role.
 - **Variant or source?** If the user sees and chooses it, and it has its own metadata, it is a variant. If it is a technical detail with nothing to show, it is a source: a disc playlist, the parts of a stack, the episodes of a file that holds several. Several episodes can share one source with different locators, such as one Blu-ray ISO. Copies that differ in something the user cares about (edition, quality) are variants; identical copies are sources of one variant.
@@ -413,7 +413,7 @@ The keys of a record's "has links". They are one vocabulary for every type, so a
 | `child` | its child links | the seasons of a show |
 | `item` | the playable nodes anywhere below it, through child links | the episodes of a show |
 
-A count with a total of 0 means none. Skins keep their labels (`ListItem.HasVariants`, `TotalEpisodes`, `WatchedEpisodes`, …), which Kodi fills from the counts.
+A count with a total of 0 means none. Skins keep their labels (`ListItem.HasRelations(variants)`, `TotalEpisodes`, `WatchedEpisodes`, …), which Kodi fills from the counts.
 
 ### Variant
 

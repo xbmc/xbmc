@@ -212,7 +212,7 @@ Skins decide what to show by what Kodi tells them about a listing and its items.
 | the backend of a listing; none for a combined listing | listing | `Container.Backend`, `Container.BackendName`, `Container.BackendIcon` | — |
 | reference | item | `ListItem.Backend`, `ListItem.BackendProvider`, `ListItem.BackendName`, `ListItem.BackendIcon`, `ListItem.LibraryPath` | `ListItem.DBID` (local items only), `ListItem.DBType` |
 | capabilities, and a change waiting for its backend | item | `ListItem.Can(capability)`, `ListItem.IsUpdating(aspect)` | — |
-| variants: hint, labels, default | item | `ListItem.HasVariants`, `ListItem.VariantName`, `ListItem.IsDefaultVariant`, later `ListItem.VariantLabel(type)` | `ListItem.HasVideoVersions`, `VideoVersionName`, `IsDefaultVideoVersionName` |
+| variants: hint, labels, default | item | `ListItem.HasRelations(variants)`, `ListItem.VariantName`, `ListItem.IsDefaultVariant`, later `ListItem.VariantLabel(type)` | `ListItem.HasVideoVersions`, `VideoVersionName`, `IsDefaultVideoVersionName` |
 | holders' art | item | `parent.<art type>` (custom types, T.6) | `tvshow.poster`, `album.thumb`, … |
 | relations: holders, related items | item | `ListItem.Relations(filter)` (the path of the item's relations, for a list's `<content>`), `ListItem.HasRelations(filter)` | `ListItem.SetId` with a `videodb://` path (local movies only) |
 | the total of the listing a value leads to | item | `ListItem.TotalItems` | `ListItem.Appearances` of people |
