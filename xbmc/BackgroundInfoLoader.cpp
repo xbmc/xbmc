@@ -12,6 +12,7 @@
 #include "FileItemList.h"
 #include "URL.h"
 #include "application/Application.h"
+#include "threads/CancellationScope.h"
 #include "threads/Thread.h"
 #include "utils/log.h"
 
@@ -91,16 +92,23 @@ void CBackgroundInfoLoader::RunStages()
       putAside(heldBeforeLookup, item);
   }
 
-  // Stage 3: The items still held, once they are released
+  // Stage 3: The items still held, once they are released. A new hold can cut their load short
+  // again, so each is loaded until it gets through.
+  const auto load{[this](Stage stage, CFileItem* item)
+                  {
+                    ItemState state{ItemState::HELD};
+                    while (state == ItemState::HELD)
+                      state = ProcessItem(stage, item, true);
+                    return state != ItemState::STOPPED;
+                  }};
   for (const auto& item : heldBeforeCached)
   {
-    if (ProcessItem(Stage::CACHED, item.get(), true) == ItemState::STOPPED ||
-        ProcessItem(Stage::LOOKUP, item.get(), true) == ItemState::STOPPED)
+    if (!load(Stage::CACHED, item.get()) || !load(Stage::LOOKUP, item.get()))
       return;
   }
   for (const auto& item : heldBeforeLookup)
   {
-    if (ProcessItem(Stage::LOOKUP, item.get(), true) == ItemState::STOPPED)
+    if (!load(Stage::LOOKUP, item.get()))
       return;
   }
 }
@@ -170,10 +178,19 @@ CBackgroundInfoLoader::ItemState CBackgroundInfoLoader::ProcessItem(Stage stage,
   };
   const CItemEnd itemEnd{*this};
 
+  bool givenUp{false};
   const char* name{stage == Stage::CACHED ? "LoadItemCached" : "LoadItemLookup"};
   try
   {
-    const bool loaded{stage == Stage::CACHED ? LoadItemCached(item) : LoadItemLookup(item)};
+    bool loaded{false};
+    {
+      // The load may block in I/O, so it is told to give up when the loader is stopped or when
+      // another thread asks for this very item (CItemHold), neither of which it could see
+      // otherwise
+      const CCancellationScope cancellation{[this, item] { return GetCancelRequest(item); }};
+      loaded = stage == Stage::CACHED ? LoadItemCached(item) : LoadItemLookup(item);
+      givenUp = cancellation.HasGivenUp();
+    }
     if (loaded && m_pObserver)
       m_pObserver->OnItemLoaded(item);
   }
@@ -183,7 +200,8 @@ CBackgroundInfoLoader::ItemState CBackgroundInfoLoader::ProcessItem(Stage stage,
               CURL::GetRedacted(item->GetPath()));
   }
 
-  return ItemState::STARTED;
+  // a load given up for a hold is done again after the release. A stopped loader does no more.
+  return givenUp ? ItemState::HELD : ItemState::STARTED;
 }
 
 void CBackgroundInfoLoader::Load(CFileItemList& items)
@@ -202,7 +220,11 @@ void CBackgroundInfoLoader::Load(CFileItemList& items)
   std::ranges::copy(items, std::back_inserter(m_vecItems));
 
   m_pVecItems = &items;
-  m_bStop = false;
+  {
+    std::unique_lock itemLock(m_itemLock);
+    m_bStop = false;
+    m_stopRequested.reset();
+  }
   m_bIsLoading = true;
 
   m_thread = std::make_unique<CThread>(this, "BackgroundLoader");
@@ -214,6 +236,8 @@ void CBackgroundInfoLoader::StopAsync()
 {
   std::unique_lock lock(m_itemLock);
   m_bStop = true;
+  if (!m_stopRequested)
+    m_stopRequested = std::chrono::steady_clock::now();
   // a loader thread waiting for a held item has to stop as well
   m_itemChanged.notifyAll();
 }
@@ -234,8 +258,9 @@ CBackgroundInfoLoader::ItemState CBackgroundInfoLoader::BeginItem(const CFileIte
                                                                   bool waitWhileHeld)
 {
   std::unique_lock lock(m_itemLock);
-  const auto isHeld{[this, item]
-                    { return std::ranges::find(m_heldItems, item) != m_heldItems.end(); }};
+  const auto isHeld{
+      [this, item]
+      { return std::ranges::find(m_heldItems, item, &HeldItem::item) != m_heldItems.end(); }};
   if (waitWhileHeld)
     m_itemChanged.wait(lock, [this, &isHeld] { return m_bStop || !isHeld(); });
 
@@ -246,6 +271,23 @@ CBackgroundInfoLoader::ItemState CBackgroundInfoLoader::BeginItem(const CFileIte
 
   m_currentItem = item;
   return ItemState::STARTED;
+}
+
+std::optional<CCancellationScope::Request> CBackgroundInfoLoader::GetCancelRequest(
+    const CFileItem* item)
+{
+  std::unique_lock lock(m_itemLock);
+  // holds are added at the back, so the first one found is the oldest
+  const auto held{std::ranges::find(m_heldItems, item, &HeldItem::item)};
+  const bool waitedFor{held != m_heldItems.end()};
+
+  std::optional<std::chrono::steady_clock::time_point> since{m_stopRequested};
+  if (waitedFor && (!since || held->since < *since))
+    since = held->since;
+
+  if (!since)
+    return std::nullopt;
+  return CCancellationScope::Request{*since, waitedFor};
 }
 
 void CBackgroundInfoLoader::EndItem()
@@ -263,7 +305,7 @@ CBackgroundInfoLoader::CItemHold::CItemHold(CBackgroundInfoLoader& loader, const
     return;
 
   std::unique_lock lock(m_loader.m_itemLock);
-  m_loader.m_heldItems.emplace_back(m_item);
+  m_loader.m_heldItems.push_back({m_item, std::chrono::steady_clock::now()});
   // the loader thread may be in the middle of this item
   m_loader.m_itemChanged.wait(lock, [this] { return m_loader.m_currentItem != m_item; });
 }
@@ -275,9 +317,16 @@ CBackgroundInfoLoader::CItemHold::~CItemHold()
 
   std::unique_lock lock(m_loader.m_itemLock);
   // the same item can be held more than once, release this hold only
-  if (const auto it{std::ranges::find(m_loader.m_heldItems, m_item)};
-      it != m_loader.m_heldItems.end())
-    m_loader.m_heldItems.erase(it);
+  auto& held{m_loader.m_heldItems};
+  for (auto it = held.end(); it != held.begin();)
+  {
+    // the latest one, as the first one carries since when the item has been waited for
+    if ((--it)->item == m_item)
+    {
+      held.erase(it);
+      break;
+    }
+  }
   m_loader.m_itemChanged.notifyAll();
 }
 

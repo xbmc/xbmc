@@ -18,6 +18,7 @@
 #include <memory>
 #include <queue>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -420,6 +421,13 @@ public:
   void ProcessMessages();
 
   /*!
+   * \brief Dispatch only the queued messages \p sender has sent, leaving the others queued. For the
+   * application thread to let a thread it waits for open and close dialogs.
+   * \return false if there was none
+   */
+  bool ProcessMessagesFrom(std::thread::id sender);
+
+  /*!
    * \brief Called from the UI thread to dispatch UI messages
    * This is only of value to implementers of the message pump, do not rely on a specific thread
    * being used other than that it's appropriate for UI messages
@@ -480,6 +488,8 @@ private:
   //! Takes msg; false, and msg deleted, once the messenger has stopped
   bool Enqueue(ThreadMessage* msg);
   void ProcessMessage(ThreadMessage *pMsg);
+  //! Processes a message taken off the queue, releases its sender and deletes it
+  void Dispatch(ThreadMessage* msg);
 
   std::queue<ThreadMessage*> m_vecMessages; /*!< queue for regular messages */
   std::queue<ThreadMessage*> m_vecWindowMessages; /*!< queue for UI messages */

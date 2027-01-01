@@ -138,8 +138,8 @@ void CVideoThumbLoader::Prefetch(const std::vector<CFileItem*>& items)
   std::unique_lock lock(m_itemLock);
   for (CFileItem* item : items)
   {
-    if (std::ranges::find(m_heldItems, item) != m_heldItems.end() || !item->HasVideoInfoTag() ||
-        item->IsShareOrDrive() || item->IsParentFolder())
+    if (std::ranges::find(m_heldItems, item, &HeldItem::item) != m_heldItems.end() ||
+        !item->HasVideoInfoTag() || item->IsShareOrDrive() || item->IsParentFolder())
       continue;
 
     AddArtIds(*item, artIds);
