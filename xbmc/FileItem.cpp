@@ -2603,7 +2603,7 @@ bool CFileItem::IsResumePointSet() const
 
 double CFileItem::GetCurrentResumeTime() const
 {
-  return static_cast<double>(std::lrint(GetResumePoint().timeInSeconds));
+  return GetResumePoint().timeInSeconds;
 }
 
 bool CFileItem::GetCurrentResumeTimeAndPartNumber(int64_t& startOffset, int& partNumber) const
@@ -2611,7 +2611,7 @@ bool CFileItem::GetCurrentResumeTimeAndPartNumber(int64_t& startOffset, int& par
   const CBookmark resumePoint(GetResumePoint());
   if (resumePoint.IsSet())
   {
-    startOffset = std::llrint(resumePoint.timeInSeconds);
+    startOffset = static_cast<int64_t>(resumePoint.timeInSeconds);
     partNumber = static_cast<int>(resumePoint.partNumber);
     return true;
   }
