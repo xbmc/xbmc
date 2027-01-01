@@ -94,6 +94,12 @@ public:
    */
   static std::string GetImageHash(const CFileItem& listedFile);
 
+  /*! \brief Whether an image is cached again when its source changes
+   \param url location of the image
+   \return false for an image served via HTTP and for a special generated image
+   */
+  static bool IsCheckedForChanges(const std::string& url);
+
   /*! \brief Whether a mime type leaves an image possible
    \param mimeType the type to consider, empty if nothing has said what it is
    \return true for an image type, and for the type a source gives when it doesn't know
