@@ -3104,9 +3104,13 @@ void CVideoPlayer::CheckAutoSceneSkip()
       // Act - and log - only once per resolved target. This is re-entered on every pass for as
       // long as the clock is still inside the cut, which it can be after the seek too: it can
       // start a little before the end of the cut.
-      // A remembered break permits re-entry, but must not suppress its preceding cut.
+      // On re-entry the clock can still be in the cut. Keep the start of even a short
+      // cut skippable when playing through it again.
+      const auto remaining = edit->end - correctClock;
+      const bool nearCutEnd = remaining <= 1s && remaining <= correctClock - edit->start;
       if (m_Edl.GetLastEditTime() != seek ||
-          (absorbedCommBreak && m_Edl.GetLastEditActionType() == EDL::Action::COMM_BREAK))
+          (absorbedCommBreak && !nearCutEnd &&
+           m_Edl.GetLastEditActionType() == EDL::Action::COMM_BREAK))
       {
         // Report correctClock, not GetTime(): the edit boundaries are in raw source time, whereas
         // GetTime() has already had the preceding cuts removed and so would not line up with them.
