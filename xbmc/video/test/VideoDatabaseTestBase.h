@@ -113,11 +113,11 @@ protected:
   }
 
   CVideoDatabase m_db;
+  std::string m_name; //!< of the database
   //! A folder of the test's own in special://temp/, which goes with the test
   std::string m_root;
 
 private:
   const std::string m_namePrefix;
   const std::string m_pathPrefix;
-  std::string m_name;
 };

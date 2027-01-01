@@ -62,6 +62,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -3629,6 +3630,37 @@ TEST_F(TestVideoDatabase, TaggedItemsAreListedByWhetherTheyHaveTheTag)
 
   ASSERT_TRUE(m_db.RemoveTagFromItems(idTag, {idTagged}, KODI::MEDIA::TYPE::MOVIE));
   EXPECT_TRUE(listed(true).empty());
+}
+
+// The clean still runs, in a transaction of its own, which has to end before the tag is looked for.
+// A tag is stored and found by the first 255 bytes of its name.
+TEST_F(TestVideoDatabase, ATagThatACleanRemovesIsAddedAgainForItsItems)
+{
+  for (const std::string& name : {std::string{"heist"}, std::string(300, 'x')})
+  {
+    SCOPED_TRACE(name);
+    const int idMovie{AddMovie("/movies/" + std::to_string(name.size()) + ".mkv")};
+    ASSERT_GT(idMovie, 0);
+    ASSERT_GT(m_db.AddTag(name), 0);
+    CVideoDatabase clean;
+    ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
+              clean.Connect(m_name, TestDatabaseSettings(), false));
+    clean.BeginTransaction();
+    ASSERT_TRUE(clean.ExecuteQuery("DELETE FROM tag"));
+    std::thread end{[&clean]
+                    {
+                      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                      clean.CommitTransaction();
+                    }};
+
+    EXPECT_TRUE(m_db.AddTagToItems(name, {idMovie}, KODI::MEDIA::TYPE::MOVIE));
+
+    end.join();
+    clean.Close();
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idMovie));
+    EXPECT_EQ(std::vector<std::string>{name.substr(0, 255)}, tag.m_tags);
+  }
 }
 
 TEST_F(TestVideoDatabase, ATagDeletedFromEveryTypeIsGone)
