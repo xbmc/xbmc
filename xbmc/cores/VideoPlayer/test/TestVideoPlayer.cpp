@@ -98,13 +98,15 @@ public:
    * \param sinceUpdate how long ago the state was updated
    * \param draining whether the demuxer has already reached EOF
    * \param skippedBreak end of a commercial break previously skipped
+   * \param userSeek where the user asked to seek to just before the check
    * \return where the player is told to seek to, if an edit is skipped
    */
   std::optional<std::chrono::milliseconds> InvokeCheckAutoSceneSkip(
       std::chrono::milliseconds timeInFile,
       std::chrono::milliseconds sinceUpdate,
       bool draining = false,
-      std::optional<std::chrono::milliseconds> skippedBreak = std::nullopt)
+      std::optional<std::chrono::milliseconds> skippedBreak = std::nullopt,
+      std::optional<std::chrono::milliseconds> userSeek = std::nullopt)
   {
     for (CCurrentStream* stream : {&m_CurrentAudio, &m_CurrentVideo})
     {
@@ -112,7 +114,14 @@ public:
       stream->inited = !draining;
       stream->syncState = IDVDStreamPlayer::SYNC_INSYNC;
     }
+    m_CurrentVideo.startpts = DVD_NOPTS_VALUE;
     m_messenger.Init();
+    if (userSeek)
+    {
+      CDVDMsgPlayerSeek::CMode mode;
+      mode.time = static_cast<double>(userSeek->count());
+      m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+    }
     m_Edl.ResetLastEditTime();
     if (skippedBreak)
     {
@@ -779,6 +788,9 @@ TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
   // After a seek to before the cut, playing through it skips the cut and the break again.
   EXPECT_EQ(std::nullopt, player.InvokeSceneSeek(105s));
   EXPECT_EQ(160s, player.InvokeCheckAutoSceneSkip(110100ms, 0ms, true, 160s));
+
+  // A seek the user has just asked for is the only one.
+  EXPECT_EQ(170s, player.InvokeCheckAutoSceneSkip(110100ms, 0ms, false, 160s, 170s));
 }
 
 TEST_F(TestVideoPlayer, IsStreamingLocalFileReturnsFalse)

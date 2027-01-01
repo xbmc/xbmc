@@ -1967,7 +1967,7 @@ void CVideoPlayer::Process()
           m_VideoPlayerVideo->HasData())
       {
         // Read-ahead can reach EOF before playback reaches a cut.
-        if (m_Edl.HasCuts() && !m_bAbortRequest && !HasPendingPlaybackRequest())
+        if (m_Edl.HasCuts() && !m_bAbortRequest)
           CheckAutoSceneSkip(true);
         CThread::Sleep(100ms);
         continue;
@@ -3024,7 +3024,8 @@ void CVideoPlayer::MarkCommBreakSkipped(const EDL::Edit& edit, std::chrono::mill
 
 void CVideoPlayer::CheckAutoSceneSkip(bool draining)
 {
-  if (!m_Edl.HasEdits())
+  // A seek queued here would replace one the user has just asked for.
+  if (!m_Edl.HasEdits() || HasPendingPlaybackRequest())
     return;
 
   // Check that there is an audio and video stream.
