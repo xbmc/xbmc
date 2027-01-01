@@ -719,8 +719,10 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
   // render the current image
   if (m_Image[m_iCurrentPic]->IsLoaded())
   {
+    // A still picture needs its time counted, not to be drawn again. HDR output always draws.
     if (m_Image[m_iCurrentPic]->IsAnimating())
-      MarkDirtyRegion();
+      MarkDirtyRegion(m_Image[m_iCurrentPic]->IsStill() && !m_hdrOutput ? DIRTY_STATE_CHILD
+                                                                        : DIRTY_STATE_CONTROL);
 
     m_Image[m_iCurrentPic]->SetInSlideshow(bSlideShow);
     m_Image[m_iCurrentPic]->Pause(!bSlideShow);

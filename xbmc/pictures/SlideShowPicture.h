@@ -65,6 +65,7 @@ public:
   bool IsStarted() const { return m_iCounter > 0; }
   bool IsFinished() const;
   bool IsAnimating() const;
+  bool IsStill() const; //!< Shown without an effect, so it looks the same until the next transition
   bool DrawNextImage() const { return m_bDrawNextImage; }
 
   int GetWidth() const { return (int)m_fWidth; }
@@ -156,6 +157,7 @@ private:
   bool m_bNoEffect;
   bool m_bFullSize;
   bool m_bTransitionImmediately;
+  unsigned int m_lastTime = 0;
 
   CCriticalSection m_textureAccess;
 };
