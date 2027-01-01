@@ -114,8 +114,28 @@ struct AddonToKodiFuncTable_wasm_eme
 | Kodi asks for the licence | Repeats ISA's request, wrapper and property code in core |
 | The page's JavaScript plays the manifest with an existing web player | Bypasses ISA and VideoPlayer, and needs a second player core |
 | Hand the stream to the system, as #30942 does | On Apple platforms, Apple's API for feeding FairPlay samples failed without a private entitlement in the test described in #30942. Browsers accept samples from the page |
-| The TV's own DRM through the Tizen WASM Player | Samsung only, and the TV contacts the licence server itself. Not using it gives up protected H.264 High 10 on these TVs |
+| The TV's own DRM through the Tizen WASM Player | Samsung only, and the TV contacts the licence server itself. Not using it gives up protected H.264 High 10 on these TVs. Using it with the browser's keys is [unproven](#tizen-wasm-player-with-the-browsers-keys) |
 | Plain exported functions instead of an interface | Tried first. It creates a dependency outside the add-on API, with no version |
+
+## Tizen WASM Player with the browser's keys
+
+This is not part of the proposal. It would allow protected H.264 High 10 on Samsung TVs, but it has not worked so far.
+
+The Player's JavaScript API accepts encrypted packets, with the same information as Kodi's `DEMUX_CRYPTO_INFO`:
+
+| `DEMUX_CRYPTO_INFO` | Packet field |
+| --- | --- |
+| `clearBytes`, `cipherBytes` | `subsamples`, each with `clearBytes` and `encryptedBytes` |
+| `iv`, `kid` | `initializationVector`, `keyId` |
+| `mode` | `encryptionMode` (`cenc` or `cbcs`) |
+| `cryptBlocks`, `skipBlocks` | `cryptByteBlock`, `skipByteBlock` |
+
+What is missing is a way to give it the key. Results on an S95F (Tizen 9), with usable Widevine keys:
+
+- `ElementaryMediaTrack.setMediaKeySession()` throws `NotSupportedError`. It does so for PlayReady sessions too.
+- With `setMediaKeys()` on the `<video>` element only, the Player accepts the packets, but playback does not start. The packets sent in this test were probably all from the clear start of the stream, so it does not show what happens to an encrypted one.
+
+If a way is found, the interface and the add-on would not change. Kodi would offer the Player for encrypted streams, fill in the fields above, and attach the keys to the Player's `<video>` element. Changing NAL length prefixes to start codes must keep the subsample sizes correct.
 
 ## Could it be isolated?
 
@@ -156,3 +176,4 @@ Also tested in Chrome with the drafts: licence renewal, keys refused for the sec
 
 - 2026-12-27: Initial proposal.
 - 2026-12-28: Linked the draft PRs.
+- 2027-01-01: Added the test results of the Tizen WASM Player with the browser's keys.
