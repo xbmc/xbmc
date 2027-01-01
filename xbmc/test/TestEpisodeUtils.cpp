@@ -12,6 +12,10 @@
 #include "settings/SettingsComponent.h"
 #include "utils/EpisodeUtils.h"
 
+#include <algorithm>
+#include <utility>
+#include <vector>
+
 #include <gtest/gtest-param-test.h>
 #include <gtest/gtest.h>
 
@@ -188,6 +192,61 @@ TEST_P(TestEnumerateEpisodesByDate, EnumerateEpisodeItem)
 }
 
 INSTANTIATE_TEST_SUITE_P(EnumerateEpisodeItem, TestEnumerateEpisodesByDate, ValuesIn(DateTestData));
+
+namespace
+{
+using Numbers = std::vector<std::pair<int, int>>;
+using Matches = std::vector<int>;
+
+//! \return for each episode listed the index of the one known, or -1
+Matches Match(const Numbers& listed, const Numbers& known)
+{
+  const auto toEpisodes{
+      [](const Numbers& numbers)
+      {
+        std::vector<CEpisodeUtils::NumberedEpisode> episodes;
+        for (const auto& [season, episode] : numbers)
+          episodes.push_back({season, episode, static_cast<int>(episodes.size())});
+        return episodes;
+      }};
+  Matches matches(listed.size(), -1);
+  std::vector<CEpisodeUtils::NumberedEpisode> left{toEpisodes(known)};
+  for (const auto& [index, id] : CEpisodeUtils::MatchEpisodes(toEpisodes(listed), left))
+  {
+    matches[index] = id;
+    EXPECT_EQ(0, std::ranges::count(left, id, &CEpisodeUtils::NumberedEpisode::id));
+  }
+  EXPECT_EQ(known.size() - (matches.size() - std::ranges::count(matches, -1)), left.size());
+  return matches;
+}
+} // unnamed namespace
+
+TEST(TestMatchEpisodes, AnEpisodeIsTheOneOfItsNumber)
+{
+  EXPECT_EQ((Matches{1, 0}), Match(Numbers{{1, 1}, {1, 2}}, Numbers{{1, 2}, {1, 1}}));
+  EXPECT_EQ((Matches{-1}), Match(Numbers{{1, 1}}, Numbers{}));
+  EXPECT_EQ((Matches{}), Match(Numbers{}, Numbers{{1, 1}}));
+  // The file lists more or fewer than the library has of it
+  EXPECT_EQ((Matches{0, -1}), Match(Numbers{{1, 1}, {1, 2}}, Numbers{{1, 1}}));
+  EXPECT_EQ((Matches{1}), Match(Numbers{{1, 2}}, Numbers{{1, 1}, {1, 2}}));
+  // One that is listed twice is in the library once
+  EXPECT_EQ((Matches{0, -1}), Match(Numbers{{1, 1}, {1, 1}}, Numbers{{1, 1}, {1, 2}}));
+  // Those left say nothing of each other: the fourth isn't the second
+  EXPECT_EQ((Matches{0, 2, -1}),
+            Match(Numbers{{1, 1}, {1, 3}, {1, 4}}, Numbers{{1, 1}, {1, 2}, {1, 3}}));
+  // Nor does a special say anything of an episode
+  EXPECT_EQ((Matches{1, 2, -1}),
+            Match(Numbers{{0, 2}, {1, 1}, {1, 2}}, Numbers{{0, 1}, {0, 2}, {1, 1}}));
+}
+
+TEST(TestMatchEpisodes, TheEpisodesOfARenumberedFileStayInOrder)
+{
+  EXPECT_EQ((Matches{0}), Match(Numbers{{2, 5}}, Numbers{{1, 1}}));
+  EXPECT_EQ((Matches{1, 0}), Match(Numbers{{1, 11}, {1, 12}}, Numbers{{1, 2}, {1, 1}}));
+  // A file named by its date
+  EXPECT_EQ((Matches{0}), Match(Numbers{{-1, -1}}, Numbers{{3, 7}}));
+  EXPECT_EQ((Matches{-1, -1}), Match(Numbers{{1, 11}, {1, 12}}, Numbers{{1, 1}}));
+}
 
 TEST(TestEnumerateEpisodes, EnumerateEpisodeItemByTitle)
 {

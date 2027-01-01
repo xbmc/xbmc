@@ -48,6 +48,7 @@
 #include "utils/JSONVariantParser.h"
 #include "utils/RecentlyAddedJob.h"
 #include "utils/StreamDetails.h"
+#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/XBMCTinyXML.h"
@@ -64,6 +65,7 @@
 #include "video/jobs/VideoLibraryScanningJob.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
@@ -752,9 +754,9 @@ protected:
 
   //! Refreshes a movie as the information dialog does, or as a refresh of a source does each of
   //! its movies, from the movie as it was listed
-  bool Refresh(const CVideoInfoTag& listed)
+  bool Refresh(const CVideoInfoTag& listed, bool refreshAll = false)
   {
-    TestRefreshingJob refresh{std::make_shared<CFileItem>(listed), true, false};
+    TestRefreshingJob refresh{std::make_shared<CFileItem>(listed), true, refreshAll};
     return refresh.Work(m_db);
   }
 
@@ -5452,9 +5454,8 @@ protected:
     m_textureCache = true;
   }
 
-  //! A refresh of a show with all its episodes removes it before adding it again, so one whose
-  //! details can't be read is kept. The show has no nfo, or one that overrides some of the
-  //! details it is looked up for.
+  //! A refresh of a show with all its episodes keeps one whose details can't be read. The show has
+  //! no nfo, or one that overrides some of the details it is looked up for.
   void RefreshThatCantReadTheDetails(bool overrideNfo)
   {
     UseTestScraper();
@@ -5478,6 +5479,32 @@ protected:
     EXPECT_EQ(idShow, m_db.GetSingleValueInt("SELECT idShow FROM tvshow"));
     EXPECT_EQ(1, CountShows());
     EXPECT_GT(m_db.GetEpisodeId(episode, 1, 1), 0);
+  }
+
+  //! A full nfo of an episode, or of one of the source's shows
+  static void TitleNfo(const std::string& file, const std::string& title)
+  {
+    const std::string type{file.ends_with("tvshow.nfo") ? "tvshow" : "episodedetails"};
+    File(URIUtils::GetDirectory(file), URIUtils::GetFileName(file),
+         "<" + type + "><title>" + title + "</title></" + type + ">");
+  }
+
+  std::string EpisodeTitle(int idEpisode)
+  {
+    CVideoInfoTag tag;
+    return m_db.GetEpisodeInfo({}, tag, idEpisode) ? tag.m_strTitle : std::string{};
+  }
+
+  bool RefreshSeason(int idShow, int season)
+  {
+    CVideoInfoTag tag;
+    return m_db.GetSeasonInfo(m_db.GetSeasonId(idShow, season), tag) && Refresh(tag, true);
+  }
+
+  bool RefreshShow(int idShow, bool withEpisodes = true)
+  {
+    CVideoInfoTag tag;
+    return m_db.GetTvShowInfo({}, tag, idShow) && Refresh(tag, withEpisodes);
   }
 
   int CountShows() { return m_db.GetSingleValueInt("SELECT COUNT(*) FROM tvshow"); }
@@ -5912,6 +5939,528 @@ TEST_F(TestVideoInfoScannerTvShows, ARefreshMovesAnEpisodeToItsPlaylist)
       EXPECT_TRUE(m_db.GetBookMarkForEpisode(idOther, start));
     }
   }
+}
+
+// They move to the playlists that their nfos name one by one, and back again. The last one to go
+// isn't the only one on the disc, nor is the first one to come back.
+TEST_F(TestVideoInfoScannerTvShows, ARefreshKeepsWhatWasWatchedOfTheEpisodesOfADiscApart)
+{
+  const std::string disc{BlurayRip(Folder(Show("Show"), "Show.S01E01E02"))};
+  const auto writeNfos{
+      [&disc](bool withPlaylists)
+      {
+        for (const char* number : {"1", "2"})
+          File(URIUtils::GetDirectory(disc), "index-S01E0" + std::string{number} + ".nfo",
+               "<episodedetails><title>" + std::string{number} + "</title>" +
+                   (withPlaylists ? "<playlist>80" + std::string{number} + "</playlist>" : "") +
+                   "</episodedetails>");
+      }};
+  writeNfos(false);
+  Scan();
+  ASSERT_EQ(2, CountEpisodes());
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  const std::array episodes{m_db.GetEpisodeId(disc, 1, 1), m_db.GetEpisodeId(disc, 2, 1)};
+  const std::array playlists{URIUtils::GetBlurayPlaylistPath(disc, 801),
+                             URIUtils::GetBlurayPlaylistPath(disc, 802)};
+  const auto expectUnwatched{[this, &episodes](const std::array<std::string, 2>& files)
+                             {
+                               for (const size_t i : {0, 1})
+                               {
+                                 SCOPED_TRACE(i);
+                                 CVideoInfoTag tag;
+                                 ASSERT_TRUE(m_db.GetEpisodeInfo({}, tag, episodes[i]));
+                                 EXPECT_EQ(files[i], tag.m_strFileNameAndPath);
+                                 EXPECT_EQ(0, tag.GetPlayCount());
+                               }
+                             }};
+
+  m_db.SetPlayCount(CFileItem{disc, false}, 3);
+  writeNfos(true);
+  ASSERT_TRUE(RefreshShow(idShow));
+  expectUnwatched(playlists);
+
+  m_db.SetPlayCount(CFileItem{disc, false}, 0);
+  m_db.SetPlayCount(CFileItem{playlists[0], false}, 2);
+  writeNfos(false);
+  ASSERT_TRUE(RefreshShow(idShow));
+  expectUnwatched({disc, disc});
+}
+
+// The library has only the first one so far, which goes back to the disc as the second one is added
+TEST_F(TestVideoInfoScannerTvShows, ARefreshDoesNotGiveANewEpisodeOfADiscWhatWasWatchedOfAnother)
+{
+  const std::string disc{BlurayRip(Folder(Show("Show"), "Show.S01E01E02"))};
+  const std::string folder{URIUtils::GetDirectory(disc)};
+  File(folder, "index-S01E01.nfo",
+       "<episodedetails><title>1</title><playlist>801</playlist></episodedetails>");
+  Scan();
+  ASSERT_EQ(1, CountEpisodes());
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  const std::string playlist{URIUtils::GetBlurayPlaylistPath(disc, 801)};
+  const int idFirst{m_db.GetEpisodeId(playlist, 1, 1)};
+  ASSERT_GT(idFirst, 0);
+  m_db.SetPlayCount(CFileItem{playlist, false}, 2);
+  File(folder, "index-S01E01.nfo", "<episodedetails><title>1</title></episodedetails>");
+  File(folder, "index-S01E02.nfo", "<episodedetails><title>2</title></episodedetails>");
+
+  ASSERT_TRUE(RefreshShow(idShow));
+
+  EXPECT_EQ(2, CountEpisodes());
+  EXPECT_EQ(idFirst, m_db.GetEpisodeId(disc, 1, 1));
+  CVideoInfoTag second;
+  ASSERT_TRUE(m_db.GetEpisodeInfo({}, second, m_db.GetEpisodeId(disc, 2, 1)));
+  EXPECT_EQ(disc, second.m_strFileNameAndPath);
+  EXPECT_EQ(0, second.GetPlayCount());
+}
+
+// The show has two folders. What it had from its old details goes. What the user gave it and its
+// seasons and episodes, or linked it to, stays.
+TEST_F(TestVideoInfoScannerTvShows, ARefreshUpdatesAShowInPlace)
+{
+  const std::string show{Folder(m_root, "Show")};
+  const std::string more{Folder(m_root, "Show more")};
+  for (const std::string& folder : {show, more})
+    TitleNfo(folder + "tvshow.nfo", "Old");
+  const std::string first{File(show, "Show S01E01.mkv")};
+  const std::string second{File(show, "Show S01E02.mkv")};
+  const std::string third{File(more, "Show S02E01.mkv")};
+  for (const std::string& file : {first, second, third})
+    TitleNfo(URIUtils::ReplaceExtension(file, ".nfo"), "Old");
+  Scan();
+  ASSERT_EQ(1, CountShows());
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  const int idFirst{m_db.GetEpisodeId(first, 1, 1)};
+  const int idSecond{m_db.GetEpisodeId(second, 2, 1)};
+  const int idThird{m_db.GetEpisodeId(third, 1, 2)};
+  ASSERT_GT(idFirst, 0);
+  ASSERT_GT(idSecond, 0);
+  ASSERT_GT(idThird, 0);
+  const int idSeason{m_db.GetSeasonId(idShow, 2)};
+  ASSERT_GT(idSeason, 0);
+  using KODI::MEDIA::TYPE;
+  ASSERT_TRUE(m_db.SetVideoUserRating(idShow, 8, TYPE::TV_SHOW));
+  ASSERT_TRUE(m_db.SetVideoUserRating(idSeason, 7, TYPE::SEASON));
+  ASSERT_TRUE(m_db.SetVideoUserRating(idThird, 6, TYPE::EPISODE));
+  ASSERT_TRUE(
+      m_db.ExecuteQuery("UPDATE seasons SET name = 'Name', plot = 'Plot' WHERE season = 2"));
+  m_db.AddTagToItem(idShow, m_db.AddTag("Old"), TYPE::TV_SHOW);
+  ASSERT_TRUE(m_db.SetArtForItem(idShow, KODI::MEDIA::NameOf(TYPE::TV_SHOW), "banner", "old.jpg"));
+  const int idMovie{AddFilm(File(m_root, "Film.mkv"))};
+  ASSERT_TRUE(m_db.LinkMovieToTvshow(idMovie, idShow, false));
+
+  // Only the show is refreshed
+  for (const std::string& folder : {show, more})
+    TitleNfo(folder + "tvshow.nfo", "New");
+  {
+    const auto announcements{std::make_shared<CQueuedAnnouncements>()};
+    const CScopedAnnouncementManager registered{announcements};
+    ASSERT_TRUE(RefreshShow(idShow, false));
+    EXPECT_EQ(1, announcements->CountUpdated(TYPE::TV_SHOW, idShow));
+    EXPECT_EQ(0, announcements->CountAdded(TYPE::TV_SHOW, idShow));
+  }
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetTvShowInfo({}, tag, idShow));
+  EXPECT_EQ("New", tag.m_strTitle);
+  EXPECT_EQ(8, tag.m_iUserRating);
+  EXPECT_EQ(std::vector<std::string>{"Old"}, tag.m_tags);
+  EXPECT_EQ("Old", EpisodeTitle(idFirst));
+
+  // And with its episodes
+  for (const std::string& folder : {show, more})
+    TitleNfo(folder + "tvshow.nfo", "Newer");
+  for (const std::string& file : {first, second, third})
+    TitleNfo(URIUtils::ReplaceExtension(file, ".nfo"), "New");
+  {
+    const auto announcements{std::make_shared<CQueuedAnnouncements>()};
+    const CScopedAnnouncementManager registered{announcements};
+    ASSERT_TRUE(RefreshShow(idShow));
+    EXPECT_EQ(0, announcements->CountRemoved(TYPE::TV_SHOW, idShow));
+    EXPECT_EQ(1, announcements->CountUpdated(TYPE::TV_SHOW, idShow));
+    EXPECT_EQ(0, announcements->CountAdded(TYPE::TV_SHOW, idShow));
+    for (const int idEpisode : {idFirst, idSecond, idThird})
+    {
+      EXPECT_EQ(0, announcements->CountRemoved(TYPE::EPISODE, idEpisode));
+      EXPECT_EQ(1, announcements->CountUpdated(TYPE::EPISODE, idEpisode));
+      EXPECT_EQ(0, announcements->CountAdded(TYPE::EPISODE, idEpisode));
+    }
+  }
+
+  EXPECT_EQ(1, CountShows());
+  EXPECT_EQ(3, CountEpisodes());
+  tag.Reset();
+  ASSERT_TRUE(m_db.GetTvShowInfo({}, tag, idShow));
+  EXPECT_EQ("Newer", tag.m_strTitle);
+  EXPECT_EQ(8, tag.m_iUserRating);
+  EXPECT_TRUE(tag.m_tags.empty());
+  EXPECT_EQ("", m_db.GetArtForItem(idShow, KODI::MEDIA::NameOf(TYPE::TV_SHOW), "banner"));
+  std::vector<int> shows;
+  ASSERT_TRUE(m_db.GetLinksToTvShow(idMovie, shows));
+  EXPECT_EQ(std::vector<int>{idShow}, shows);
+  for (const int idEpisode : {idFirst, idSecond, idThird})
+    EXPECT_EQ("New", EpisodeTitle(idEpisode)) << idEpisode;
+  EXPECT_EQ(6, m_db.GetVideoUserRating(idThird, TYPE::EPISODE));
+  EXPECT_EQ(idSeason, m_db.GetSeasonId(idShow, 2));
+  EXPECT_EQ("Name7Plot", m_db.GetSingleValue("SELECT name || userrating || plot FROM seasons "
+                                             "WHERE season = 2"));
+}
+
+// Its episodes are in both folders of the show. The other season is left as it is.
+TEST_F(TestVideoInfoScannerTvShows, ARefreshUpdatesASeasonInPlace)
+{
+  UseTextureCache();
+  const std::string show{Folder(m_root, "Show")};
+  const std::string more{Folder(m_root, "Show more")};
+  for (const std::string& folder : {show, more})
+    TitleNfo(folder + "tvshow.nfo", "Show");
+  const std::string first{File(show, "Show S01E01.mkv")};
+  const std::string second{File(more, "Show S01E02.mkv")};
+  const std::string other{File(show, "Show S02E01.mkv")};
+  for (const std::string& file : {first, second, other})
+    TitleNfo(URIUtils::ReplaceExtension(file, ".nfo"), "Old");
+  const std::string oldPoster{File(show, "season01-poster.jpg")};
+  // Art is looked for anyway where another season has none
+  File(show, "season-specials-poster.jpg");
+  File(show, "season02-poster.jpg");
+  File(show, "season-all-poster.jpg");
+  Scan();
+  ASSERT_EQ(1, CountShows());
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  const int idFirst{m_db.GetEpisodeId(first, 1, 1)};
+  const int idSecond{m_db.GetEpisodeId(second, 2, 1)};
+  const int idOther{m_db.GetEpisodeId(other, 1, 2)};
+  const int idSeason{m_db.GetSeasonId(idShow, 1)};
+  using KODI::MEDIA::TYPE;
+  const auto poster{
+      [&] { return m_db.GetArtForItem(idSeason, KODI::MEDIA::NameOf(TYPE::SEASON), "poster"); }};
+  ASSERT_EQ(oldPoster, poster());
+  ASSERT_TRUE(m_db.SetVideoUserRating(idSeason, 7, TYPE::SEASON));
+  ASSERT_TRUE(
+      m_db.ExecuteQuery("UPDATE seasons SET name = 'Name', plot = 'Plot' WHERE season = 1"));
+  for (const std::string& file : {first, second, other})
+    TitleNfo(URIUtils::ReplaceExtension(file, ".nfo"), "New");
+  ASSERT_TRUE(XFILE::CFile::Delete(oldPoster));
+  const std::string newPoster{File(show, "season01-poster.png")};
+
+  ASSERT_TRUE(RefreshSeason(idShow, 1));
+
+  EXPECT_EQ(3, CountEpisodes());
+  EXPECT_EQ("New", EpisodeTitle(idFirst));
+  EXPECT_EQ("New", EpisodeTitle(idSecond));
+  EXPECT_EQ("Old", EpisodeTitle(idOther));
+  EXPECT_EQ(idSeason, m_db.GetSeasonId(idShow, 1));
+  EXPECT_EQ("Name7Plot", m_db.GetSingleValue("SELECT name || userrating || plot FROM seasons "
+                                             "WHERE season = 1"));
+  EXPECT_EQ(newPoster, poster());
+
+  // It stays if another one can't be written
+  ASSERT_TRUE(XFILE::CFile::Delete(newPoster));
+  File(show, "season01-poster.jpg");
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      "CREATE TRIGGER no_art BEFORE INSERT ON art "
+      "WHEN new.media_type = 'season' BEGIN SELECT RAISE(ABORT, 'refused'); END"));
+  RefreshSeason(idShow, 1);
+  EXPECT_EQ(newPoster, poster());
+  ASSERT_TRUE(m_db.ExecuteQuery("DROP TRIGGER no_art"));
+  ASSERT_TRUE(XFILE::CFile::Delete(oldPoster));
+  File(show, "season01-poster.png");
+
+  // Nor does it keep one that isn't there any more
+  ASSERT_TRUE(XFILE::CFile::Delete(newPoster));
+  ASSERT_TRUE(RefreshSeason(idShow, 1));
+  EXPECT_EQ("", poster());
+}
+
+// Its files don't tell which season they are of
+TEST_F(TestVideoInfoScannerTvShows, ARefreshOfASeasonNamedByDateReadsItsArtAgain)
+{
+  UseTextureCache();
+  const std::string show{Show("Show")};
+  File(show, "Show 2010-05-01.mkv");
+  File(show, "Show 2010-05-01.nfo",
+       "<episodedetails><title>1</title><season>1</season><episode>1</episode></episodedetails>");
+  // Art is looked for anyway where another season has none
+  File(show, "season-specials-poster.jpg");
+  File(show, "season-all-poster.jpg");
+  const std::string oldPoster{File(show, "season01-poster.jpg")};
+  Scan();
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  const auto poster{[&]
+                    {
+                      return m_db.GetArtForItem(m_db.GetSeasonId(idShow, 1),
+                                                KODI::MEDIA::NameOf(KODI::MEDIA::TYPE::SEASON),
+                                                "poster");
+                    }};
+  ASSERT_EQ(oldPoster, poster());
+  ASSERT_TRUE(XFILE::CFile::Delete(oldPoster));
+  const std::string newPoster{File(show, "season01-poster.png")};
+
+  ASSERT_TRUE(RefreshSeason(idShow, 1));
+
+  EXPECT_EQ(newPoster, poster());
+}
+
+// The nfo of the show now names another one, which it is added to with its episodes
+TEST_F(TestVideoInfoScannerTvShows, ARefreshedShowThatIsAnotherOneJoinsIt)
+{
+  const std::string show{Folder(m_root, "Show")};
+  TitleNfo(show + "tvshow.nfo", "Show");
+  const std::string first{Episode(show, "Show S01E01.mkv")};
+  const std::string wrong{Folder(m_root, "Wrong")};
+  TitleNfo(wrong + "tvshow.nfo", "Wrong");
+  const std::string second{Episode(wrong, "Show S01E02.mkv")};
+  Scan();
+  ASSERT_EQ(2, CountShows());
+  const int idShow{m_db.GetTvShowId(show)};
+  const int idWrong{m_db.GetTvShowId(wrong)};
+  TitleNfo(wrong + "tvshow.nfo", "Show");
+  const auto announcements{std::make_shared<CQueuedAnnouncements>()};
+  const CScopedAnnouncementManager registered{announcements};
+
+  ASSERT_TRUE(RefreshShow(idWrong));
+
+  EXPECT_EQ(1, announcements->CountRemoved(KODI::MEDIA::TYPE::TV_SHOW, idWrong));
+  EXPECT_EQ(1, CountShows());
+  EXPECT_EQ(idShow, m_db.GetTvShowId(wrong));
+  EXPECT_EQ(2, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM episode WHERE idShow = %i", idShow)));
+  EXPECT_GT(m_db.GetEpisodeId(second, 2, 1), 0);
+}
+
+// The library numbers the episodes of the file otherwise than the file is named
+TEST_F(TestVideoInfoScannerTvShows, ARefreshedFileKeepsTheEpisodesItLists)
+{
+  const std::string season{Folder(Show("Show"), "Season 1")};
+  const std::string file{Episode(season, "Show S01E01E02.mkv")};
+  Scan();
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  const int idFirst{m_db.GetEpisodeId(file, 1, 1)};
+  const int idSecond{m_db.GetEpisodeId(file, 2, 1)};
+  ASSERT_GT(idFirst, 0);
+  ASSERT_GT(idSecond, 0);
+  const auto renumber{[this](int idEpisode, int number)
+                      {
+                        ASSERT_TRUE(m_db.ExecuteQuery(
+                            m_db.PrepareSQL("UPDATE episode SET c%02d = %i WHERE idEpisode = %i",
+                                            VIDEODB_ID_EPISODE_EPISODE, number, idEpisode)));
+                      }};
+
+  // Renumbered as a whole
+  renumber(idFirst, 11);
+  renumber(idSecond, 12);
+  ASSERT_TRUE(RefreshShow(idShow));
+  EXPECT_EQ(2, CountEpisodes());
+  EXPECT_EQ(idFirst, m_db.GetEpisodeId(file, 1, 1));
+  EXPECT_EQ(idSecond, m_db.GetEpisodeId(file, 2, 1));
+
+  // The file holds the second still, and another one that isn't the first. As that can't be read
+  // yet, the first one stays.
+  renumber(idFirst, 3);
+  ASSERT_TRUE(XFILE::CFile::Delete(URIUtils::ReplaceExtension(file, ".nfo")));
+  ASSERT_TRUE(RefreshShow(idShow));
+  EXPECT_EQ(2, CountEpisodes());
+  EXPECT_NE("", EpisodeTitle(idFirst));
+
+  // It goes once the other one is there
+  for (const char* number : {"1", "2"})
+    File(
+        season, "Show S01E01E02-S01E0" + std::string{number} + ".nfo",
+        "<episodedetails><title>" + std::string{number} +
+            "</title><fileinfo><streamdetails><video><width>720</width><height>576</height></video>"
+            "</streamdetails></fileinfo></episodedetails>");
+  ASSERT_TRUE(RefreshShow(idShow));
+  EXPECT_EQ(2, CountEpisodes());
+  EXPECT_EQ(idSecond, m_db.GetEpisodeId(file, 2, 1));
+  EXPECT_GT(m_db.GetEpisodeId(file, 1, 1), idSecond);
+  EXPECT_EQ("", EpisodeTitle(idFirst));
+  CStreamDetails streams;
+  ASSERT_TRUE(m_db.GetStreamDetails(file, streams));
+  EXPECT_EQ(720, streams.GetVideoWidth());
+}
+
+// The file holds episodes of the other season, which the library has under other numbers
+TEST_F(TestVideoInfoScannerTvShows, ARefreshedSeasonLeavesTheEpisodesOfAnother)
+{
+  const std::string show{Show("Show")};
+  const std::string file{Episode(show, "Show S01E01E02.mkv")};
+  Episode(show, "Show S01E09.mkv");
+  Scan();
+  ASSERT_EQ(3, CountEpisodes());
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  ASSERT_GT(m_db.AddSeason(idShow, 2), 0);
+  ASSERT_TRUE(m_db.ExecuteQuery("UPDATE episode SET c12 = 2, c13 = c13 + 10 WHERE c13 < 9"));
+
+  ASSERT_TRUE(RefreshSeason(idShow, 1));
+
+  EXPECT_EQ(3, CountEpisodes());
+  EXPECT_GT(m_db.GetEpisodeId(file, 11, 2), 0);
+  EXPECT_GT(m_db.GetEpisodeId(file, 12, 2), 0);
+}
+
+// It is named by its date, which doesn't tell which of the two it is, but its nfo can
+TEST_F(TestVideoInfoScannerTvShows, ARefreshKeepsTheEpisodesOfAFileNamedByItsDate)
+{
+  const std::string show{Show("Show")};
+  const std::string file{File(show, "Show 2010-05-01.mkv")};
+  File(show, "Show 2010-05-01.nfo",
+       "<episodedetails><title>1</title><season>1</season><episode>1</episode></episodedetails>");
+  Scan();
+  ASSERT_EQ(1, CountEpisodes());
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  CVideoInfoTag second;
+  second.m_strTitle = "2";
+  second.m_strFileNameAndPath = file;
+  second.m_iSeason = 1;
+  second.m_iEpisode = 2;
+  const int idSecond{
+      m_db.SetDetailsForEpisode(second, {}, idShow, m_db.AddNewEpisode(idShow, second))};
+  ASSERT_GT(idSecond, 0);
+  const int idFirst{m_db.GetEpisodeId(file, 1, 1)};
+
+  File(show, "Show 2010-05-01.nfo",
+       "<episodedetails><title>New</title><season>1</season><episode>2</episode></episodedetails>");
+  ASSERT_TRUE(RefreshShow(idShow));
+  EXPECT_EQ(2, CountEpisodes());
+  EXPECT_EQ("1", EpisodeTitle(idFirst));
+  EXPECT_EQ("New", EpisodeTitle(idSecond));
+
+  File(show, "Show 2010-05-01.nfo", "<episodedetails><title>Newer</title></episodedetails>");
+  RefreshShow(idShow);
+  EXPECT_EQ(2, CountEpisodes());
+  EXPECT_EQ("1", EpisodeTitle(idFirst));
+  EXPECT_EQ("New", EpisodeTitle(idSecond));
+}
+
+// An episode can't be looked up, and the first of the show's folders is offline
+TEST_F(TestVideoInfoScannerTvShows, ARefreshOfAShowKeepsTheEpisodesItCantRead)
+{
+  UseTestScraper();
+  const std::string details{
+      "<details><title>Old</title><episodeguide>guide</episodeguide></details>"};
+  for (const char* title : {"Show", "Show more"})
+  {
+    Found(title);
+    Details(title, details);
+  }
+  Page("guide",
+       "<episodeguide><episode><title>1</title><url>1</url><epnum>1</epnum><season>1</season>"
+       "</episode><episode><title>2</title><url>2</url><epnum>2</epnum><season>1</season>"
+       "</episode><episode><title>3</title><url>3</url><epnum>3</epnum><season>1</season>"
+       "</episode></episodeguide>");
+  for (const char* page : {"1", "2", "3"})
+    Page(page, "<details><title>Old</title></details>");
+  const std::string offline{Folder(m_root, "Show")};
+  const std::string show{Folder(m_root, "Show more")};
+  const std::string first{File(offline, "Show S01E01.mkv")};
+  const std::string second{File(show, "Show S01E02.mkv")};
+  const std::string third{File(show, "Show S01E03.mkv")};
+  Scan();
+  ASSERT_EQ(1, CountShows());
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  const int idFirst{m_db.GetEpisodeId(first, 1, 1)};
+  const int idSecond{m_db.GetEpisodeId(second, 2, 1)};
+  const int idThird{m_db.GetEpisodeId(third, 3, 1)};
+  ASSERT_GT(idFirst, 0);
+  ASSERT_GT(idSecond, 0);
+  ASSERT_GT(idThird, 0);
+  std::string newDetails{details};
+  StringUtils::Replace(newDetails, "Old", "New");
+  // What is found by the name of the first folder is the show, also in the other one
+  Details("Show", newDetails);
+  SearchFails("Show more");
+  Page("1", "<details><title>New</title></details>");
+  Page("2", "<error/>");
+  Page("3", "<details><title>New</title></details>");
+  const std::string poster{File(show, "poster.jpg")};
+  UseTextureCache();
+  ASSERT_TRUE(XFILE::CDirectory::RemoveRecursive(offline));
+
+  ASSERT_TRUE(RefreshShow(idShow));
+
+  EXPECT_EQ(3, CountEpisodes());
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetTvShowInfo({}, tag, idShow));
+  EXPECT_EQ("New", tag.m_strTitle);
+  EXPECT_EQ(poster, m_db.GetArtForItem(idShow, "tvshow", "poster"));
+  EXPECT_EQ("Old", EpisodeTitle(idFirst));
+  EXPECT_EQ("Old", EpisodeTitle(idSecond));
+  EXPECT_EQ("New", EpisodeTitle(idThird));
+
+  // The source has the folder that is left
+  Found("Show more");
+  Details("Show more", newDetails);
+  Page("2", "<details><title>New</title></details>");
+  Page("3", "<details><title>Newer</title></details>");
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("DELETE FROM tvshowlinkpath WHERE idPath = %i", m_db.GetPathId(offline))));
+  TestRefreshingSourceJob refresh{m_root};
+  ASSERT_TRUE(refresh.Work(m_db));
+  EXPECT_EQ("Old", EpisodeTitle(idFirst));
+  EXPECT_EQ("New", EpisodeTitle(idSecond));
+  EXPECT_EQ("Newer", EpisodeTitle(idThird));
+}
+
+// Those before the one that can't be written are refreshed, and those after it are left
+TEST_F(TestVideoInfoScannerTvShows, ARefreshOfAShowThatStopsHalfwayKeepsTheRest)
+{
+  const std::string show{Show("Show")};
+  std::vector<std::string> files;
+  for (const char* name : {"Show S01E01.mkv", "Show S01E02.mkv", "Show S01E03.mkv"})
+  {
+    files.emplace_back(File(show, name));
+    TitleNfo(URIUtils::ReplaceExtension(files.back(), ".nfo"), "Old");
+  }
+  Scan();
+  ASSERT_EQ(3, CountEpisodes());
+  const int idShow{m_db.GetSingleValueInt("SELECT idShow FROM tvshow")};
+  const int idFirst{m_db.GetEpisodeId(files[0], 1, 1)};
+  const int idSecond{m_db.GetEpisodeId(files[1], 2, 1)};
+  const int idThird{m_db.GetEpisodeId(files[2], 3, 1)};
+  for (const std::string& file : files)
+    TitleNfo(URIUtils::ReplaceExtension(file, ".nfo"), "New");
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("CREATE TRIGGER no_update BEFORE UPDATE ON episode WHEN old.idEpisode = %i "
+                      "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+                      idSecond)));
+
+  RefreshShow(idShow);
+
+  EXPECT_EQ("New", EpisodeTitle(idFirst));
+  EXPECT_EQ("Old", EpisodeTitle(idSecond));
+  EXPECT_EQ("Old", EpisodeTitle(idThird));
+}
+
+// By the id in the name of its folder, by which a scan finds it too
+TEST_F(TestVideoInfoScannerTvShows, ARefreshLooksAShowUpByTheIdInItsName)
+{
+  const MetadataSources sources;
+  UseTestScraper();
+  const auto details{[](const std::string& title)
+                     {
+                       Page("tmdb-100", "<details><title>" + title +
+                                            "</title><episodeguide>guide</episodeguide></details>");
+                       Page("1", "<details><title>" + title + "</title></details>");
+                     }};
+  details("Old");
+  Page("guide", "<episodeguide><episode><title>1</title><url>1</url><epnum>1</epnum>"
+                "<season>1</season></episode></episodeguide>");
+  const std::string show{Folder(m_root, "Show {tmdb=100}")};
+  const std::string file{File(show, "Show S01E01.mkv")};
+  Scan();
+  const int idShow{m_db.GetTvShowId(show)};
+  ASSERT_GT(idShow, 0);
+  const int idEpisode{m_db.GetEpisodeId(file, 1, 1)};
+  ASSERT_GT(idEpisode, 0);
+
+  details("New");
+  ASSERT_TRUE(RefreshShow(idShow));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetTvShowInfo({}, tag, idShow));
+  EXPECT_EQ("New", tag.m_strTitle);
+  EXPECT_EQ("New", EpisodeTitle(idEpisode));
+
+  details("Newer");
+  ASSERT_TRUE(RefreshSeason(idShow, 1));
+  EXPECT_EQ("Newer", EpisodeTitle(idEpisode));
 }
 
 TEST_F(TestVideoInfoScannerTvShows, ARefreshKeepsAnEpisodeWhoseShowHasNoFolder)

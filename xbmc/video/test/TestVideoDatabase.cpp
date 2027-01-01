@@ -2965,11 +2965,17 @@ TEST_F(TestVideoDatabase, AFailedQueryIsNotTakenForAMissingItem)
   using KODI::MEDIA::TYPE;
   EXPECT_EQ(true, m_db.HasItem(TYPE::EPISODE, idEpisode));
   EXPECT_EQ(false, m_db.HasItem(TYPE::EPISODE, idEpisode + 1));
+  EXPECT_EQ(std::set<int>{idEpisode}, m_db.GetEpisodeIds(TYPE::TV_SHOW, idShow));
+  EXPECT_EQ(std::set<int>{}, m_db.GetEpisodeIds(TYPE::TV_SHOW, idShow + 1));
   EXPECT_EQ(0, m_db.GetVideoUserRating(idEpisode, TYPE::EPISODE));
+  ASSERT_TRUE(m_db.GetKnownEpisodes(idShow));
+  EXPECT_EQ(1U, m_db.GetKnownEpisodes(idShow)->size());
 
   const CVideoDatabase closed;
   EXPECT_FALSE(closed.HasItem(TYPE::EPISODE, idEpisode));
+  EXPECT_FALSE(closed.GetEpisodeIds(TYPE::TV_SHOW, idShow));
   EXPECT_FALSE(closed.GetVideoUserRating(idEpisode, TYPE::EPISODE));
+  EXPECT_FALSE(closed.GetKnownEpisodes(idShow));
 }
 
 TEST_F(TestVideoDatabase, AMovieRefreshedInPlaceMovesToTheFileItWasReadFrom)
