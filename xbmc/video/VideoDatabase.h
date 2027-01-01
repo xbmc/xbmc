@@ -393,17 +393,20 @@ public:
   std::optional<bool> HasItem(KODI::MEDIA::TYPE mediaType, int dbId) const;
 
   /*!
-   \brief Get a movie that is refreshed in place ready for its new details, which are written to it
-   next. They would add to the old ones, so those are deleted. It keeps its id, its versions and
-   extras and its links to tv shows, and goes to the file it was read from.
+   \brief Get a movie, music video or episode that is refreshed in place ready for its new details,
+   which are written to it next. They would add to the old ones, so those are deleted. It keeps its
+   id, and a movie its versions and extras and its links to tv shows. It goes to the file it was
+   read from.
    \param fileAndPath the file it was read from
    \param details the new details, which are given what the user gave it that they lack
+   \param sharesFile whether other episodes are listed for this file, also ones that are new
    \return whether they can be written
    */
   bool PrepareRefreshInPlace(int dbId,
                              KODI::MEDIA::TYPE mediaType,
                              const std::string& fileAndPath,
-                             CVideoInfoTag& details);
+                             CVideoInfoTag& details,
+                             bool sharesFile = false);
 
   int SetDetailsForMovie(CVideoInfoTag& details,
                          const KODI::ART::Artwork& artwork,
@@ -1721,6 +1724,18 @@ protected:
 private:
   //! \brief Delete what writing new details of an item in place would add to
   bool DeleteDetails(int dbId, KODI::MEDIA::TYPE mediaType);
+
+  /*!
+   \brief Move a music video or episode that is refreshed in place to the file it was read from, if
+   that is another one, as when a playlist has been chosen for its disc. An episode's start is
+   dropped, as a time in the old file. What was watched of an episode's old file and its settings go
+   along, unless other episodes are on either file or on the disc that one of them is, or share the
+   file it moves to. A music video takes neither along.
+   */
+  bool MoveToFile(int dbId,
+                  KODI::MEDIA::TYPE mediaType,
+                  const std::string& fileAndPath,
+                  bool sharesFile);
 
   /*!
    \brief Move a movie that is refreshed in place to the file it was read from, if that is another

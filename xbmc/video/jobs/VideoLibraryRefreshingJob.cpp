@@ -171,6 +171,16 @@ void ReloadHome()
   }
 }
 
+// What an item in the library is that is refreshed in place with a scraper of this content
+MEDIA::TYPE GetItemType(ADDON::ContentType content)
+{
+  if (content == ADDON::ContentType::MOVIES)
+    return MEDIA::TYPE::MOVIE;
+  if (content == ADDON::ContentType::MUSICVIDEOS)
+    return MEDIA::TYPE::MUSIC_VIDEO;
+  return MEDIA::TYPE::EPISODE;
+}
+
 bool IsMovieInLibrary(const CFileItem& item)
 {
   return item.HasVideoInfoTag() && item.GetVideoInfoTag()->m_iDbId > 0 &&
@@ -544,12 +554,12 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       }
     }
 
-    // An id in the name of a movie in the library is what a scan looks it up by, so there is
-    // nothing to choose either
-    const bool isMovieInLibrary{scraper->Content() == ADDON::ContentType::MOVIES &&
-                                m_item->HasVideoInfoTag() &&
-                                m_item->GetVideoInfoTag()->m_iDbId > 0};
-    if (isMovieInLibrary && lookUpByIds && !hasDetails && uniqueIDs.empty() &&
+    // An id in the name of a movie or music video in the library is what a scan looks it up by, so
+    // there is nothing to choose either
+    const bool isInLibrary{(scraper->Content() == ADDON::ContentType::MOVIES ||
+                            scraper->Content() == ADDON::ContentType::MUSICVIDEOS) &&
+                           m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0};
+    if (isInLibrary && lookUpByIds && !hasDetails && uniqueIDs.empty() &&
         !scraper->IsLocalInformationOnly())
     {
       // The scan is given the disc of a movie. With another movie on it, its name doesn't tell
@@ -585,7 +595,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       SetProgress(0);
 
       // try adding by filename identifier
-      if (!isMovieInLibrary && !scraper->IsLocalInformationOnly() &&
+      if (!isInLibrary && !scraper->IsLocalInformationOnly() &&
           CFilenameAttributes(itemTitle, nullptr).HasIdentifier())
       {
         CFileItemList items;
@@ -714,8 +724,10 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     }
 
     // The details of a movie or tv show are read first. One the scraper can't give them for, as
-    // when its site doesn't answer, is left as it is.
-    if ((scraper->Content() == ADDON::ContentType::MOVIES || isTvShow) &&
+    // when its site doesn't answer, is left as it is. So are those of a music video that is looked
+    // up by an id, which is searched for if that finds nothing.
+    if ((scraper->Content() == ADDON::ContentType::MOVIES || isTvShow ||
+         (scraper->Content() == ADDON::ContentType::MUSICVIDEOS && !uniqueIDs.empty())) &&
         (scraperUrl.HasUrls() || !uniqueIDs.empty()))
     {
       // the search closed a modal progress dialog, and the download pumps the GUI through it
@@ -827,10 +839,10 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
 
       // One that has gone since it was listed, as when it was merged with another, has no row to
       // update
-      if (scraper->Content() == ADDON::ContentType::MOVIES)
+      if (scraper->Content() != ADDON::ContentType::TVSHOWS || !m_scanItem->IsFolder())
       {
         const std::optional<bool> isThere{
-            db.HasItem(MEDIA::TYPE::MOVIE, m_item->GetVideoInfoTag()->m_iDbId)};
+            db.HasItem(GetItemType(scraper->Content()), m_item->GetVideoInfoTag()->m_iDbId)};
         if (!isThere)
         {
           CLog::Log(LOGWARNING,
@@ -942,34 +954,15 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       }
     }
 
-    // An episode is added again for the same file, so the hash of its folder is kept and the next
-    // scan doesn't look at it again. It is cleared should adding it again fail.
-    std::string mediaPath;
-
-    // remove any existing data for the item we're going to refresh, but for a movie
+    // remove a tv show or season that we're going to add again
     bool removed{false};
-    if (origDbId > 0 && scraper->Content() != ADDON::ContentType::MOVIES)
+    if (origDbId > 0 && scraper->Content() == ADDON::ContentType::TVSHOWS && m_scanItem->IsFolder())
     {
       removed = true;
-      if (scraper->Content() == ADDON::ContentType::MUSICVIDEOS)
-        db.DeleteMusicVideo(origDbId);
-      else if (scraper->Content() == ADDON::ContentType::TVSHOWS)
-      {
-        if (!m_scanItem->IsFolder())
-        {
-          mediaPath = db.GetSingleValue(db.PrepareSQL(
-              "SELECT strPath FROM path JOIN files ON files.idPath = path.idPath "
-              "JOIN episode ON episode.idFile = files.idFile WHERE episode.idEpisode = %i",
-              origDbId));
-          db.DeleteEpisode(origDbId, false, DeleteMovieHashAction::HASH_PRESERVE);
-        }
-        else if (m_item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::SEASON)
-          db.DeleteSeason(origDbId);
-        else if (m_refreshAll)
-          db.DeleteTvShow(origDbId);
-        else
-          removed = false;
-      }
+      if (m_item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::SEASON)
+        db.DeleteSeason(origDbId);
+      else if (m_refreshAll)
+        db.DeleteTvShow(origDbId);
       else
         removed = false;
     }
@@ -1017,6 +1010,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
                            tag.GetPlayCount() <= 0 && !tag.GetResumePoint().IsSet();
                   });
 
+    // An episode whose details can't be read counts as found with its show
     const bool isFound{scanner.RetrieveVideoInfo(items, scanSettings.parent_name_root,
                                                  scraper->Content(), !ignoreNfo,
                                                  scraperUrl.HasUrls() ? &scraperUrl : nullptr,
@@ -1028,9 +1022,6 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       // something went wrong
       MarkFinished();
       m_removedItem = removed || inPlace;
-
-      if (!mediaPath.empty())
-        db.InvalidatePathHash(mediaPath);
 
       ReloadHome();
 
@@ -1165,7 +1156,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
                         *m_item->GetVideoInfoTag());
     }
     else if (scraper->Content() == ADDON::ContentType::MUSICVIDEOS)
-      db.GetMusicVideoInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
+      db.GetMusicVideoInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag(),
+                           inPlace ? origDbId : -1);
     else if (scraper->Content() == ADDON::ContentType::TVSHOWS)
     {
       // update tvshow/season info to get updated episode numbers
@@ -1183,7 +1175,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
           db.GetTvShowInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
       }
       else
-        db.GetEpisodeInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag());
+        db.GetEpisodeInfo(m_scanItem->GetPath(), *m_item->GetVideoInfoTag(),
+                          inPlace ? origDbId : -1);
     }
 
     if (hasAdditionalAssets)

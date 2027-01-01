@@ -103,6 +103,8 @@ typedef struct SScanSettings
      \param showInfo pointer to CVideoInfoTag details for the show if this is an episode. Defaults to nullptr.
      \param libraryImport Whether this call belongs to a full library import or not. Defaults to false.
      \param contentOverride content type of the item. Defaults to CONTENT_NONE (which is ignored).
+     \param idEpisode the episode in the library that this one is written to. Defaults to -1 (none).
+     \param sharesFile whether the file of an episode lists others too. Defaults to false.
      \return database id of the added item, or -1 on failure.
      */
     long AddVideo(CFileItem* pItem,
@@ -111,7 +113,9 @@ typedef struct SScanSettings
                   bool useLocal = true,
                   const CVideoInfoTag* showInfo = nullptr,
                   bool libraryImport = false,
-                  ADDON::ContentType contentOverride = ADDON::ContentType::NONE);
+                  ADDON::ContentType contentOverride = ADDON::ContentType::NONE,
+                  int idEpisode = -1,
+                  bool sharesFile = false);
 
     /*! \brief Retrieve information for a list of items and add them to the database.
      \param items list of items to retrieve info for.
@@ -146,9 +150,9 @@ typedef struct SScanSettings
       return paths;
     }
 
-    //! A movie in the library that is read again in place. It keeps its id, and its versions and
-    //! extras. One on a disc moves to the playlist that is chosen for it, of which the disc's
-    //! others are versions.
+    //! A movie, music video or episode in the library that is read again in place. It keeps its id,
+    //! and a movie its versions and extras. One on a disc moves to the playlist that is chosen for
+    //! it, of which the disc's others are versions.
     struct ItemInPlace
     {
       int id{-1};
@@ -174,8 +178,8 @@ typedef struct SScanSettings
       m_scraperCache.insert(scrapers.begin(), scrapers.end());
     }
 
-    /*! \brief Look the movies or tv shows up by these ids with a python scraper, rather than search
-     for them.
+    /*! \brief Look the movies, tv shows or music videos up by these ids with a python scraper,
+     rather than search for them.
      */
     void LookUpBy(const ADDON::CScraper::UniqueIDs& uniqueIDs) { m_uniqueIDs = uniqueIDs; }
 
@@ -472,7 +476,8 @@ typedef struct SScanSettings
     //! What is given to SetRefreshed(), until it has been dealt with
     RefreshedItem m_refreshed;
 
-    //! The ids RetrieveVideoInfo() looks movies and tv shows up by, where it would otherwise search
+    //! The ids RetrieveVideoInfo() looks movies, tv shows and music videos up by, where it would
+    //! otherwise search
     ADDON::CScraper::UniqueIDs m_uniqueIDs;
 
     //! Whether an id in a movie's name comes after the url RetrieveVideoInfo() is given

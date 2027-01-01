@@ -2363,7 +2363,8 @@ std::optional<bool> CVideoDatabase::HasItem(MEDIA::TYPE mediaType, int dbId) con
 bool CVideoDatabase::PrepareRefreshInPlace(int dbId,
                                            MEDIA::TYPE mediaType,
                                            const std::string& fileAndPath,
-                                           CVideoInfoTag& details)
+                                           CVideoInfoTag& details,
+                                           bool sharesFile /* = false */)
 {
   if (details.m_iUserRating <= 0)
   {
@@ -2375,7 +2376,85 @@ bool CVideoDatabase::PrepareRefreshInPlace(int dbId,
   // Before its art is deleted, which a version that it leaves behind takes along
   if (mediaType == MEDIA::TYPE::MOVIE && !MoveMovieToFile(dbId, fileAndPath))
     return false;
-  return DeleteDetails(dbId, mediaType);
+  if (!DeleteDetails(dbId, mediaType))
+    return false;
+  if (mediaType == MEDIA::TYPE::MOVIE)
+    return true;
+
+  if (!MoveToFile(dbId, mediaType, fileAndPath, sharesFile))
+    return false;
+  if (mediaType == MEDIA::TYPE::MUSIC_VIDEO)
+    return true;
+
+  // Where it starts, if it is still in the same file
+  std::vector<int> bookmarks;
+  if (!GetIntValues(PrepareSQL("SELECT c%02d FROM episode WHERE idEpisode = %i",
+                               VIDEODB_ID_EPISODE_BOOKMARK, dbId),
+                    bookmarks) ||
+      bookmarks.empty())
+    return false;
+  details.m_iBookmarkId = bookmarks.front();
+  return true;
+}
+
+bool CVideoDatabase::MoveToFile(int dbId,
+                                MEDIA::TYPE mediaType,
+                                const std::string& fileAndPath,
+                                bool sharesFile)
+{
+  const char* const table{NameOf(mediaType).c_str()};
+  const char* const idField{GetIdField(mediaType)};
+  const int idOldFile{
+      GetSingleValueInt(PrepareSQL("SELECT idFile FROM %s WHERE %s = %i", table, idField, dbId))};
+  const int idFile{AddFile(fileAndPath)};
+  if (idOldFile <= 0 || idFile < 0)
+    return false;
+  if (idFile == idOldFile)
+    return true;
+
+  std::vector<int> others; // other episodes on either file, or on the disc that one of them is
+  CVideoInfoTag watched;
+  if (mediaType == MEDIA::TYPE::EPISODE)
+  {
+    DeleteBookMarkForEpisode(dbId);
+    if (!GetFileInfo({}, watched, idOldFile))
+      return false;
+    int idPlaylists{-1};
+    for (const std::string& file : {watched.m_strFileNameAndPath, fileAndPath})
+    {
+      if (URIUtils::IsBDFile(file) || URIUtils::IsDiscImage(file))
+        idPlaylists = GetPathId(URIUtils::GetBlurayPlaylistPath(file));
+    }
+    if (!GetIntValues(PrepareSQL("SELECT idEpisode FROM episode JOIN files ON files.idFile = "
+                                 "episode.idFile WHERE (episode.idFile IN (%i, %i) OR "
+                                 "files.idPath = %i) AND idEpisode <> %i",
+                                 idOldFile, idFile, idPlaylists, dbId),
+                      others))
+      return false;
+  }
+
+  if (mediaType != MEDIA::TYPE::EPISODE || sharesFile || !others.empty())
+    return ExecuteQuery(
+        PrepareSQL("UPDATE %s SET idFile = %i WHERE %s = %i", table, idFile, idField, dbId));
+
+  // The old file goes, and its bookmarks with it, so they are moved first. A file has one resume
+  // point. What the new file has stays where the old one has none.
+  std::vector<int> resumePoints;
+  if (!GetFileInfo({}, watched, idFile) ||
+      !GetIntValues(PrepareSQL("SELECT idBookmark FROM bookmark WHERE idFile = %i AND type = %i",
+                               idOldFile, static_cast<int>(CBookmark::RESUME)),
+                    resumePoints) ||
+      (!resumePoints.empty() &&
+       !ExecuteQuery(PrepareSQL("DELETE FROM bookmark WHERE idFile = %i AND type = %i", idFile,
+                                static_cast<int>(CBookmark::RESUME)))))
+    return false;
+  return ExecuteQuery(
+             PrepareSQL("UPDATE bookmark SET idFile = %i WHERE idFile = %i", idFile, idOldFile)) &&
+         SetFileForMedia(fileAndPath, VideoDbContentType::EPISODES, dbId,
+                         {.m_idFile = idOldFile,
+                          .m_playCount = watched.GetPlayCount(),
+                          .m_lastPlayed = watched.m_lastPlayed,
+                          .m_dateAdded = watched.m_dateAdded}) > 0;
 }
 
 bool CVideoDatabase::MoveMovieToFile(int idMovie, const std::string& fileAndPath)
