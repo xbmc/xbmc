@@ -3002,7 +3002,6 @@ TEST_F(TestVideoDatabase, AMovieRefreshedInPlaceMovesToTheFileItWasReadFrom)
                            asset.m_idFile == m_db.GetFileIdByMovie(idMovie);
                   }};
 
-  EXPECT_FALSE(move(extra));
   EXPECT_FALSE(move("/movies/Other.mkv"));
   EXPECT_TRUE(isOn(disc));
 
@@ -3014,6 +3013,10 @@ TEST_F(TestVideoDatabase, AMovieRefreshedInPlaceMovesToTheFileItWasReadFrom)
   ASSERT_TRUE(move(main));
   EXPECT_TRUE(isOn(main));
   EXPECT_FALSE(m_db.GetVideoVersionInfo(longer).IsAsset());
+
+  ASSERT_TRUE(move(extra));
+  EXPECT_TRUE(isOn(extra));
+  EXPECT_TRUE(m_db.GetVideoVersionInfo(extra).IsAsset(VideoAssetType::VERSION));
   EXPECT_EQ(idOther, m_db.GetMovieId("/movies/Other.mkv"));
 }
 
