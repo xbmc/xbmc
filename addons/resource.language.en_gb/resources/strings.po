@@ -26412,7 +26412,7 @@ msgstr ""
 #. Help text for setting with label #40809 "Detect content aspect ratio"
 #: system/settings/settings.xml
 msgctxt "#40810"
-msgid "Measure the picture area of each video ahead of playback. DVDs and internet streams are skipped."
+msgid "Find the picture area inside the frame of each video. The settings below choose how."
 msgstr ""
 
 #. Label for setting "videoscreen.contentgeometryonscan"
@@ -26424,7 +26424,7 @@ msgstr ""
 #. Help text for setting with label #40811 "Measure titles away from playback"
 #: system/settings/settings.xml
 msgctxt "#40812"
-msgid "Sample a title to find its picture area: before it plays, as a library scan adds it, and in the background afterwards. Measuring a whole library takes hours. With this off, the shape is whatever live detection reads from the picture while it plays."
+msgid "Measure a title before it plays, as a library scan adds it, and in the background afterwards. Measuring a whole library takes hours. Some sources cannot be measured, such as DVDs and internet streams."
 msgstr ""
 
 #. Label for setting "videoscreen.scancontentgeometry"
