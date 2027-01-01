@@ -14,9 +14,7 @@
 #include "utils/Digest.h"
 #include "utils/RegExp.h"
 
-#include <cmath>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -270,12 +268,13 @@ public:
    */
   static int GetRandomNumber();
 
-  // A whole millisecond such as 64.023 s can land one double below the integer.
-  // Allow one step towards the next value, then truncate genuine fractions.
+  // Subtracting a seek interval can leave a whole millisecond several steps below
+  // the integer. Allow 0.0001 ms for that error before truncating fractions.
   static int64_t ConvertSeekTimeToMs(double seconds)
   {
-    return static_cast<int64_t>(
-        std::nextafter(seconds * 1000.0, std::numeric_limits<double>::infinity()));
+    if (seconds < 0)
+      return ConvertSecsToMilliSecs(seconds); // Preserve STARTOFFSET_RESUME.
+    return static_cast<int64_t>(seconds * 1000.0 + 0.0001);
   }
 
   // Stack part end times are exclusive. Keep the last millisecond in the last part.
