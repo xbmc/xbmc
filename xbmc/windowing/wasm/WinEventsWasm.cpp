@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstdint>
@@ -37,6 +38,9 @@ constexpr const char* CANVAS_TARGET = "#canvas";
 
 // CSS pixels are defined at 96 per inch.
 constexpr double CSS_DPI = 96.0;
+
+// A usual keyboard repeat delay, longer than Kodi's long-press threshold.
+constexpr std::chrono::milliseconds OK_REPEAT_DELAY{500};
 
 XBMCMod TranslateModifiers(const EmscriptenKeyboardEvent* e)
 {
@@ -639,6 +643,15 @@ bool CWinEventsWasm::DispatchQueuedEvents()
       pumpEvent = m_events.front();
       m_events.pop_front();
     }
+    if (pumpEvent.type == XBMC_KEYDOWN && pumpEvent.key.keysym.sym == XBMCK_RETURN)
+    {
+      m_heldOk = pumpEvent;
+      m_heldOkTime = std::chrono::steady_clock::now();
+    }
+    else if (pumpEvent.type == XBMC_KEYDOWN || pumpEvent.type == XBMC_KEYUP)
+    {
+      m_heldOk.reset();
+    }
     std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
     if (appPort)
       handledEvent |= appPort->OnEvent(pumpEvent);
@@ -646,9 +659,22 @@ bool CWinEventsWasm::DispatchQueuedEvents()
   return handledEvent;
 }
 
+bool CWinEventsWasm::RepeatHeldOk()
+{
+  // Kodi detects a long press from the key's repeats, but Samsung TVs report a
+  // held OK only once.
+  if (!m_heldOk || std::chrono::steady_clock::now() - m_heldOkTime < OK_REPEAT_DELAY)
+    return false;
+
+  m_heldOkTime = std::chrono::steady_clock::now();
+  std::shared_ptr<CAppInboundProtocol> appPort = CServiceBroker::GetAppPort();
+  return appPort && appPort->OnEvent(*m_heldOk);
+}
+
 bool CWinEventsWasm::MessagePump()
 {
   ProcessProxyCallbacks();
   DispatchQueuedTouches();
-  return DispatchQueuedEvents();
+  const bool handledEvent = DispatchQueuedEvents();
+  return RepeatHeldOk() || handledEvent;
 }
