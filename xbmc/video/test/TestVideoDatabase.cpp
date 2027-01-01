@@ -3663,6 +3663,34 @@ TEST_F(TestVideoDatabase, ATagThatACleanRemovesIsAddedAgainForItsItems)
   }
 }
 
+// As over JSON-RPC, which takes the item's link to the tag away first
+TEST_F(TestVideoDatabase, ATagIsSpelledAnewUnlessAnotherItemHasIt)
+{
+  const int idMovie{AddMovie("/movies/Film.mkv")};
+  const int idOther{AddMovie("/movies/Other.mkv")};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(idOther, 0);
+  const int idTag{m_db.AddTag("heist")};
+  ASSERT_GT(idTag, 0);
+  m_db.AddTagToItem(idMovie, idTag, KODI::MEDIA::TYPE::MOVIE);
+  const auto setTag{[this, idMovie](const std::string& tag)
+                    {
+                      CVideoInfoTag details;
+                      ASSERT_TRUE(m_db.GetMovieInfo({}, details, idMovie));
+                      details.SetTags({tag});
+                      ASSERT_EQ(idMovie, m_db.UpdateDetailsForMovie(idMovie, details, {}, {"tag"}));
+                    }};
+
+  setTag("Heist");
+  EXPECT_EQ("Heist", m_db.GetTagById(idTag));
+
+  m_db.AddTagToItem(idOther, idTag, KODI::MEDIA::TYPE::MOVIE);
+  setTag("HEIST");
+  EXPECT_EQ("Heist", m_db.GetTagById(idTag));
+  EXPECT_EQ(2, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM tag_link WHERE tag_id = %i", idTag)));
+}
+
 TEST_F(TestVideoDatabase, ATagDeletedFromEveryTypeIsGone)
 {
   const int idMovie{AddMovie("/movies/Film.mkv")};
@@ -3678,8 +3706,8 @@ TEST_F(TestVideoDatabase, ATagDeletedFromEveryTypeIsGone)
   EXPECT_FALSE(m_db.HasTag("favourites", KODI::MEDIA::TYPE::MOVIE));
   EXPECT_TRUE(m_db.HasTag("favourites", KODI::MEDIA::TYPE::TV_SHOW));
 
-  // So that it can be made again with another spelling
   m_db.DeleteTag(idTag, VideoDbContentType::TVSHOWS);
+  EXPECT_EQ(0, Rows("tag", "tag_id", idTag));
   EXPECT_EQ("Favourites", m_db.GetTagById(m_db.AddTag("Favourites")));
 }
 
