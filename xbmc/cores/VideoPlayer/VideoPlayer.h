@@ -795,6 +795,7 @@ protected:
 
   CEdl m_Edl;
   bool m_SkipCommercials;
+  bool m_seekedIntoCommBreak{false}; //!< the last seek returned to a break skipped before
 
   bool m_HasVideo;
   bool m_HasAudio;

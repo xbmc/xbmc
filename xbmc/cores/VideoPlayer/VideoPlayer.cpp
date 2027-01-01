@@ -3106,12 +3106,10 @@ void CVideoPlayer::CheckAutoSceneSkip(bool draining)
       // Act - and log - only once per resolved target. This is re-entered on every pass for as
       // long as the clock is still inside the cut, which it can be after the seek too: it can
       // start a little before the end of the cut.
-      // On re-entry the clock can still be in the cut. Keep the start of even a short
-      // cut skippable when playing through it again.
-      const auto remaining = edit->end - correctClock;
-      const bool nearCutEnd = remaining <= 1s && remaining <= correctClock - edit->start;
+      // A break skipped before keeps its target, so skip the cut again when playing through it,
+      // but not when the user has just returned to the break.
       if (m_Edl.GetLastEditTime() != seek ||
-          (absorbedCommBreak && !nearCutEnd &&
+          (absorbedCommBreak && !m_seekedIntoCommBreak &&
            m_Edl.GetLastEditActionType() == EDL::Action::COMM_BREAK))
       {
         // Report correctClock, not GetTime(): the edit boundaries are in raw source time, whereas
@@ -3437,6 +3435,9 @@ void CVideoPlayer::HandleMessages()
       bool accurate = msg.GetAccurate();
       bool backward = msg.GetBackward();
 
+      if (!msg.GetTrickPlay())
+        m_seekedIntoCommBreak = false;
+
       // Skip a commercial break now, CheckAutoSceneSkip() would show a picture of it first.
       if (m_SkipCommercials && m_playSpeed >= 0 && !msg.GetTrickPlay())
       {
@@ -3462,6 +3463,13 @@ void CVideoPlayer::HandleMessages()
             MarkCommBreakSkipped(*edit, seek);
 
             time = static_cast<double>(seek.count());
+            accurate = true;
+            backward = true;
+          }
+          else if (m_Edl.GetLastEditTime() == seek)
+          {
+            // Start in the break, as a keyframe can lie before a cut that leads to it.
+            m_seekedIntoCommBreak = true;
             accurate = true;
             backward = true;
           }
@@ -3529,6 +3537,7 @@ void CVideoPlayer::HandleMessages()
     {
       m_processInfo->SeekFinished(0);
       SetCaching(CACHESTATE_FLUSH);
+      m_seekedIntoCommBreak = false;
 
       CDVDMsgPlayerSeekChapter& msg(*std::static_pointer_cast<CDVDMsgPlayerSeekChapter>(pMsg));
       double start = DVD_NOPTS_VALUE;

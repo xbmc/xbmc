@@ -132,6 +132,31 @@ public:
     return std::chrono::milliseconds{std::lround(time)};
   }
 
+  /*!
+   * \brief Seeks the way Previous does, which may start at a keyframe before the target
+   * \return where playback starts, nothing if it starts at the keyframe before the target
+   */
+  std::optional<std::chrono::milliseconds> InvokeSceneSeek(std::chrono::milliseconds target)
+  {
+    m_CurrentVideo.syncState = IDVDStreamPlayer::SYNC_INSYNC;
+    m_State.canseek = true;
+    m_messenger.Init();
+
+    CDVDMsgPlayerSeek::CMode mode;
+    mode.time = static_cast<double>(target.count());
+    mode.backward = true;
+    mode.accurate = false;
+    mode.restore = false;
+    mode.trickplay = false;
+    mode.sync = true;
+    m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+    HandleMessages();
+
+    if (m_CurrentVideo.startpts == DVD_NOPTS_VALUE)
+      return std::nullopt;
+    return std::chrono::milliseconds{std::lround(DVD_TIME_TO_MSEC(m_CurrentVideo.startpts))};
+  }
+
   static CVideoPlayer::SpeedChangeNotifications InvokeGetSpeedChangeNotifications(int previousSpeed,
                                                                                   int newSpeed,
                                                                                   bool isTempo)
@@ -742,8 +767,17 @@ TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
   EXPECT_EQ(90s, player.InvokeCheckAutoSceneSkip(30010ms, 10ms));
   EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(100s, 100ms));
 
-  // Previous lands just inside the cut. Playing through it again must still skip it.
+  // The first seek into a break skips it. The next one starts in it, not at a keyframe before the
+  // cut, and the clock can start inside the cut, even at the start of a short one.
+  player.SetInputStream(
+      std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FILE, CFileItem{path, false}));
+  EXPECT_EQ(160s, player.InvokeSceneSeek(130s));
+  EXPECT_EQ(130s, player.InvokeSceneSeek(130s));
   EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(129900ms, 0ms, false, 160s));
+  EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(110s, 0ms, false, 160s));
+
+  // After a seek to before the cut, playing through it skips the cut and the break again.
+  EXPECT_EQ(std::nullopt, player.InvokeSceneSeek(105s));
   EXPECT_EQ(160s, player.InvokeCheckAutoSceneSkip(110100ms, 0ms, true, 160s));
 }
 
