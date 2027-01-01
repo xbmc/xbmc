@@ -28,6 +28,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "network/GUIDialogNetworkSetup.h"
 #include "network/Network.h"
@@ -364,8 +365,33 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     CFileItemList items;
     std::string strParentPath;
 
-    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, false);
-    if (!CGUIDialogBusy::Wait(&runnable, 100, true))
+    // Listed by reference, so a retry can drop the credentials of the path
+    CURL url(pathToUrl);
+    // Keeps the directory implementation, which holds what it needs from the user (a login)
+    CGetDirectoryItems runnable(m_rootDir, url, items, m_useFileDirectories, true);
+    // GUI messages handled while this listing waits or asks can list again. Only the outermost
+    // listing asks and releases the directory implementation, which it still uses meanwhile.
+    const bool nested = m_listing;
+    m_listing = true;
+    bool finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    // The listing runs on another thread, which can't ask, so ask here and list again until it
+    // works or the user cancels
+    while (!nested && finished && !runnable.GetResult() &&
+           CServiceBroker::GetAppMessenger()->IsProcessThread() && m_rootDir.GetDirImpl() &&
+           m_rootDir.GetDirImpl()->ProcessRequirements())
+    {
+      // A path with credentials skips the password manager, which holds the login just entered
+      url.SetDomain("");
+      url.SetUserName("");
+      url.SetPassword("");
+      finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    }
+    if (!nested)
+    {
+      m_rootDir.ReleaseDirImpl();
+      m_listing = false;
+    }
+    if (!finished)
     {
       // cancelled
       return;
