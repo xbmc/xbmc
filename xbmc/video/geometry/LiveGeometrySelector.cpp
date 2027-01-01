@@ -35,6 +35,9 @@ constexpr float SD_SHAPE_TOLERANCE = 0.01f;
 //! Wider than the vocabulary's own: a misflagged channel's letterbox is rarely exact.
 constexpr float OTHER_SHAPE_TOLERANCE = 0.05f;
 
+//! \brief How far apart two ratios can be and still be neighbours, which takes in 1.90 and 2.00.
+constexpr float NEIGHBOUR_DISTANCE = 0.055f;
+
 //! \brief How far below 4:3 the blanking of an analogue recording may take its picture, in log
 //! space. No other entry is that close below 4:3.
 constexpr float BLANKING_TOLERANCE = 0.045f;
@@ -66,6 +69,7 @@ void CLiveGeometrySelector::Configure(const CRectInt& coded, float par, float at
   m_published.reset();
   m_publishedCorrection = 1.0f;
   m_run.reset();
+  m_gain.reset();
   m_shapes.clear();
   m_resync = false;
   m_degenerate = 0;
@@ -77,6 +81,7 @@ void CLiveGeometrySelector::Configure(const CRectInt& coded, float par, float at
 void CLiveGeometrySelector::ResetForSeek()
 {
   m_run.reset();
+  m_gain.reset();
   m_resync = true;
 }
 
@@ -195,6 +200,7 @@ LiveGeometryReading CLiveGeometrySelector::Publish(const Snapped& snapped)
   m_publishedCorrection = snapped.frameCorrection;
   m_resync = false;
   m_run.reset();
+  m_gain.reset();
 
   const auto known =
       std::find_if(m_shapes.begin(), m_shapes.end(),
@@ -203,6 +209,12 @@ LiveGeometryReading CLiveGeometrySelector::Publish(const Snapped& snapped)
     m_shapes.push_back(rect);
 
   return {rect, m_shapes.size() > 1, snapped.frameCorrection};
+}
+
+void CLiveGeometrySelector::CountAgainstGain()
+{
+  if (m_gain && ++m_gain->against >= m_params.narrowFrames)
+    m_gain.reset();
 }
 
 std::optional<LiveGeometryReading> CLiveGeometrySelector::Feed(const DetectionResult& sample)
@@ -241,6 +253,7 @@ std::optional<LiveGeometryReading> CLiveGeometrySelector::Feed(const DetectionRe
   {
     m_resync = false;
     m_run.reset();
+    m_gain.reset();
     if (alreadyServed)
       return std::nullopt;
     return Publish(*candidate);
@@ -253,6 +266,10 @@ std::optional<LiveGeometryReading> CLiveGeometrySelector::Feed(const DetectionRe
   if (alreadyServed)
   {
     m_run.reset();
+
+    // A picture between two neighbouring ratios reads as either one, and the wider one is to be
+    // served. A bar missing from the odd frame is outnumbered instead.
+    CountAgainstGain();
     return std::nullopt;
   }
 
@@ -260,36 +277,66 @@ std::optional<LiveGeometryReading> CLiveGeometrySelector::Feed(const DetectionRe
   const bool reshaped = candidate->frameCorrection != m_publishedCorrection &&
                         !Outgrows(sample.rect, OTHER_SHAPE_TOLERANCE);
 
+  const auto ratio = [](const CRectInt& rect)
+  { return static_cast<float>(rect.Width()) / static_cast<float>(rect.Height()); };
+
+  // A picture between two neighbouring ratios can read as either one from frame to frame. Each
+  // is within the matching tolerance of its reading, so they are at most twice that apart, and
+  // a little more once rounded to whole pixels.
+  const float matched{candidate->frameCorrection != 1.0f ? OTHER_SHAPE_TOLERANCE
+                                                         : CAspectRatioVocabulary::Tolerance()};
+  const float tolerance{2.0f * matched + 0.01f};
+
+  // The bars between neighbouring ratios are thin, and one line that does not read as a bar
+  // loses the detector a thin bar.
+  const bool neighbour =
+      candidate->frameCorrection == m_publishedCorrection &&
+      CAspectRatioVocabulary::Distance(ratio(candidate->rect), ratio(*m_published)) <=
+          std::max(tolerance, NEIGHBOUR_DISTANCE);
+
   // Losing picture on one axis while gaining it on the other is a wider picture, if the reading
-  // gains more than a dark frame can. Otherwise it has to last like a narrower one.
+  // gains more than a dark frame can. Otherwise it has to last like a narrower one, and so does
+  // a gain that reaches no further than a neighbouring ratio.
   const bool gains = GainsPicture(candidate->rect);
-  if (reshaped || (gains ? !Widens(sample.rect) : LosesPicture(candidate->rect)))
+  if (reshaped || (gains ? neighbour || !Widens(sample.rect) : LosesPicture(candidate->rect)))
   {
-    const auto ratio = [](const CRectInt& rect)
-    { return static_cast<float>(rect.Width()) / static_cast<float>(rect.Height()); };
-
-    // A picture between two neighbouring ratios can read as either one from frame to frame. Each
-    // is within the matching tolerance of its reading, so they are at most twice that apart, and
-    // a little more once rounded to whole pixels.
-    const float matched{candidate->frameCorrection != 1.0f ? OTHER_SHAPE_TOLERANCE
-                                                           : CAspectRatioVocabulary::Tolerance()};
-    const float tolerance{2.0f * matched + 0.01f};
-
-    if (m_run && candidate->frameCorrection == m_run->widest.frameCorrection &&
-        CAspectRatioVocabulary::Distance(ratio(candidate->rect), ratio(m_run->rect)) <= tolerance)
+    const auto continues = [&](const std::optional<Run>& run)
     {
-      ++m_run->frames;
-      if (candidate->rect.Area() > m_run->widest.rect.Area())
-        m_run->widest = *candidate;
+      return run && candidate->frameCorrection == run->widest.frameCorrection &&
+             CAspectRatioVocabulary::Distance(ratio(candidate->rect), ratio(run->rect)) <=
+                 tolerance;
+    };
+
+    // A dark column at a side does not take a reading out of the gain it resolves to, whether
+    // it comes before the first clean frame of that gain or after it.
+    const bool gainsNeighbour = gains && neighbour && (Widens(sample.rect) || continues(m_gain));
+
+    // The gain and a narrower picture are counted side by side. A frame of the gain starts the
+    // narrower count over, and a narrower frame speaks against the gain as the served shape does.
+    std::optional<Run>& run = gainsNeighbour ? m_gain : m_run;
+    if (gainsNeighbour)
+    {
+      if (!m_gain && continues(m_run) && GainsPicture(m_run->widest.rect))
+        m_gain = m_run;
+      m_run.reset();
     }
     else
-      m_run = Run{candidate->rect, 1, *candidate};
+      CountAgainstGain();
 
-    if (m_run->frames < m_params.narrowFrames)
+    if (continues(run))
+    {
+      ++run->frames;
+      if (candidate->rect.Area() > run->widest.rect.Area())
+        run->widest = *candidate;
+    }
+    else
+      run = Run{candidate->rect, 1, *candidate};
+
+    if (run->frames < m_params.narrowFrames)
       return std::nullopt;
 
     // Dark rows can pass for bars, so any one reading may be too narrow.
-    const Snapped widest{m_run->widest};
+    const Snapped widest{run->widest};
     return Publish(widest);
   }
 
@@ -309,6 +356,9 @@ std::string CLiveGeometrySelector::Describe() const
   else
     state = "no reading yet";
 
+  if (m_gain)
+    state += StringUtils::Format(", gaining picture {}/{} frames", m_gain->frames,
+                                 m_params.narrowFrames);
   if (m_run)
     state +=
         StringUtils::Format(", losing picture {}/{} frames", m_run->frames, m_params.narrowFrames);

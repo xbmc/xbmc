@@ -26664,7 +26664,7 @@ msgstr ""
 #. Help text for the live detection narrowing frame guard setting
 #: system/settings/settings.xml
 msgctxt "#40854"
-msgid "Frames a smaller picture must persist for before it is reported."
+msgid "Frames a smaller picture, or one only slightly larger, must persist for before it is reported."
 msgstr ""
 
 #. Label for setting "subtitles.keepasspositions"
