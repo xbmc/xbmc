@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "threads/CriticalSection.h"
+
 #include "platform/posix/CPUInfoPosix.h"
 #include "platform/posix/filesystem/PosixFile.h"
 
@@ -31,6 +33,8 @@ public:
 
 private:
   std::unique_ptr<CPosixFile> m_posixFile;
+  //! Add-ons read the usage on their own threads
+  CCriticalSection m_usageSection;
   std::unordered_map<pid_t, uint64_t> m_threadTicks;
   std::chrono::steady_clock::time_point m_lastUsageRead;
   double m_lastProcessCpuTime{0.0};
