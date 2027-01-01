@@ -2621,6 +2621,9 @@ void CApplication::SeekTime( double dTime )
     const auto timeMs = CUtil::ConvertSeekTimeToMs(dTime);
     if (stackHelper->CanUseStackTimes())
     {
+      // find the item in the stack we are seeking to, and load the new
+      // file if necessary, and calculate the correct seek within the new
+      // file.
       const auto totalMs = stackHelper->GetStackTotalTime().count();
       const auto stackMs = CUtil::ClampStackTimeMs(timeMs, totalMs);
       int partNumberToPlay =

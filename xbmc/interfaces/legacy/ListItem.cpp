@@ -1046,6 +1046,7 @@ namespace XBMCAddon
 
     void ListItem::setStartOffsetRaw(double startOffset)
     {
+      // we store the offset in frames, or 1/75th of a second
       item->SetStartOffset(CUtil::ConvertSeekTimeToMs(startOffset));
     }
 
