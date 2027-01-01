@@ -1,6 +1,5 @@
 LIBNAME=libunibreak
 VERSION=8.0.1
-BASE_URL=https://github.com/adah1972/libunibreak/releases/download/libunibreak_8_0_1
 ARCHIVE=$(LIBNAME)-$(VERSION).tar.gz
 SHA512=a65b630025b2dbade8a410250b926bb06b2d71f4afed02cd88a3d9237b2b89566ac799e1b3f83430287d0302560e26674918add2c29e1cf60155804ff6af8a1a
 BYPRODUCT=libunibreak.a
