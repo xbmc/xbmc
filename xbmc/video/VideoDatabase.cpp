@@ -1682,9 +1682,9 @@ int CVideoDatabase::AddToTable(const std::string& table, const std::string& firs
     if (nullptr == m_pDS)
       return -1;
 
-    std::string strSQL =
-        PrepareSQL("SELECT %s FROM %s WHERE %s = '%s' COLLATE NOCASE", firstField.c_str(),
-                   table.c_str(), secondField.c_str(), value.substr(0, 255).c_str());
+    std::string strSQL = PrepareSQL("SELECT %s, %s FROM %s WHERE %s = '%s' COLLATE NOCASE",
+                                    firstField.c_str(), secondField.c_str(), table.c_str(),
+                                    secondField.c_str(), value.substr(0, 255).c_str());
     m_pDS->query(strSQL);
     if (m_pDS->num_rows() == 0)
     {
@@ -1697,7 +1697,13 @@ int CVideoDatabase::AddToTable(const std::string& table, const std::string& firs
     else
     {
       int id = m_pDS->fv(firstField.c_str()).get_asInt();
+      const std::string name{m_pDS->fv(secondField.c_str()).get_asString()};
       m_pDS->close();
+      // A tag that no item has any more takes the new spelling
+      if (table == "tag" && name != value.substr(0, 255))
+        ExecuteQuery(PrepareSQL("UPDATE tag SET name = '%s' WHERE tag_id = %i AND NOT EXISTS "
+                                "(SELECT 1 FROM tag_link WHERE tag_link.tag_id = tag.tag_id)",
+                                value.substr(0, 255).c_str(), id));
       return id;
     }
   }
