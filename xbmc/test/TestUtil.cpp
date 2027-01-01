@@ -56,6 +56,8 @@ TEST(TestUtil, ConvertSeekTimeToMs)
   EXPECT_EQ(-1, CUtil::ConvertSeekTimeToMs(-0.001));
   EXPECT_EQ(0, CUtil::ConvertSeekTimeToMs(0.0));
   EXPECT_EQ(64022, CUtil::ConvertSeekTimeToMs(64.022999));
+  EXPECT_EQ(64022, CUtil::ConvertSeekTimeToMs(64.02299985));
+  EXPECT_EQ(64023, CUtil::ConvertSeekTimeToMs(64.02299995));
   EXPECT_EQ(64023, CUtil::ConvertSeekTimeToMs(64.023));
   EXPECT_EQ(64021, CUtil::ConvertSeekTimeToMs(664.021 - 600.0));
   EXPECT_EQ(64023, CUtil::ConvertSeekTimeToMs(64.023001));
