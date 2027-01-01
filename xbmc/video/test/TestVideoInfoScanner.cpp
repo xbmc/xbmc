@@ -1234,6 +1234,31 @@ TEST_F(TestVideoInfoScanner, ABlurayStackHasItsFirstDiscsSubtitle)
   EXPECT_EQ("eng", tag.m_streamDetails.GetSubtitleLanguage(1).AsIso6392B());
 }
 
+// An nfo can also be that of a disc in the same folder. Its entries for playlists of that aren't
+// put on the file, which would take their name, or not be a movie any more.
+TEST_F(TestVideoInfoScanner, ThePlaylistsInAnNfoAreNotPutOnAFileThatHasNone)
+{
+  for (const VideoAssetType type : {VideoAssetType::VERSION, VideoAssetType::EXTRA})
+  {
+    SCOPED_TRACE(static_cast<int>(type));
+    const std::string folder{Folder(m_root, "Film " + std::to_string(static_cast<int>(type)))};
+    const std::string film{File(folder, "Film.mkv")};
+    File(folder, "movie.nfo",
+         "<movies><movie><title>Film</title></movie><movie><title>Film</title><playlist>802"
+         "</playlist><videoassettitle>Other</videoassettitle><videoassettype>" +
+             std::to_string(static_cast<int>(type)) + "</videoassettype></movie></movies>");
+
+    Scan();
+
+    const int idMovie{m_db.GetMovieId(film)};
+    ASSERT_GT(idMovie, 0);
+    EXPECT_EQ("Film", m_db.GetMovieTitle(idMovie));
+    const VideoAssetInfo asset{m_db.GetVideoVersionInfo(film)};
+    EXPECT_TRUE(asset.IsAsset(VideoAssetType::VERSION));
+    EXPECT_NE("Other", asset.m_assetTypeName);
+  }
+}
+
 #ifdef HAVE_LIBBLURAY
 // An exported nfo of a stack of a bluray and a dvd records each extra on the bluray by its
 // playlist: each is that playlist, and the movie keeps the stack
@@ -3085,6 +3110,7 @@ TEST_F(TestVideoInfoScanner, ARefreshOfAMovieOnASharedDiscPutsEachNfoEntryOnItsF
        {std::tuple{"Extra", "Film.iso", trailer, "Theatrical", 3, "Trailer"},
         std::tuple{"Version", "Film.iso", cut, "Theatrical", 3, "Cut"},
         std::tuple{"Disc", "Film.iso", cut + noPlaylist, "Workprint", 7, "Cut"},
+        std::tuple{"File", "Film.mkv", trailer, "Theatrical", 3, ""},
         std::tuple{"Playlist", "", noPlaylist + cut + noPlaylist, "Theatrical", 3, "Cut"}})
   {
     SCOPED_TRACE(name);
