@@ -389,11 +389,22 @@ public:
                      dbiplus::Dataset& pDS,
                      int idFile = -1 /* = -1 */) const;
 
+  //! \brief Whether the library has an item, or nothing if that can't be asked
+  std::optional<bool> HasItem(KODI::MEDIA::TYPE mediaType, int dbId) const;
+
   /*!
-   \brief Delete the details that SetDetailsForMovie() adds to, for a movie refreshed in place.
-   It keeps its id, its file, and its versions and extras.
+   \brief Get a movie that is refreshed in place ready for its new details, which are written to it
+   next. They would add to the old ones, so those are deleted. It keeps its id, its versions and
+   extras and its links to tv shows, and goes to the file it was read from.
+   \param fileAndPath the file it was read from
+   \param details the new details, which are given what the user gave it that they lack
+   \return whether they can be written
    */
-  bool DeleteDetailsForMovie(int idMovie);
+  bool PrepareRefreshInPlace(int dbId,
+                             KODI::MEDIA::TYPE mediaType,
+                             const std::string& fileAndPath,
+                             CVideoInfoTag& details);
+
   int SetDetailsForMovie(CVideoInfoTag& details,
                          const KODI::ART::Artwork& artwork,
                          int idMovie = -1);
@@ -1309,6 +1320,8 @@ public:
   //! \brief AddSet, for a movie to be put in: a set with no art yet is given the movie's
   int AddSetForMovie(const std::string& name, int idMovie);
   bool SetVideoUserRating(int dbId, int rating, KODI::MEDIA::TYPE mediaType);
+  //! \return the user's rating of an item, 0 without one, or nothing if that can't be asked
+  std::optional<int> GetVideoUserRating(int dbId, KODI::MEDIA::TYPE mediaType) const;
   bool GetUseAllExternalAudioForVideo(const std::string& videoPath);
 
   std::string GetSetByNameLike(const std::string& nameLike) const;
@@ -1706,6 +1719,17 @@ protected:
   int SetFileForUnknown(const std::string& fileAndPath, int oldIdFile, int newIdFile);
 
 private:
+  //! \brief Delete what writing new details of an item in place would add to
+  bool DeleteDetails(int dbId, KODI::MEDIA::TYPE mediaType);
+
+  /*!
+   \brief Move a movie that is refreshed in place to the file it was read from, if that is another
+   one, as when another playlist of its disc has been chosen. If that is a version of it, it becomes
+   the default one, and the playlist it was on a version.
+   \return false if it can't be moved, as to an extra or to the file of another movie
+   */
+  bool MoveMovieToFile(int idMovie, const std::string& fileAndPath);
+
   //! \brief Move a file's rows in a table keyed by idFile to another file, unless that file has
   //! rows there already.
   void MoveFileRows(const char* table, int oldIdFile, int newIdFile);

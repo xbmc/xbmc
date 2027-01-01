@@ -997,6 +997,11 @@ bool CVideoDatabase::LinkMovieToTvshow(int idMovie, int idShow, bool bRemove)
       return true;
     }
 
+    if (GetSingleValueInt(
+            PrepareSQL("SELECT COUNT(1) FROM movielinktvshow WHERE idMovie = %i AND idShow = %i",
+                       idMovie, idShow)) > 0)
+      return true;
+
     std::string strSQL=PrepareSQL("insert into movielinktvshow (idShow,idMovie) values (%i,%i)", idShow,idMovie);
     m_pDS->exec(strSQL);
 
@@ -2305,17 +2310,110 @@ bool CVideoDatabase::HasMusicVideoInfo(const std::string& strFilenameAndPath)
   return false;
 }
 
-bool CVideoDatabase::DeleteDetailsForMovie(int idMovie)
+namespace
 {
-  // What the delete_movie trigger deletes, other than the movie's file
+const char* GetIdField(MEDIA::TYPE mediaType)
+{
+  switch (mediaType)
+  {
+    using enum MEDIA::TYPE;
+    case MOVIE:
+      return "idMovie";
+    case TV_SHOW:
+      return "idShow";
+    case SEASON:
+      return "idSeason";
+    case EPISODE:
+      return "idEpisode";
+    default:
+      return "idMVideo";
+  }
+}
+
+const char* GetTable(MEDIA::TYPE mediaType)
+{
+  return mediaType == MEDIA::TYPE::SEASON ? "seasons" : NameOf(mediaType).c_str();
+}
+} // unnamed namespace
+
+bool CVideoDatabase::DeleteDetails(int dbId, MEDIA::TYPE mediaType)
+{
+  // What the delete triggers delete, other than a movie's file and its links to tv shows
   for (const char* table : {"genre_link", "actor_link", "director_link", "studio_link",
                             "country_link", "writer_link", "tag_link", "rating", "uniqueid", "art"})
   {
     if (!ExecuteQuery(PrepareSQL("DELETE FROM %s WHERE media_id = %i AND media_type = '%s'", table,
-                                 idMovie, NameOf(MEDIA::TYPE::MOVIE).c_str())))
+                                 dbId, NameOf(mediaType).c_str())))
       return false;
   }
-  return ExecuteQuery(PrepareSQL("DELETE FROM movielinktvshow WHERE idMovie = %i", idMovie));
+  return true;
+}
+
+std::optional<bool> CVideoDatabase::HasItem(MEDIA::TYPE mediaType, int dbId) const
+{
+  const char* const idField{GetIdField(mediaType)};
+  std::vector<int> ids;
+  if (!GetIntValues(PrepareSQL("SELECT %s FROM %s WHERE %s = %i", idField, GetTable(mediaType),
+                               idField, dbId),
+                    ids))
+    return std::nullopt;
+  return !ids.empty();
+}
+
+bool CVideoDatabase::PrepareRefreshInPlace(int dbId,
+                                           MEDIA::TYPE mediaType,
+                                           const std::string& fileAndPath,
+                                           CVideoInfoTag& details)
+{
+  if (details.m_iUserRating <= 0)
+  {
+    const std::optional<int> userRating{GetVideoUserRating(dbId, mediaType)};
+    if (!userRating)
+      return false;
+    details.m_iUserRating = *userRating;
+  }
+  // Before its art is deleted, which a version that it leaves behind takes along
+  if (mediaType == MEDIA::TYPE::MOVIE && !MoveMovieToFile(dbId, fileAndPath))
+    return false;
+  return DeleteDetails(dbId, mediaType);
+}
+
+bool CVideoDatabase::MoveMovieToFile(int idMovie, const std::string& fileAndPath)
+{
+  const int idOldFile{GetFileIdByMovie(idMovie)};
+  const int idFile{AddFile(fileAndPath)};
+  if (idOldFile <= 0 || idFile < 0)
+    return false;
+  if (idFile == idOldFile)
+    return true;
+
+  const VideoAssetInfo asset{GetVideoVersionInfo(fileAndPath)};
+  if (!asset.IsAsset())
+    return ExecuteQuery(
+               PrepareSQL("UPDATE movie SET idFile = %i WHERE idMovie = %i", idFile, idMovie)) &&
+           ExecuteQuery(PrepareSQL("UPDATE videoversion SET idFile = %i WHERE idFile = %i", idFile,
+                                   idOldFile));
+  if (asset.m_idMedia != idMovie || asset.m_assetType != VideoAssetType::VERSION)
+    return false;
+
+  // A disc is no version beside its playlists
+  CVideoInfoTag old;
+  return GetFileInfo({}, old, idOldFile) &&
+         SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile) &&
+         (!(URIUtils::IsBDFile(old.m_strFileNameAndPath) ||
+            URIUtils::IsDiscImage(old.m_strFileNameAndPath) ||
+            CStackDirectory::HasDiscPart(old.m_strFileNameAndPath)) ||
+          UnlinkVideoAsset(idOldFile, DeleteMovieHashAction::HASH_PRESERVE));
+}
+
+std::optional<int> CVideoDatabase::GetVideoUserRating(int dbId, MEDIA::TYPE mediaType) const
+{
+  std::vector<int> ratings;
+  if (!GetIntValues(PrepareSQL("SELECT userrating FROM %s WHERE %s = %i", GetTable(mediaType),
+                               GetIdField(mediaType), dbId),
+                    ratings))
+    return std::nullopt;
+  return ratings.empty() ? 0 : ratings.front();
 }
 
 void CVideoDatabase::DeleteDetailsForTvShow(int idTvShow)

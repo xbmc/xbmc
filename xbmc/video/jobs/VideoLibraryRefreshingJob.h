@@ -42,8 +42,7 @@ public:
   const char *GetType() const override { return "VideoLibraryRefreshingJob"; }
   bool Equals(const CJob* job) const override;
 
-  //! Whether the refresh failed after the item was taken out of the library to be added again, or
-  //! may have been changed there
+  //! Whether the refresh failed after the item may have been changed in the library
   bool RemovedItem() const { return m_removedItem; }
 
 protected:
@@ -52,7 +51,7 @@ protected:
 
 private:
   /*!
-   \brief Refresh a movie by its default version, which it's removed with and added again on.
+   \brief Refresh a movie by its default version, which is the file it is read from again.
    Another one may have been made that since the item was read.
    \return Whether that is another file than the one looked up so far
    */

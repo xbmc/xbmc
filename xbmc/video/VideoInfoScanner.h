@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 class CAdvancedSettings;
@@ -130,9 +131,9 @@ typedef struct SScanSettings
                            bool fetchEpisodes = true,
                            CGUIDialogProgress* pDlgProgress = nullptr);
 
-    /*! \brief Leave adding the extras of the movies RetrieveVideoInfo() adds to AddMovieExtras().
-     A refresh adds a movie again before moving its old versions and extras to it, and they must
-     be its own for those already there to be seen.
+    /*! \brief Leave adding the extras of the movies RetrieveVideoInfo() adds to AddMovieExtras(). A
+     refresh may have to move the old versions and extras of a movie to one it joins first, as they
+     must be its own for those already there to be seen.
      */
     void DeferMovieExtras() { m_deferMovieExtras = true; }
 
@@ -145,17 +146,25 @@ typedef struct SScanSettings
       return paths;
     }
 
-    /*! \brief Read the details of this movie again, which is still in the library and stays on its
-     file, whatever playlist its nfo names. For one that shares its disc with another movie, as the
-     disc can be taken for either, or whose disc isn't there.
-     \param keepWatched whether its nfo only gives it a play count and last played date if it wasn't
-     watched, and a resume point if it has none
-     */
-    void RefreshInPlace(int dbId, bool keepWatched)
+    //! A movie in the library that is read again in place. It keeps its id, and its versions and
+    //! extras. One on a disc moves to the playlist that is chosen for it, of which the disc's
+    //! others are versions.
+    struct ItemInPlace
     {
-      m_movieInPlace = dbId;
-      m_keepWatched = keepWatched;
-    }
+      int id{-1};
+      //! Whether another movie is on its disc, which can then be taken for either, or the disc
+      //! isn't there. So the movie stays on its file whatever playlist its nfo names, and joins no
+      //! movie its nfo makes it a version of.
+      bool staysOnFile{false};
+      //! Whether its nfo only gives it a play count and last played date if it wasn't watched, and
+      //! a resume point if it has none
+      bool keepsWatched{false};
+    };
+
+    using RefreshedItem = std::variant<std::monostate, ItemInPlace>;
+
+    //! \brief The item that is refreshed, which is the only one RetrieveVideoInfo() is given
+    void SetRefreshed(RefreshedItem item) { m_refreshed = std::move(item); }
 
     /*! \brief Look the videos up with these scrapers, as CVideoDatabase::GetScraperForPath()
      cached them, so that the details already read with them are read from their cache.
@@ -398,12 +407,22 @@ typedef struct SScanSettings
      * \param[in] scraper scraper used for the lookup
      * \param[in] bDirNames whether directory names are used for identification
      * \param[in] useLocal whether to use local information for artwork etc.
+     * \param[in] isEditionGiven whether their edition is that of an nfo, which a movie refreshed in
+     * place takes too
      * \return InfoRet::INFO_ERROR on failure, InfoRet::ADDED if movie added, InfoRet::HAVE_ALREADY if versions added
      */
     InfoRet AddBlurayPlaylistVersions(const CFileItemList& blurayItems,
                                       const ADDON::ScraperPtr& scraper,
                                       bool bDirNames,
-                                      bool useLocal);
+                                      bool useLocal,
+                                      bool isEditionGiven = false);
+
+    //! \brief The file of the movie that is refreshed in place, or nothing if none is
+    std::string GetFileInPlace();
+
+    //! \brief Whether the movie refreshed in place has an edition to keep on this file, as the user
+    //! may have chosen it. That of another playlist isn't this one's.
+    bool KeepsEdition(const std::string& path);
 
     std::pair<InfoType, std::unique_ptr<IVideoInfoTagLoader>> ReadInfoTag(
         CFileItem& item, const ADDON::ScraperPtr& scraper, bool lookInFolder, bool resetTag);
@@ -450,9 +469,8 @@ typedef struct SScanSettings
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
 
-    //! The movie given to RefreshInPlace()
-    int m_movieInPlace{-1};
-    bool m_keepWatched{false};
+    //! What is given to SetRefreshed(), until it has been dealt with
+    RefreshedItem m_refreshed;
 
     //! The ids RetrieveVideoInfo() looks movies and tv shows up by, where it would otherwise search
     ADDON::CScraper::UniqueIDs m_uniqueIDs;
