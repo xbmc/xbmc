@@ -6522,6 +6522,31 @@ TEST_F(TestVideoInfoScannerTvShows, ARefreshOfAnEpisodeThatIsGoneAddsItAgain)
   EXPECT_GT(m_db.GetEpisodeId(file, 1, 1), idEpisode);
 }
 
+// Its id is that of another movie, which isn't the one to get its details and file
+TEST_F(TestVideoInfoScannerTvShows, ARefreshLeavesAnEpisodeWhoseSourceIsForMoviesNow)
+{
+  const std::string season{Folder(Show("Show"), "Season 1")};
+  const std::string file{Episode(season, "Show S01E01.mkv")};
+  Scan();
+  const int idEpisode{m_db.GetEpisodeId(file, 1, 1)};
+  ASSERT_GT(idEpisode, 0);
+  const std::string film{File(Folder(m_root, "Film"), "Film.mkv")};
+  CVideoInfoTag movie;
+  movie.m_strTitle = "Film";
+  movie.m_strFileNameAndPath = film;
+  ASSERT_EQ(idEpisode, m_db.SetDetailsForMovie(movie, {}));
+  ASSERT_TRUE(m_db.ExecuteQuery("UPDATE path SET strContent='movies' WHERE strContent='tvshows'"));
+  File(season, "Show S01E01.nfo", "<movie><title>Show</title></movie>");
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetEpisodeInfo({}, listed, idEpisode));
+
+  EXPECT_FALSE(Refresh(listed));
+
+  EXPECT_EQ("Film", m_db.GetMovieTitle(idEpisode));
+  EXPECT_EQ(idEpisode, m_db.GetMovieId(film));
+  EXPECT_EQ(idEpisode, m_db.GetEpisodeId(file, 1, 1));
+}
+
 TEST_F(TestVideoInfoScannerTvShows, AnEpisodeWhoseDetailsFailedIsLookedUpAgain)
 {
   UseTestScraper();
