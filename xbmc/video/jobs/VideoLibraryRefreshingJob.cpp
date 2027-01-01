@@ -190,6 +190,27 @@ bool IsMovieInLibrary(const CFileItem& item)
          item.GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::MOVIE;
 }
 
+// Whether an item in the library is something else than what a scraper of this content is for
+bool IsOfOtherContent(const CFileItem& item, ADDON::ContentType content)
+{
+  if (!item.HasVideoInfoTag() || item.GetVideoInfoTag()->m_iDbId <= 0)
+    return false;
+  switch (item.GetVideoInfoTag()->GetMediaType())
+  {
+    using enum MEDIA::TYPE;
+    case MOVIE:
+      return content != ADDON::ContentType::MOVIES;
+    case TV_SHOW:
+    case SEASON:
+    case EPISODE:
+      return content != ADDON::ContentType::TVSHOWS;
+    case MUSIC_VIDEO:
+      return content != ADDON::ContentType::MUSICVIDEOS;
+    default:
+      return false;
+  }
+}
+
 // Whether a scan passes over a movie on this file, which then can't be refreshed on it
 bool IsPassedOver(const CFileItem& item)
 {
@@ -398,9 +419,9 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
   if (!scraper)
     return false;
 
-  // A movie can't be refreshed if its folder is for something else, such as that of a version
-  // added from elsewhere
-  if (IsMovieInLibrary(*m_item) && scraper->Content() != ADDON::ContentType::MOVIES)
+  // An item can't be refreshed if its folder is for something else, such as that of a version added
+  // from elsewhere, or as the content of its source was changed. Its id would be another item's.
+  if (IsOfOtherContent(*m_item, scraper->Content()))
     return false;
 
   if (URIUtils::IsPlugin(m_scanItem->GetPath()) &&
