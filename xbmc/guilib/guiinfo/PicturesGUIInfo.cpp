@@ -258,7 +258,8 @@ bool CPicturesGUIInfo::GetBool(bool& value,
     case SLIDESHOW_ISVIDEO:
     {
       CSlideShowDelegator& slideShow{CServiceBroker::GetSlideShowDelegator()};
-      value = slideShow.GetCurrentSlide() && VIDEO::IsVideo(*slideShow.GetCurrentSlide());
+      const auto slide{slideShow.GetCurrentSlide()};
+      value = slide && VIDEO::IsVideo(*slide);
       return true;
     }
     default:
