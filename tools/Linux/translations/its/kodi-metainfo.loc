@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<locatingRules>
+  <locatingRule name="KodiMetaInfo" pattern="*.metainfo.xml">
+    <documentRule localName="component" target="kodi-metainfo.its"/>
+  </locatingRule>
+</locatingRules>

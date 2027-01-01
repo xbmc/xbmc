@@ -1169,8 +1169,10 @@ int CAirPlayServer::CTCPClient::ProcessRequest( std::string& responseHeader,
   else if (uri == "/server-info")
   {
     CLog::Log(LOGDEBUG, "AIRPLAY: got request {}", uri);
-    responseBody = StringUtils::Format(
-        SERVER_INFO, CServiceBroker::GetNetwork().GetFirstConnectedInterface()->GetMacAddress());
+    std::string deviceId = CServiceBroker::GetNetwork().GetMacAddress();
+    if (deviceId.empty())
+      deviceId = "FF:FF:FF:FF:FF:F2";
+    responseBody = StringUtils::Format(SERVER_INFO, deviceId);
     responseHeader = "Content-Type: text/x-apple-plist+xml\r\n";
   }
 

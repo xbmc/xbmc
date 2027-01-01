@@ -42,6 +42,8 @@ constexpr double DEFAULT_FPS = 25.0;
 constexpr double MIN_RATE = 0.5;
 constexpr double MAX_RATE = 2.0;
 constexpr double MAX_MUTE_GAP = 0.1;
+// The last packets before one change of the content, in two qualities, are this close in seconds.
+constexpr double SAME_CHANGE = 0.5;
 
 double ToSeconds(double dvdTime)
 {
@@ -57,7 +59,8 @@ CMediaPipelineWasm::CMediaPipelineWasm(std::unique_ptr<IMediaBackendWasm> backen
                                        CDVDOverlayContainer& overlay,
                                        bool hasAudio,
                                        std::function<int()> streamLength,
-                                       std::function<double()> seekTarget)
+                                       std::function<double()> seekTarget,
+                                       std::function<void()> resync)
   : CThread("MediaPipelineWasm"),
     m_backend(std::move(backend)),
     m_videoBuffer(std::make_unique<CVideoBufferWasmMedia>()),
@@ -70,7 +73,8 @@ CMediaPipelineWasm::CMediaPipelineWasm(std::unique_ptr<IMediaBackendWasm> backen
     m_clock(clock),
     m_overlayContainer(overlay),
     m_streamLength(std::move(streamLength)),
-    m_getSeekTarget(std::move(seekTarget))
+    m_getSeekTarget(std::move(seekTarget)),
+    m_resync(std::move(resync))
 {
   m_messageQueueVideo.Init();
   m_messageQueueAudio.Init();
@@ -118,9 +122,39 @@ bool CMediaPipelineWasm::OpenVideoStream(const CDVDStreamInfo& hint)
     return false;
   }
 
-  // Tracks are fixed once the source is open.
+  // An adaptive stream changes its quality during playback. Queued, the change comes after
+  // the packets of the old quality.
+  if (m_loaded && !m_videoClosed)
+  {
+    std::unique_lock lock(m_videoMutex);
+    if (m_backend->CanChangeVideo(m_videoHint, hint))
+    {
+      m_messageQueueVideo.Put(
+          std::make_shared<CDVDMsgType<CDVDStreamInfo>>(CDVDMsg::GENERAL_STREAMCHANGE, hint), 0);
+      return true;
+    }
+
+    lock.unlock();
+
+    // Tracks are fixed once the source is open. A new source starts with the packets that
+    // VideoPlayer sends after a seek to the current position. That seek can lead back to the
+    // same change, such as the start of a DASH period, and seeking again would never end.
+    const bool again =
+        m_resyncHint == hint && std::abs(m_queuedVideoDts - m_resyncDts) < SAME_CHANGE;
+    // Right after a seek, the old source holds no packets to read again.
+    const bool empty = m_flushed && m_messageQueueVideo.GetDataSize() == 0;
+    if (!again && !empty)
+    {
+      m_resyncHint = hint;
+      m_resyncDts = m_queuedVideoDts;
+      m_resync();
+    }
+  }
   if (m_loaded)
     Unload();
+  FlushVideoMessages();
+  // A change still queued was for the stream before.
+  m_messageQueueVideo.Flush(CDVDMsg::GENERAL_STREAMCHANGE);
 
   m_videoHint = hint;
   if (!m_hasAudio)
@@ -209,7 +243,7 @@ bool CMediaPipelineWasm::Load()
     }
   }
 
-  // Past the last packet, so that none is refused; a stream of unknown length plays as live.
+  // Past the last packet, so that none is refused; infinity when the length is unknown.
   const int lengthMs = m_streamLength ? m_streamLength() : 0;
   const double duration =
       lengthMs > 0 ? lengthMs / 1000.0 + 1.0 : std::numeric_limits<double>::infinity();
@@ -221,6 +255,66 @@ bool CMediaPipelineWasm::Load()
     return false;
   }
 
+  if (!ConfigureVideo())
+  {
+    Unload();
+    return false;
+  }
+  if (withAudio)
+  {
+    m_processInfo.SetAudioDecoderName(
+        converted ? fmt::format("{} to {}", m_audioCodec->GetName(), m_backend->AudioCodecName())
+                  : m_backend->AudioCodecName());
+    m_processInfo.SetAudioChannels(m_audioHint.channellayout
+                                       ? CAEUtil::GetAEChannelLayout(m_audioHint.channellayout)
+                                       : CAEUtil::GuessChLayout(m_audioHint.channels));
+    m_processInfo.SetAudioSampleRate(m_audioHint.samplerate);
+    m_processInfo.SetAudioBitsPerSample(m_audioHint.bitspersample);
+  }
+
+  CLog::LogF(LOGINFO, "Playing {} {}x{} through {} for {} ms", tracks, m_videoHint.width,
+             m_videoHint.height, m_backend->Name(), lengthMs);
+
+  m_flushed = true;
+  m_positioned = false;
+  m_needKeyFrame = true;
+  m_lastVideoDts = -1.0;
+  m_lastAudioDts = -1.0;
+  m_fedVideoPts = -1.0;
+  m_fedAudioPts = -1.0;
+  m_drain = false;
+  m_demuxerDone = false;
+  m_audioEnded = false;
+  m_audioFinished = false;
+  m_appliedSpeed = DVD_PLAYSPEED_PAUSE;
+  m_playing = false;
+  m_errorReported = false;
+  m_volume = -1.0f;
+  m_refusedVideo = false;
+  m_refusedAudio = false;
+  m_backend->SetStartPosition(m_position);
+  m_reportedPosition = m_position;
+  m_reportedAt = std::chrono::steady_clock::now();
+  m_picturePosition = -1.0;
+  m_resumes = 0;
+  {
+    std::scoped_lock lock(m_muteMutex);
+    m_mutes.clear();
+  }
+  m_maxAudioAhead = m_backend->MaxAudioAhead();
+  m_videoStats.Start();
+  m_audioStats.Start();
+  m_loaded = true;
+
+  Create();
+  if (withAudio)
+    m_audioThread = std::thread([this] { ProcessAudio(); });
+  m_renderManager.ShowVideo(true);
+  return true;
+}
+
+bool CMediaPipelineWasm::ConfigureVideo()
+{
   const double fps = m_videoHint.fpsrate > 0 && m_videoHint.fpsscale > 0
                          ? static_cast<double>(m_videoHint.fpsrate) / m_videoHint.fpsscale
                          : 0.0;
@@ -257,7 +351,6 @@ bool CMediaPipelineWasm::Load()
   if (!m_renderManager.Configure(m_picture, static_cast<float>(fps), 0))
   {
     CLog::LogF(LOGERROR, "RenderManager configure failed");
-    Unload();
     return false;
   }
 
@@ -269,57 +362,18 @@ bool CMediaPipelineWasm::Load()
   m_processInfo.SetVideoDeintMethod("hardware");
   m_processInfo.SetVideoDAR(static_cast<float>(m_videoHint.aspect));
   m_processInfo.SetVideoFps(static_cast<float>(fps));
-  if (withAudio)
-  {
-    m_processInfo.SetAudioDecoderName(
-        converted ? fmt::format("{} to {}", m_audioCodec->GetName(), m_backend->AudioCodecName())
-                  : m_backend->AudioCodecName());
-    m_processInfo.SetAudioChannels(m_audioHint.channellayout
-                                       ? CAEUtil::GetAEChannelLayout(m_audioHint.channellayout)
-                                       : CAEUtil::GuessChLayout(m_audioHint.channels));
-    m_processInfo.SetAudioSampleRate(m_audioHint.samplerate);
-    m_processInfo.SetAudioBitsPerSample(m_audioHint.bitspersample);
-  }
-
-  CLog::LogF(LOGINFO, "Playing {} {}x{} through {} for {} ms", tracks, m_videoHint.width,
-             m_videoHint.height, m_backend->Name(), lengthMs);
-
-  m_flushed = true;
-  m_positioned = false;
-  m_needKeyFrame = true;
-  m_lastVideoDts = -1.0;
-  m_lastAudioDts = -1.0;
-  m_fedVideoPts = -1.0;
-  m_fedAudioPts = -1.0;
-  m_drain = false;
-  m_demuxerDone = false;
-  m_audioEnded = false;
-  m_audioFinished = false;
-  m_appliedSpeed = DVD_PLAYSPEED_PAUSE;
-  m_playing = false;
-  m_errorReported = false;
-  m_volume = -1.0f;
-  m_refusedVideo = false;
-  m_refusedAudio = false;
-  m_reportedPosition = 0.0;
-  m_reportedAt = std::chrono::steady_clock::now();
-  m_picturePosition = -1.0;
-  m_resumes = 0;
-  m_seekTarget = -1.0;
-  {
-    std::scoped_lock lock(m_muteMutex);
-    m_mutes.clear();
-  }
-  m_maxAudioAhead = m_backend->MaxAudioAhead();
-  m_videoStats.Start();
-  m_audioStats.Start();
-  m_loaded = true;
-
-  Create();
-  if (withAudio)
-    m_audioThread = std::thread([this] { ProcessAudio(); });
-  m_renderManager.ShowVideo(true);
   return true;
+}
+
+void CMediaPipelineWasm::ChangeVideo(const CDVDStreamInfo& hint)
+{
+  m_videoHint = hint;
+  m_needKeyFrame = true;
+  if (m_backend->ChangeVideo(hint) && ConfigureVideo())
+    return;
+
+  CLog::LogF(LOGERROR, "{} could not continue with another video stream", m_backend->Name());
+  m_messageQueueParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_ABORT));
 }
 
 void CMediaPipelineWasm::Unload()
@@ -354,10 +408,13 @@ void CMediaPipelineWasm::Flush()
   m_audioFinished = false;
   if (m_audioCodec)
     m_audioCodec->Reset();
-  const double target = m_getSeekTarget ? m_getSeekTarget() : DVD_NOPTS_VALUE;
-  m_seekTarget = target != DVD_NOPTS_VALUE ? ToSeconds(target) : -1.0;
   std::scoped_lock muteLock(m_muteMutex);
   m_mutes.clear();
+}
+
+void CMediaPipelineWasm::SetPosition(double pts)
+{
+  m_position = ToSeconds(pts);
 }
 
 bool CMediaPipelineWasm::AcceptsVideoData() const
@@ -407,6 +464,18 @@ void CMediaPipelineWasm::SendVideoMessage(const std::shared_ptr<CDVDMsg>& msg, i
 {
   if (msg->IsType(CDVDMsg::VIDEO_DRAIN))
     m_demuxerDone = true;
+  else if (msg->IsType(CDVDMsg::DEMUXER_PACKET))
+  {
+    const double dts = std::static_pointer_cast<CDVDMsgDemuxerPacket>(msg)->GetPacket()->dts;
+    if (dts != DVD_NOPTS_VALUE)
+      m_queuedVideoDts = ToSeconds(dts);
+    if (m_flushed)
+    {
+      // VideoPlayer gives the target up when it is too far ahead of the packets.
+      const double target = m_getSeekTarget();
+      m_seekTarget = target != DVD_NOPTS_VALUE ? ToSeconds(target) : -1.0;
+    }
+  }
   m_messageQueueVideo.Put(msg, priority);
   m_processInfo.SetLevelVQ(std::min(99, m_messageQueueVideo.GetLevel()));
 }
@@ -485,19 +554,28 @@ void CMediaPipelineWasm::UpdatePlayback()
     m_appliedSpeed = speed;
   }
 
-  const auto now = std::chrono::steady_clock::now();
-  const double reported = m_backend->Position();
-  if (reported != m_reportedPosition)
   {
-    m_reportedPosition = reported;
-    m_reportedAt = now;
+    std::scoped_lock lock(m_videoMutex);
+    // After a seek, the backend is at the old position until the first packet.
+    if (!m_flushed)
+    {
+      const auto now = std::chrono::steady_clock::now();
+      const double reported = m_backend->Position();
+      if (reported != m_reportedPosition)
+      {
+        m_reportedPosition = reported;
+        m_reportedAt = now;
+      }
+      double position = m_reportedPosition;
+      if (m_playing)
+      {
+        const double elapsed = std::chrono::duration<double>(now - m_reportedAt).count();
+        position += std::min(MAX_EXTRAPOLATION, elapsed * m_appliedSpeed / DVD_PLAYSPEED_NORMAL);
+      }
+      m_position = position;
+    }
   }
-  double position = m_reportedPosition;
-  if (m_playing)
-  {
-    const double elapsed = std::chrono::duration<double>(now - m_reportedAt).count();
-    position += std::min(MAX_EXTRAPOLATION, elapsed * m_appliedSpeed / DVD_PLAYSPEED_NORMAL);
-  }
+  const double position = m_position;
   bool muted = false;
   {
     std::scoped_lock lock(m_muteMutex);
@@ -513,7 +591,6 @@ void CMediaPipelineWasm::UpdatePlayback()
     m_volume = volume;
   }
 
-  m_position = position;
   // VideoPlayer shows its clock as the play time; it must stop when the backend stalls. In
   // fast forward and rewind, VideoPlayer moves the clock and seeks after it.
   if (!trickPlay)
@@ -587,7 +664,7 @@ bool CMediaPipelineWasm::FeedVideoData(DemuxPacket& packet)
   if (m_flushed)
   {
     // The backend decodes from the key frame and shows from the position.
-    const double position = std::max(ptsSeconds, m_seekTarget);
+    const double position = std::max(ptsSeconds, m_seekTarget.load());
     // A fresh source plays from 0 already.
     if (m_positioned || position > 1.0)
       m_backend->Seek(position);
@@ -800,6 +877,11 @@ void CMediaPipelineWasm::Process()
         lock.unlock();
         std::this_thread::sleep_for(10ms);
       }
+    }
+    else if (msg->IsType(CDVDMsg::GENERAL_STREAMCHANGE))
+    {
+      std::unique_lock lock(m_videoMutex);
+      ChangeVideo(std::static_pointer_cast<CDVDMsgType<CDVDStreamInfo>>(msg)->m_value);
     }
     else if (msg->IsType(CDVDMsg::PLAYER_REQUEST_STATE))
     {

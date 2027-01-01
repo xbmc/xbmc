@@ -30,6 +30,7 @@
 #include <ranges>
 #include <set>
 #include <string>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -246,6 +247,43 @@ bool Validate(ClipMap& clips, PlaylistMap& playlists)
   }
 
   return true;
+}
+
+using Found = std::vector<std::set<unsigned int>>;
+
+// The playlists found for each episode of a disc whose playlists play the given clips
+Found FindEachEpisode(const std::map<unsigned int, std::chrono::seconds>& clipDurations,
+                      const std::map<unsigned int, std::vector<unsigned int>>& playlistClips,
+                      const Episodes& episodes)
+{
+  PlaylistMap playlists;
+  std::map<unsigned int, std::vector<unsigned int>> clipPlaylists;
+  for (const auto& [playlist, playlistClip] : playlistClips)
+  {
+    std::vector<std::chrono::milliseconds> chapters;
+    for (const unsigned int clip : playlistClip)
+    {
+      chapters.emplace_back(clipDurations.at(clip));
+      clipPlaylists[clip].emplace_back(playlist);
+    }
+    playlists.try_emplace(
+        playlist, MakePlaylist(playlist, std::accumulate(chapters.begin(), chapters.end(), 0ms),
+                               playlistClip, chapters));
+  }
+  ClipMap clips;
+  for (const auto& [clip, duration] : clipDurations)
+    clips.try_emplace(clip, MakeClip(duration, clipPlaylists[clip]));
+
+  Found found;
+  for (int episodeIndex = 0; std::cmp_less(episodeIndex, episodes.size()); ++episodeIndex)
+  {
+    CFileItemList items;
+    CDiscDirectoryHelper helper;
+    helper.GetEpisodePlaylists(CURL("bluray://test/"), items, {}, episodeIndex, episodes, clips,
+                               playlists);
+    found.emplace_back(GetPlaylists(items));
+  }
+  return found;
 }
 } // namespace
 
@@ -3850,6 +3888,266 @@ TEST_F(TestDiscDirectoryHelper,
   returned = GetPlaylists(items);
   expected = {0u, 1u};
   EXPECT_TRUE(std::ranges::includes(returned, expected));
+}
+
+// Zentrix D1 UK DVD - one title and one clip for five episodes of three chapters each, the first of
+// which has one more. The title ends in a chapter of no length to speak of.
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_FiveEpisodes_SinglePlaylist_Chapters)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  const std::vector<std::chrono::milliseconds> chapters{174s, 90s, 1174s, 61s, 90s,  1319s,
+                                                        91s,  90s, 1318s, 90s, 90s,  1319s,
+                                                        89s,  92s, 1317s, 91s, 500ms};
+  PlaylistMap playlists{
+      {1u, MakePlaylist(1u, 7495500ms, {1u}, chapters)},
+      {4u, MakePlaylist(4u, 24s, {4u}, {7s, 8s, 8s, 1s})},
+  };
+  ClipMap clips{{1u, MakeClip(7495500ms, {1u})}, {4u, MakeClip(24s, {4u})}};
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  static constexpr std::array<double, 5> EXPECTED_STARTS{0.0, 1499.0, 2999.0, 4497.0, 5995.0};
+  for (const unsigned int duration : {0u, 1500u})
+  {
+    SCOPED_TRACE(duration);
+    const Episodes episodes{MakeEpisode(1, 1, duration), MakeEpisode(1, 2, duration),
+                            MakeEpisode(1, 3, duration), MakeEpisode(1, 4, duration),
+                            MakeEpisode(1, 5, duration)};
+    for (int episodeIndex = 0; episodeIndex < 5; ++episodeIndex)
+    {
+      SCOPED_TRACE(episodeIndex);
+      CDiscDirectoryHelper helper;
+      EXPECT_TRUE(helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex, episodes, clips,
+                                             playlists));
+      ASSERT_EQ(1, items.Size());
+      EXPECT_EQ(1u, GetPlaylistFromPath(items[0]->GetPath()));
+      const CVideoInfoTag* tag{items[0]->GetVideoInfoTag()};
+      EXPECT_NEAR(1500, tag->GetDuration(), 2);
+      EXPECT_EQ(episodeIndex > 0, tag->HasEpisodeBookmark());
+      if (episodeIndex > 0)
+      {
+        EXPECT_DOUBLE_EQ(EXPECTED_STARTS[episodeIndex], tag->m_EpBookmark.timeInSeconds);
+      }
+    }
+  }
+}
+
+// Chapters that divide it unevenly, or into parts of the wrong length, are not the episodes'
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_ThreeEpisodes_SinglePlaylist_Chapters_Fail)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  const auto isFound{
+      [&](const std::vector<std::chrono::milliseconds>& chapters, unsigned int duration)
+      {
+        const Episodes episodes{MakeEpisode(1, 1, duration), MakeEpisode(1, 2, duration),
+                                MakeEpisode(1, 3, duration)};
+        const auto length{std::accumulate(chapters.begin(), chapters.end(), 0ms)};
+        PlaylistMap playlists{{1u, MakePlaylist(1u, length, {1u}, chapters)}};
+        ClipMap clips{{1u, MakeClip(length, {1u})}};
+        CDiscDirectoryHelper helper;
+        return helper.GetEpisodePlaylists(url, items, allTitles, 1, episodes, clips, playlists);
+      }};
+  EXPECT_TRUE(isFound({90s, 1300s, 90s, 1310s, 90s, 1290s}, 0));
+  EXPECT_FALSE(isFound({90s, 1300s, 90s, 1510s, 90s, 1090s}, 0));
+  EXPECT_FALSE(isFound({90s, 1300s, 90s, 1310s, 90s, 1290s}, 3600));
+  EXPECT_FALSE(isFound(std::vector<std::chrono::milliseconds>(24, 300s), 0));
+  EXPECT_TRUE(isFound(std::vector<std::chrono::milliseconds>(3, 1800s), 0));
+
+  // At a fixed interval, but for an opening and a closing
+  using Chapters = std::vector<std::chrono::milliseconds>;
+  const auto isFoundWithin{[&isFound](Chapters chapters, size_t intervals, const Chapters& closing)
+                           {
+                             chapters.insert(chapters.end(), intervals, 300s);
+                             chapters.insert(chapters.end(), closing.begin(), closing.end());
+                             return isFound(chapters, 0);
+                           }};
+  EXPECT_FALSE(isFoundWithin({10s}, 24, {}));
+  EXPECT_FALSE(isFoundWithin({10s}, 47, {}));
+  EXPECT_FALSE(isFoundWithin({310s}, 62, {}));
+  EXPECT_FALSE(isFoundWithin({}, 24, {30s, 30s}));
+  EXPECT_FALSE(isFoundWithin({}, 23, {150s, 10s}));
+
+  // At one that starts again with each episode
+  EXPECT_TRUE(isFound(
+      {300s, 300s, 300s, 300s, 150s, 300s, 300s, 300s, 300s, 155s, 300s, 300s, 300s, 300s, 145s},
+      0));
+}
+
+// Chapters before the first episode and after the last one are part of those
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_ThreeEpisodes_SinglePlaylist_SpareChapters)
+{
+  const auto findStarts{
+      [](const std::vector<std::chrono::milliseconds>& chapters)
+      {
+        const Episodes episodes{MakeEpisode(1, 1), MakeEpisode(1, 2), MakeEpisode(1, 3)};
+        const auto length{std::accumulate(chapters.begin(), chapters.end(), 0ms)};
+        const PlaylistMap playlists{{1u, MakePlaylist(1u, length, {1u}, chapters)}};
+        const ClipMap clips{{1u, MakeClip(length, {1u})}};
+        std::vector<double> starts;
+        for (int episodeIndex = 1; episodeIndex < 3; ++episodeIndex)
+        {
+          CFileItemList items;
+          CDiscDirectoryHelper helper;
+          if (helper.GetEpisodePlaylists(CURL("bluray://test/"), items, {}, episodeIndex, episodes,
+                                         clips, playlists))
+            starts.emplace_back(items[0]->GetVideoInfoTag()->m_EpBookmark.timeInSeconds);
+        }
+        return starts;
+      }};
+  EXPECT_EQ((std::vector{1360.0, 2710.0}),
+            findStarts({10s, 90s, 1200s, 60s, 90s, 1200s, 60s, 90s, 1200s, 60s, 10s}));
+  EXPECT_EQ((std::vector{1510.0, 2960.0}), findStarts({10s, 1500s, 1450s, 1520s}));
+  EXPECT_EQ((std::vector{1510.0, 3010.0}), findStarts({10s, 1500s, 1500s, 1500s, 10s}));
+}
+
+// The Melancholy of Haruhi Suzumiya D1 UK DVD - one title and one clip for four episodes, each of
+// which ends in closing titles and a preview. All but the first have a scene before their opening
+// titles, and so a chapter more. There is an extra as long as a short episode.
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_FourEpisodes_SinglePlaylist_ChapterEndings)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  const std::vector<std::chrono::milliseconds> chapters{
+      90560ms,  674720ms, 626040ms, 65120ms,  15360ms,  150240ms, 90960ms,  407000ms,
+      770040ms, 64520ms,  15400ms,  112400ms, 90480ms,  529680ms, 607800ms, 64920ms,
+      16200ms,  27120ms,  90120ms,  567480ms, 730760ms, 64280ms,  17680ms,  600ms};
+  const auto length{std::accumulate(chapters.begin(), chapters.end(), 0ms)};
+  PlaylistMap playlists{
+      {21u, MakePlaylist(21u, 901s, {17u}, {900s, 1s})},
+      {27u, MakePlaylist(27u, length, {23u}, chapters)},
+  };
+  ClipMap clips{{17u, MakeClip(901s, {21u})}, {23u, MakeClip(length, {27u})}};
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  const auto find{[&](int episodeIndex, int numEpisodes, unsigned int duration)
+                  {
+                    Episodes episodes;
+                    for (int episode = 1; episode <= numEpisodes; ++episode)
+                      episodes.emplace_back(MakeEpisode(1, episode, duration));
+                    CDiscDirectoryHelper helper;
+                    return helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex, episodes,
+                                                      clips, playlists);
+                  }};
+
+  static constexpr std::array<double, 4> EXPECTED_STARTS{0.0, 1471.8, 2969.96, 4391.44};
+  static constexpr std::array<int, 4> EXPECTED_DURATIONS{1471, 1498, 1421, 1498};
+  for (const unsigned int duration : {0u, 1380u})
+  {
+    SCOPED_TRACE(duration);
+    for (int episodeIndex = 0; episodeIndex < 4; ++episodeIndex)
+    {
+      SCOPED_TRACE(episodeIndex);
+      EXPECT_TRUE(find(episodeIndex, 4, duration));
+      ASSERT_EQ(1, items.Size());
+      EXPECT_EQ(27u, GetPlaylistFromPath(items[0]->GetPath()));
+      const CVideoInfoTag* tag{items[0]->GetVideoInfoTag()};
+      EXPECT_NEAR(EXPECTED_DURATIONS[episodeIndex], tag->GetDuration(), 1);
+      EXPECT_EQ(episodeIndex > 0, tag->HasEpisodeBookmark());
+      if (episodeIndex > 0)
+      {
+        EXPECT_DOUBLE_EQ(EXPECTED_STARTS[episodeIndex], tag->m_EpBookmark.timeInSeconds);
+      }
+    }
+  }
+
+  // It isn't divided if the folder names another number of episodes, or they are of another length
+  EXPECT_FALSE(find(1, 3, 1380));
+  EXPECT_FALSE(find(1, 5, 1380));
+  EXPECT_FALSE(find(1, 4, 2700));
+
+  // Nor if another title could hold them all
+  playlists.try_emplace(28u, MakePlaylist(28u, length, {24u}, {length}));
+  clips.try_emplace(24u, MakeClip(length, {28u}));
+  EXPECT_FALSE(find(1, 4, 1380));
+}
+
+// Chapters of the length of the last one that don't each end an episode
+TEST_F(TestDiscDirectoryHelper,
+       GetEpisodePlaylists_ThreeEpisodes_SinglePlaylist_ChapterEndings_Fail)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  const auto isFound{
+      [&](const std::vector<std::chrono::milliseconds>& chapters)
+      {
+        const Episodes episodes{MakeEpisode(1, 1), MakeEpisode(1, 2), MakeEpisode(1, 3)};
+        const auto length{std::accumulate(chapters.begin(), chapters.end(), 0ms)};
+        PlaylistMap playlists{{1u, MakePlaylist(1u, length, {1u}, chapters)}};
+        ClipMap clips{{1u, MakeClip(length, {1u})}};
+        CDiscDirectoryHelper helper;
+        return helper.GetEpisodePlaylists(url, items, allTitles, 1, episodes, clips, playlists);
+      }};
+  EXPECT_TRUE(isFound({1400s, 60s, 100s, 600s, 700s, 61s, 1390s, 59s}));
+  // Not after every episode
+  EXPECT_FALSE(isFound({1400s, 60s, 100s, 600s, 700s, 70s, 1390s, 59s}));
+  // More of them than episodes
+  EXPECT_FALSE(isFound({1400s, 60s, 100s, 600s, 60s, 700s, 61s, 1390s, 59s}));
+  // Episodes of different lengths
+  EXPECT_FALSE(isFound({900s, 60s, 100s, 1100s, 700s, 61s, 1390s, 59s}));
+  // Only the opening titles are alike
+  EXPECT_FALSE(isFound({90s, 1350s, 60s, 90s, 600s, 690s, 90s, 1300s, 100s}));
+}
+
+// The Penguin S1D3 UK BD - the episodes are 46 and 68 minutes long, but 60 and 72 by TVmaze. The
+// extras, of consecutive numbers but eight minutes, are not the episodes.
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_TwoEpisodes_GroupMethod_ExtrasRejected)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+  const Episodes episodes{MakeEpisode(1, 7, 3600), MakeEpisode(1, 8, 4320)};
+
+  PlaylistMap playlists{
+      {100u, MakePlaylist(100u, 2769s, {10u}, {299s, 367s, 551s, 449s, 459s, 494s, 150s})},
+      {200u, MakePlaylist(200u, 4081s, {11u},
+                          {369s, 295s, 497s, 591s, 567s, 494s, 428s, 480s, 223s, 137s})},
+      {1801u, MakePlaylist(1801u, 498s, {1u}, {498s})},
+      {1802u, MakePlaylist(1802u, 486s, {2u}, {486s})},
+      {1803u, MakePlaylist(1803u, 284s, {3u}, {284s})},
+      {1808u, MakePlaylist(1808u, 442s, {12u}, {442s})},
+  };
+  ClipMap clips{
+      {1u, MakeClip(498s, {1801u})},  {2u, MakeClip(486s, {1802u})},
+      {3u, MakeClip(284s, {1803u})},  {10u, MakeClip(2769s, {100u})},
+      {11u, MakeClip(4081s, {200u})}, {12u, MakeClip(442s, {1808u})},
+  };
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  static constexpr std::array<unsigned int, 2> EXPECTED{100u, 200u};
+  for (int episodeIndex = 0; episodeIndex < 2; ++episodeIndex)
+  {
+    CDiscDirectoryHelper helper;
+    EXPECT_TRUE(helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex, episodes, clips,
+                                           playlists));
+    EXPECT_EQ(std::set{EXPECTED[episodeIndex]}, GetPlaylists(items));
+  }
+}
+
+// Episodes of 14 minutes in a slot of 30, without anything longer on the disc, with one longer
+// extra and with as many as there are episodes
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_ThreeEpisodes_GroupMethod_ScrapedDurationsOff)
+{
+  std::map<unsigned int, std::vector<unsigned int>> playlists{{1u, {1u}}, {2u, {2u}}, {3u, {3u}}};
+  const Episodes episodes{MakeEpisode(1, 1, 1800), MakeEpisode(1, 2, 1800),
+                          MakeEpisode(1, 3, 1800)};
+  const Found expected{{1u}, {2u}, {3u}};
+  const std::map<unsigned int, std::chrono::seconds> clips{{1u, 840s},  {2u, 850s},  {3u, 860s},
+                                                           {4u, 2100s}, {5u, 1500s}, {6u, 1200s}};
+  EXPECT_EQ(expected, FindEachEpisode(clips, playlists, episodes));
+  playlists[5u] = {4u};
+  EXPECT_EQ(expected, FindEachEpisode(clips, playlists, episodes));
+  playlists[7u] = {5u};
+  playlists[9u] = {6u};
+  EXPECT_EQ(expected, FindEachEpisode(clips, playlists, episodes));
 }
 
 // There is no play-all playlist, nor any consecutive groups of playlists (of the correct number)

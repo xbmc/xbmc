@@ -218,6 +218,16 @@ public:
    \return true if Write file operations are supported, false otherwise
    */
   static bool SupportsWriteFileOperations(const std::string& strPath);
+  /*! \brief Checks whether a file or folder can be offered for deleting or renaming
+
+   What is in an archive or a disc image can't be, while SupportsWriteFileOperations() goes by where
+   the archive or image is.
+
+   \param path the path to be checked, blank for an item without a file, such as a tag
+
+   \return true if it can be deleted and renamed, false otherwise
+   */
+  static bool SupportsDeleteAndRename(const std::string& path);
   /*! \brief Checks whether the supplied path supports Read file operations (e.g. Copy, ...)
 
    \param strPath the path to be checked

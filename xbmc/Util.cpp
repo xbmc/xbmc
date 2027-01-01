@@ -453,11 +453,16 @@ std::string GetPartAndRemoveDiscFromPath(std::string& path,
   std::string basePath{path};
   URIUtils::RemoveSlashAtEnd(basePath);
 
+  // Only the last folder is looked at, as the names above it may not be valid UTF-8
+  const size_t lastFolder{basePath.find_last_of("/\\")};
+  if (lastFolder == std::string::npos)
+    return {};
+
   const std::string r{URIUtils::GetTrailingPartNumberRegex()};
   CRegExp regex{true, CRegExp::autoUtf8, r.c_str()};
-  if (regex.RegFind(basePath) != -1)
+  if (regex.RegFind(basePath.substr(lastFolder)) != -1)
   {
-    path = basePath.erase(regex.GetSubStart(0) + 1);
+    path = basePath.erase(lastFolder + 1);
     return regex.GetMatch(1);
   }
   return {};
@@ -1646,6 +1651,20 @@ bool CUtil::SupportsWriteFileOperations(const std::string& strPath)
   }
 
   return false;
+}
+
+bool CUtil::SupportsDeleteAndRename(const std::string& path)
+{
+  std::vector<std::string> paths;
+  if (URIUtils::IsStack(path))
+    return CStackDirectory::GetPaths(path, paths) &&
+           std::ranges::all_of(paths, SupportsDeleteAndRename);
+  if (URIUtils::IsMultiPath(path))
+    return CMultiPathDirectory::GetPaths(path, paths) &&
+           std::ranges::any_of(paths, SupportsDeleteAndRename);
+
+  // A blank path would pass for a local one, and be the root folder when deleted
+  return !path.empty() && !CURL(path).HasParentInHostname() && SupportsWriteFileOperations(path);
 }
 
 bool CUtil::SupportsReadFileOperations(const std::string& strPath)

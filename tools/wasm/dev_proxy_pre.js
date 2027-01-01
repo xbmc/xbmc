@@ -51,13 +51,6 @@
       arguments[1] = rewrite(url);
       return origOpen.apply(this, arguments);
     };
-    var responseURL = Object.getOwnPropertyDescriptor(scope.XMLHttpRequest.prototype, 'responseURL');
-    if (responseURL && responseURL.get) {
-      Object.defineProperty(scope.XMLHttpRequest.prototype, 'responseURL', {
-        configurable: true,
-        get: function () { return unwrap(responseURL.get.call(this)); }
-      });
-    }
     scope.XMLHttpRequest.prototype.__kodiProxyPatched = true;
   }
 
@@ -76,5 +69,10 @@
     };
     patched.__kodiProxyPatched = true;
     scope.fetch = patched;
+    var responseUrl = Object.getOwnPropertyDescriptor(scope.Response.prototype, 'url');
+    Object.defineProperty(scope.Response.prototype, 'url', {
+      configurable: true,
+      get: function () { return unwrap(responseUrl.get.call(this)); }
+    });
   }
 })(globalThis);

@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <stdexcept>
 
 CreateGUITextureFunc CGUITexture::m_createGUITextureFunc;
@@ -356,7 +357,8 @@ void CGUITexture::UpdateSegments()
                                 {m_vertex.y2, 1, 0}}};
 
   const int orientation = GetOrientation();
-  std::vector<Quad> quads;
+  std::array<Quad, 9> quads;
+  size_t quadCount = 0;
   m_segments.clear();
   const auto add =
       [&](int left, int top, int right, int bottom, float tu1, float tv1, float tu2, float tv2)
@@ -370,7 +372,7 @@ void CGUITexture::UpdateSegments()
               CRect(xs[left].offset, ys[top].offset, xs[right].offset, ys[bottom].offset), texture,
               texture};
     OrientateTexCoords(quad.texture, m_diffuse.size() ? &quad.diffuse : nullptr, orientation);
-    quads.push_back(quad);
+    quads[quadCount++] = quad;
   };
 
   //! @todo The diffuse coloring applies to all vertices, which will
@@ -404,9 +406,9 @@ void CGUITexture::UpdateSegments()
   }
 
   m_segmentsDirty = false;
-  if (quads != m_quads || m_quadsVersion == 0)
+  if (m_quadsVersion == 0 || !std::ranges::equal(std::span{quads.data(), quadCount}, m_quads))
   {
-    m_quads = std::move(quads);
+    m_quads.assign(quads.begin(), quads.begin() + quadCount);
     ++m_quadsVersion;
   }
 }
@@ -500,8 +502,8 @@ bool CGUITexture::AllocResources()
   { // we want to use the large image loader, but we first check for bundled textures
     if (!IsAllocated())
     {
-      CTextureArray texture;
-      texture = CServiceBroker::GetGUI()->GetTextureManager().Load(m_info.filename, true);
+      const CTextureArray& texture =
+          CServiceBroker::GetGUI()->GetTextureManager().Load(m_info.filename, true);
       if (texture.size())
       {
         m_isAllocated = NORMAL;
@@ -544,7 +546,8 @@ bool CGUITexture::AllocResources()
   }
   else if (!IsAllocated())
   {
-    CTextureArray texture = CServiceBroker::GetGUI()->GetTextureManager().Load(m_info.filename);
+    const CTextureArray& texture =
+        CServiceBroker::GetGUI()->GetTextureManager().Load(m_info.filename);
 
     // set allocated to true even if we couldn't load the image to save
     // us hitting the disk every frame

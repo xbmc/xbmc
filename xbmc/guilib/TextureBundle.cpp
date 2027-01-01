@@ -20,14 +20,14 @@ CTextureBundle::CTextureBundle(bool useXBT) : m_tbXBT{useXBT}, m_useXBT{useXBT}
 {
 }
 
-bool CTextureBundle::HasFile(const std::string& Filename)
+bool CTextureBundle::HasFile(const std::string& normalizedName)
 {
   if (m_useXBT)
   {
-    return m_tbXBT.HasFile(Filename);
+    return m_tbXBT.HasFile(normalizedName);
   }
 
-  if (m_tbXBT.HasFile(Filename))
+  if (m_tbXBT.HasFile(normalizedName))
   {
     m_useXBT = true;
     return true;

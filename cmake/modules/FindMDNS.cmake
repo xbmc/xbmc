@@ -5,10 +5,10 @@
 #
 # This will define the following target:
 #
-#   ${APP_NAME_LC}::MDNS   - The mDNSlibrary
+#   ${APP_NAME_LC}::MDNS   - The mDNS library
 
 if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
-  find_path(MDNS_INCLUDE_DIR NAMES dmDnsEmbedded.h dns_sd.h)
+  find_path(MDNS_INCLUDE_DIR NAMES mDnsEmbedded.h dns_sd.h)
   find_library(MDNS_LIBRARY NAMES mDNSEmbedded dnssd)
 
   find_path(MDNS_EMBEDDED_INCLUDE_DIR NAMES mDnsEmbedded.h)

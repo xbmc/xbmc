@@ -112,7 +112,8 @@ public:
   int EpgID() const;
 
   /*!
-   * @brief Remove all entries from this EPG that finished before the given time.
+   * @brief Remove all entries from this EPG that finished before the given time. This does not
+   *        remove them from the database, see CPVREpgDatabase::DeleteEpgTags.
    * @param time Delete entries with an end time before this time in UTC.
    */
   void Cleanup(const CDateTime& time);
@@ -328,7 +329,8 @@ private:
   bool UpdateEntries(const CPVREpg& epg);
 
   /*!
-   * @brief Remove all entries from this EPG that finished before the given amount of days.
+   * @brief Remove all entries from this EPG that finished before the given amount of days. This
+   *        does not remove them from the database, see CPVREpgDatabase::DeleteEpgTags.
    * @param iPastDays Delete entries with an end time before the given amount of days from now on.
    */
   void Cleanup(int iPastDays);

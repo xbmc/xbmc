@@ -40,6 +40,12 @@ public:
   virtual void Release();
   //! Whether a run given to it is yet to start
   bool RunPending() const { return m_restart; }
+  //! Whether it is kept to run its script again and its last run is done
+  bool IsIdle() const
+  {
+    // m_restart first: the thread resets the state before it clears m_restart
+    return m_reusable && !m_restart && GetState() == InvokerStateScriptDone;
+  }
 
   /*!
    * \brief Wait for the thread to end.

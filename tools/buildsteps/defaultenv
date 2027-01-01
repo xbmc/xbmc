@@ -135,6 +135,14 @@ fi
 
 #helper functions
 
+function buildKodi ()
+{
+  # Use the CMake that configured the tree. The depends tools may not be on PATH.
+  local cmake
+  cmake=$(sed -n 's/^CMAKE_COMMAND:INTERNAL=//p' "$WORKSPACE/build/CMakeCache.txt") || return 1
+  PATH="$PATH:${cmake%/*}" "$cmake" --build "$WORKSPACE/build" --parallel "$BUILDTHREADS" "$@"
+}
+
 #hash a dir based on the git revision, Configuration, SDK_PATH, NDK_PATH, NDK_VERSION, SDK_VERSION, TOOLCHAIN and XBMC_DEPENDS_ROOT
 #param1 path to be hashed
 function getBuildHash ()

@@ -379,9 +379,6 @@ void CPVREpgTagsContainer::Cleanup(const CDateTime& time)
   {
     m_tagsCache->Reset();
   }
-
-  if (m_database)
-    m_database->DeleteEpgTags(m_iEpgID, time);
 }
 
 void CPVREpgTagsContainer::Clear()

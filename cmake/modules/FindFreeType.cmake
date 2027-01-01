@@ -1,5 +1,5 @@
 #.rst:
-# FindFreetype
+# FindFreeType
 # ------------
 # Finds the FreeType library
 #
@@ -40,7 +40,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
       add_library(Freetype::Freetype ALIAS ${_ALIASTARGET})
     endif()
   else()
-    if(Freetype_FIND_REQUIRED)
+    if(FreeType_FIND_REQUIRED)
       message(FATAL_ERROR "Freetype libraries were not found.")
     endif()
   endif()

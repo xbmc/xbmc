@@ -1,0 +1,11 @@
+--- a/libass/meson.build
++++ b/libass/meson.build
+@@ -124,7 +124,7 @@
+ subdir('ass')
+ 
+ libass = library(
+-    'ass',
++    get_option('buildtype') == 'debug' ? 'assd' : 'ass',
+     libass_src,
+     config_h,
+     link_with: libass_link_with,

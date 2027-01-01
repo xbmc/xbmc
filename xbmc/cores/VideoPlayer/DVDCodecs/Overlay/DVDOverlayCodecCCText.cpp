@@ -11,7 +11,6 @@
 #include "DVDCodecs/DVDCodecs.h"
 #include "DVDOverlayText.h"
 #include "DVDStreamInfo.h"
-#include "cores/VideoPlayer/DVDSubtitles/DVDSubtitleTagSami.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
@@ -38,6 +37,12 @@ CDVDOverlayCodecCCText::CDVDOverlayCodecCCText()
 bool CDVDOverlayCodecCCText::Open(CDVDStreamInfo& hints, CDVDCodecOptions& options)
 {
   m_pOverlay.reset();
+  if (!m_tagConv.Init())
+  {
+    CLog::Log(LOGERROR, "{} - Failed to initialize tag converter", __FUNCTION__);
+    return false;
+  }
+
   return Initialize();
 }
 
@@ -67,44 +72,38 @@ OverlayMessage CDVDOverlayCodecCCText::Decode(DemuxPacket* pPacket)
   double PTSStopTime = 0;
 
   CDVDOverlayCodec::GetAbsoluteTimes(PTSStartTime, PTSStopTime, pPacket);
-  CDVDSubtitleTagSami TagConv;
 
   PTSStopTime = PTSStartTime + DEFAULT_DURATION;
 
-  if (TagConv.Init())
+  m_tagConv.ConvertLine(text);
+  m_tagConv.CloseTag(text);
+
+  if (!text.empty())
   {
-    TagConv.ConvertLine(text);
-    TagConv.CloseTag(text);
-
-    if (!text.empty())
+    if (m_prevText == text)
     {
-      if (m_prevText == text)
-      {
-        // Extend the duration of previously added event
-        ChangeSubtitleStopTime(m_prevSubId, PTSStartTime + DEFAULT_DURATION);
-      }
-      else
-      {
-        // Set the stop time of previously added event based on current start PTS
-        if (m_changePrevStopTime)
-          ChangeSubtitleStopTime(m_prevSubId, PTSStartTime);
-
-        m_prevSubId = AddSubtitle(text, PTSStartTime, PTSStopTime);
-        m_changePrevStopTime = true;
-      }
+      // Extend the duration of previously added event
+      ChangeSubtitleStopTime(m_prevSubId, PTSStartTime + DEFAULT_DURATION);
     }
-    else if (m_prevText != text)
+    else
     {
       // Set the stop time of previously added event based on current start PTS
-      ChangeSubtitleStopTime(m_prevSubId, PTSStartTime);
-      m_changePrevStopTime = false;
-    }
+      if (m_changePrevStopTime)
+        ChangeSubtitleStopTime(m_prevSubId, PTSStartTime);
 
-    m_prevText = text;
-    m_prevPTSStart = PTSStartTime;
+      m_prevSubId = AddSubtitle(text, PTSStartTime, PTSStopTime);
+      m_changePrevStopTime = true;
+    }
   }
-  else
-    CLog::Log(LOGERROR, "{} - Failed to initialize tag converter", __FUNCTION__);
+  else if (m_prevText != text)
+  {
+    // Set the stop time of previously added event based on current start PTS
+    ChangeSubtitleStopTime(m_prevSubId, PTSStartTime);
+    m_changePrevStopTime = false;
+  }
+
+  m_prevText = text;
+  m_prevPTSStart = PTSStartTime;
 
   return m_pOverlay ? OverlayMessage::OC_DONE : OverlayMessage::OC_OVERLAY;
 }

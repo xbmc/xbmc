@@ -309,7 +309,12 @@ void CAddonDll::RegisterInformer(CAddonDllInformer* informer)
 AddonPtr CAddonDll::GetRunningInstance() const
 {
   if (CServiceBroker::IsAddonInterfaceUp())
-    return CServiceBroker::GetBinaryAddonManager().GetRunningAddon(ID());
+  {
+    // An instance that was not stopped for an update still runs the old version
+    AddonPtr runningAddon = CServiceBroker::GetBinaryAddonManager().GetRunningAddon(ID());
+    if (runningAddon && runningAddon->Version() == Version())
+      return runningAddon;
+  }
 
   return AddonPtr();
 }

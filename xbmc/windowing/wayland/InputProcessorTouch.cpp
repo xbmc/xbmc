@@ -58,7 +58,16 @@ void CInputProcessorTouch::OnTouchUp(CSeat* seat, std::uint32_t serial, std::uin
     auto& point = it->second;
     point.lastEventTime = time;
     SendTouchPointEvent(TouchInputUp, point);
+    const std::int32_t liftedPointer = point.kodiPointerNumber;
     m_touchPoints.erase(it);
+
+    // When the first pointer of a multi-touch gesture lifts, the generic handler moves the second
+    // pointer's state to pointer 0, so number the remaining pointers the same way.
+    for (auto& entry : m_touchPoints)
+    {
+      if (entry.second.kodiPointerNumber > liftedPointer)
+        --entry.second.kodiPointerNumber;
+    }
   }
 }
 

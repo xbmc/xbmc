@@ -111,7 +111,7 @@ extern "C"
                                  const char* channelLayout,
                                  int samplesPerSecond);
 
-  // Duration in seconds; a non-finite value is an unbounded (live) stream.
+  // Duration in seconds; a non-finite value means that it is unknown.
   int tizen_emss_set_duration(int handle, double seconds);
   // Opens the source; the outcome arrives in TizenEmssState::readyState.
   int tizen_emss_open(int handle);

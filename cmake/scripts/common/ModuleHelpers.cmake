@@ -272,7 +272,7 @@ macro(BUILD_DEP_TARGET)
     # for host build tools (eg flatc) that may be a different arch to the core app
     if(WIN32 OR WINDOWS_STORE)
       if(CCACHE_FOUND AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND
-         CMAKE_GENERATOR MATCHES "Visual Studio")
+         (CMAKE_GENERATOR MATCHES "Visual Studio" OR CMAKE_GENERATOR STREQUAL "Ninja"))
         set(_ccache_project_include "-DCMAKE_PROJECT_INCLUDE=${PROJECTSOURCE}/cmake/scripts/windows/CCache.cmake")
         foreach(_ccache_arg IN LISTS CMAKE_ARGS)
           if(_ccache_arg MATCHES "^-DCMAKE_PROJECT_INCLUDE(:[^=]+)?=")
@@ -290,7 +290,7 @@ macro(BUILD_DEP_TARGET)
         unset(_ccache_arg)
         unset(_ccache_list_separator)
         unset(_ccache_project_include)
-      elseif(CMAKE_GENERATOR MATCHES "Visual Studio")
+      elseif(CMAKE_GENERATOR MATCHES "Visual Studio" OR CMAKE_GENERATOR STREQUAL "Ninja")
         # External projects retain their CMake cache when ccache is disabled.
         # Apply package initialization hooks after clearing the cached value.
         list(INSERT CMAKE_ARGS 1 -UCMAKE_PROJECT_INCLUDE -UCCACHE_PROGRAM)
@@ -897,11 +897,23 @@ function(create_mesonbinaries)
     list(APPEND binariespairs "strip" "CMAKE_STRIP")
   endif()
 
-  if(PKG_CONFIG_EXECUTABLE)
+  # MESON_PKG_CONFIG_EXECUTABLE lets a build system hand meson a different
+  # pkg-config than the one used for the main configure. Distribution build
+  # systems (OpenWrt, Buildroot, Yocto) commonly wrap pkg-config to redefine
+  # ${prefix} to their sysroot; that is right for their own .pc files but
+  # wrong for the ones below DEPENDS_PATH, the only pkg_config_libdir these
+  # cross files allow, which carry absolute prefixes already.
+  if(MESON_PKG_CONFIG_EXECUTABLE)
+    set(meson_pkg_config_executable "${MESON_PKG_CONFIG_EXECUTABLE}")
+  else()
+    set(meson_pkg_config_executable "${PKG_CONFIG_EXECUTABLE}")
+  endif()
+
+  if(meson_pkg_config_executable)
     # Both names, because meson renamed this entry from "pkgconfig" to "pkg-config"
     # in 1.2.0. Duplicates are accepted as long as the values match.
-    list(APPEND binariespairs "pkg-config" "PKG_CONFIG_EXECUTABLE"
-                              "pkgconfig" "PKG_CONFIG_EXECUTABLE")
+    list(APPEND binariespairs "pkg-config" "meson_pkg_config_executable"
+                              "pkgconfig" "meson_pkg_config_executable")
   endif()
 
   # Get/set loop limit (Size - 1) from size of binariespairs list
@@ -919,7 +931,7 @@ function(create_mesonbinaries)
     string(STRIP "${input}" input)
 
     if(CCACHE_FOUND AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND
-       CMAKE_GENERATOR MATCHES "Visual Studio" AND
+       (CMAKE_GENERATOR MATCHES "Visual Studio" OR CMAKE_GENERATOR STREQUAL "Ninja") AND
        (meson_label_name STREQUAL "c" OR meson_label_name STREQUAL "cpp"))
       set(input "${meson_label_name} = ['${CCACHE_PROGRAM}', '${input}']")
     else()

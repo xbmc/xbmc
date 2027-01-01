@@ -1302,6 +1302,44 @@ int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
   return -1;
 }
 
+std::vector<std::pair<int, std::string>> CVideoDatabase::GetMoviesOfDiscStack(
+    const std::string& stackPath)
+{
+  std::vector<std::pair<int, std::string>> movies;
+  if (!m_pDB || !m_pDS || !CStackDirectory::HasDiscPart(stackPath))
+    return movies;
+
+  std::string path;
+  std::string fileName;
+  SplitPath(stackPath, path, fileName);
+  const int idPath{GetPathId(path)};
+  if (idPath < 0)
+    return movies;
+
+  try
+  {
+    m_pDS->query(PrepareSQL("SELECT movie.idMovie, files.strFileName FROM files "
+                            "JOIN videoversion ON videoversion.idFile = files.idFile "
+                            "JOIN movie ON movie.idMovie = videoversion.idMedia "
+                            "WHERE files.idPath = %i AND files.strFileName LIKE 'stack://%%' "
+                            "AND videoversion.media_type = '%s' AND videoversion.itemType = %i "
+                            "ORDER BY movie.idFile = files.idFile DESC",
+                            idPath, NameOf(MEDIA::TYPE::MOVIE).c_str(), VideoAssetType::VERSION));
+    for (; !m_pDS->eof(); m_pDS->next())
+    {
+      if (const std::string stack{m_pDS->fv(1).get_asString()};
+          CStackDirectory::IsSameDiscStack(stackPath, stack))
+        movies.emplace_back(m_pDS->fv(0).get_asInt(), stack);
+    }
+    m_pDS->close();
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "({}) failed", CURL::GetRedacted(stackPath));
+  }
+  return movies;
+}
+
 int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::string& excludedFolder)
 {
   if (!m_pDB || !m_pDS)
@@ -2179,7 +2217,7 @@ bool CVideoDatabase::LoadVideoInfo(const std::string& strFilenameAndPath, CVideo
     CVideoInfoTag owner;
     if (GetMovieInfo("", owner, asset.m_idMedia, -1, -1, VideoDbDetailsNone))
       return GetVideoAssetInfo(asset.m_idFile, asset.m_assetTypeId, asset.m_assetTypeName,
-                               VideoAssetType::EXTRA, owner, details);
+                               VideoAssetType::EXTRA, owner, details) == GetResult::Ok;
   }
 
   if (GetFileInfo(strFilenameAndPath, details))
@@ -2265,6 +2303,19 @@ bool CVideoDatabase::HasMusicVideoInfo(const std::string& strFilenameAndPath)
     CLog::LogF(LOGERROR, "({}) failed", strFilenameAndPath);
   }
   return false;
+}
+
+bool CVideoDatabase::DeleteDetailsForMovie(int idMovie)
+{
+  // What the delete_movie trigger deletes, other than the movie's file
+  for (const char* table : {"genre_link", "actor_link", "director_link", "studio_link",
+                            "country_link", "writer_link", "tag_link", "rating", "uniqueid", "art"})
+  {
+    if (!ExecuteQuery(PrepareSQL("DELETE FROM %s WHERE media_id = %i AND media_type = '%s'", table,
+                                 idMovie, NameOf(MEDIA::TYPE::MOVIE).c_str())))
+      return false;
+  }
+  return ExecuteQuery(PrepareSQL("DELETE FROM movielinktvshow WHERE idMovie = %i", idMovie));
 }
 
 void CVideoDatabase::DeleteDetailsForTvShow(int idTvShow)
@@ -4326,6 +4377,85 @@ std::vector<DiscPlaylist> CVideoDatabase::GetPlaylistsByPath(const std::string& 
     CLog::LogF(LOGERROR, "failed - path {} - error {}", path, e.what());
   }
   return {};
+}
+
+bool CVideoDatabase::IsPathInUse(const std::string& path)
+{
+  if (URIUtils::IsStack(path))
+  {
+    std::vector<std::string> parts;
+    CStackDirectory::GetPaths(path, parts);
+    return std::ranges::any_of(
+        parts, [this](const std::string& part)
+        { return IsPathInUse(URIUtils::IsBlurayPath(part) ? URIUtils::GetDiscBase(part) : part); });
+  }
+
+  if (!m_pDB || !m_pDS)
+    return true;
+
+  // What is below a folder, which may come without a slash at its end. Nothing is below a file.
+  // Protocol options are at the end of each path, so they are left out here.
+  std::string folder{path};
+  if (CURL url{path}; !url.GetProtocolOptions().empty())
+  {
+    url.SetProtocolOptions("");
+    folder = url.Get();
+  }
+  URIUtils::AddSlashAtEnd(folder);
+  std::vector<std::pair<int, std::string>> subPaths;
+  if (!GetSubPaths(folder, subPaths, false))
+    return true;
+
+  // A stack is stored by the folder its parts share, so its parts are looked at below
+  std::string where{"files.strFilename LIKE 'stack://%'"};
+  std::vector<std::string> ids;
+  for (const auto& [idPath, subPath] : subPaths)
+    ids.emplace_back(std::to_string(idPath));
+  if (!ids.empty())
+    where += " OR files.idPath IN (" + StringUtils::Join(ids, ",") + ")";
+
+  std::string filePath;
+  std::string fileName;
+  SplitPath(path, filePath, fileName);
+  where += PrepareSQL(" OR (path.strPath='%s' AND files.strFilename='%s')", filePath.c_str(),
+                      fileName.c_str());
+  if (const std::string playlists{URIUtils::GetBlurayPlaylistPath(path)};
+      URIUtils::IsBlurayPath(playlists))
+    where += PrepareSQL(" OR path.strPath='%s'", playlists.c_str());
+
+  const auto isPartOfPath{[&path, &folder](const std::string& part)
+                          {
+                            // The file itself, or that of the disc or archive it is in
+                            const std::string file{GetFileToCheck(part)};
+                            return URIUtils::PathEquals(file, path) ||
+                                   URIUtils::PathHasParent(file, folder);
+                          }};
+
+  try
+  {
+    m_pDS->query("SELECT files.strFilename FROM files JOIN path ON path.idPath = files.idPath "
+                 "WHERE (" +
+                 where +
+                 ") AND (EXISTS (SELECT 1 FROM episode WHERE episode.idFile = files.idFile) OR "
+                 "EXISTS (SELECT 1 FROM videoversion WHERE videoversion.idFile = files.idFile) OR "
+                 "EXISTS (SELECT 1 FROM musicvideo WHERE musicvideo.idFile = files.idFile))");
+    bool inUse{false};
+    while (!inUse && !m_pDS->eof())
+    {
+      const std::string file{m_pDS->fv(0).get_asString()};
+      std::vector<std::string> parts;
+      inUse = !URIUtils::IsStack(file) ||
+              (CStackDirectory::GetPaths(file, parts) && std::ranges::any_of(parts, isPartOfPath));
+      m_pDS->next();
+    }
+    m_pDS->close();
+    return inUse;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "failed for {}", CURL::GetRedacted(path));
+  }
+  return true;
 }
 
 //********************************************************************************************************************************
@@ -13775,7 +13905,8 @@ bool CVideoDatabase::GetItemsForPath(const std::string& content,
 
   if (content == MEDIA::CONTENT::MOVIES)
   {
-    Filter filter(PrepareSQL("c%02d=%d", VIDEODB_ID_PARENTPATHID, pathID));
+    // The path is that of the movie's default version, though all are listed when flattened
+    Filter filter(PrepareSQL("c%02d=%d AND isDefaultVersion = 1", VIDEODB_ID_PARENTPATHID, pathID));
     GetMoviesByWhere(VIDEO::DB_PATH::MOVIE_TITLES, filter, items, SortDescription(), getDetails);
   }
   else if (content == MEDIA::CONTENT::EPISODES)
@@ -14402,20 +14533,22 @@ int CVideoDatabase::AddVideoVersionType(const std::string& typeVideoVersion,
   return id;
 }
 
-void CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
+bool CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
                                       int dbId,
                                       CFileItemList& items,
                                       VideoAssetType videoAssetType)
 {
   if (!m_pDB || !m_pDS2)
-    return;
+    return false;
 
   MEDIA::TYPE mediaType;
 
   if (itemType == VideoDbContentType::MOVIES)
     mediaType = MEDIA::TYPE::MOVIE;
   else
-    return;
+    return false;
+
+  bool allRead{true};
 
   try
   {
@@ -14445,8 +14578,11 @@ void CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
     for (const auto& [name, id, idFile] : versions)
     {
       CVideoInfoTag infoTag;
-      if (GetVideoAssetInfo(idFile, id, name, videoAssetType, *videoItem.GetVideoInfoTag(),
-                            infoTag))
+      const GetResult result{GetVideoAssetInfo(idFile, id, name, videoAssetType,
+                                               *videoItem.GetVideoInfoTag(), infoTag)};
+      if (result == GetResult::Error)
+        allRead = false;
+      if (result == GetResult::Ok)
       {
         std::shared_ptr<CFileItem> item;
         CVideoDbUrl itemUrl;
@@ -14469,22 +14605,24 @@ void CVideoDatabase::GetVideoVersions(VideoDbContentType itemType,
         items.Add(item);
       }
     }
+    return allRead;
   }
   catch (...)
   {
     CLog::LogF(LOGERROR, "failed for ({}, {})", mediaType, dbId);
   }
+  return false;
 }
 
-bool CVideoDatabase::GetVideoAssetInfo(int idFile,
-                                       int idType,
-                                       const std::string& name,
-                                       VideoAssetType type,
-                                       const CVideoInfoTag& owner,
-                                       CVideoInfoTag& details)
+CVideoDatabase::GetResult CVideoDatabase::GetVideoAssetInfo(int idFile,
+                                                            int idType,
+                                                            const std::string& name,
+                                                            VideoAssetType type,
+                                                            const CVideoInfoTag& owner,
+                                                            CVideoInfoTag& details)
 {
-  if (!GetFileInfo("", details, idFile))
-    return false;
+  if (const GetResult result{TryGetFileInfo("", details, idFile)}; result != GetResult::Ok)
+    return result;
 
   details.SetMediaType(MEDIA::TYPE::VIDEO_VERSION);
   details.m_iDbId = idFile;
@@ -14495,7 +14633,7 @@ bool CVideoDatabase::GetVideoAssetInfo(int idFile,
 
   details.m_strPictureURL = owner.m_strPictureURL;
   details.m_fanart = owner.m_fanart;
-  return true;
+  return GetResult::Ok;
 }
 
 void CVideoDatabase::GetDefaultVideoVersion(VideoDbContentType itemType, int dbId, CFileItem& item)
@@ -15165,20 +15303,29 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
   if (itemType != VideoDbContentType::MOVIES)
     return false;
 
-  if (const int idExisting{GetFileId(item.GetDynPath())};
-      idExisting >= 0 && IsDefaultVideoVersion(idExisting))
+  // The file of another movie turns that movie into the version
+  int idOtherMovie{-1};
+  int idFile{GetFileId(item.GetDynPath())};
+  if (idFile >= 0 && IsDefaultVideoVersion(idFile))
   {
     const int idMovie{GetSingleValueInt(
-        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", idExisting))};
+        PrepareSQL("SELECT idMedia FROM videoversion WHERE idFile = %i", idFile))};
     if (idMovie > 0 && idMovie != dbId)
-      return CanAddVideoAsset(idExisting) &&
-             ConvertVideoToVersion(itemType, idMovie, dbId, idVideoAsset, videoAssetType);
+    {
+      if (!CanAddVideoAsset(idFile))
+        return false;
+      idOtherMovie = idMovie;
+    }
   }
 
   const bool inTransaction{m_pDB->in_transaction()};
 
-  int idFile;
-  if (item.HasVideoInfoTag())
+  if (idOtherMovie > 0)
+  {
+    if (item.HasVideoInfoTag())
+      item.GetVideoInfoTag()->m_iFileId = idFile;
+  }
+  else if (item.HasVideoInfoTag())
   {
     // DynPath may contain a disc (eg. bluray://) path
     CVideoInfoTag* tag{item.GetVideoInfoTag()};
@@ -15196,7 +15343,9 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
     if (!inTransaction)
       BeginTransaction();
 
-    if (!LinkVideoAsset(itemType, dbId, idFile, idVideoAsset, videoAssetType))
+    if (!(idOtherMovie > 0
+              ? ConvertVideoToVersion(itemType, idOtherMovie, dbId, idVideoAsset, videoAssetType)
+              : LinkVideoAsset(itemType, dbId, idFile, idVideoAsset, videoAssetType)))
     {
       if (!inTransaction)
         RollbackTransaction();
@@ -15214,7 +15363,12 @@ bool CVideoDatabase::AddVideoAsset(VideoDbContentType itemType,
     if (item.HasVideoInfoTag() && item.GetVideoInfoTag()->HasContentGeometry())
       SetContentGeometry(idFile, item.GetVideoInfoTag()->m_contentGeometry.Get());
 
-    if (!SetArtForItem(idFile, MEDIA::TYPE::VIDEO_VERSION, item.GetArt()))
+    // An empty url would take away what the file had as a movie
+    KODI::ART::Artwork art{item.GetArt()};
+    if (idOtherMovie > 0)
+      std::erase_if(art, [](const auto& artItem) { return artItem.second.empty(); });
+
+    if (!SetArtForItem(idFile, MEDIA::TYPE::VIDEO_VERSION, art))
     {
       if (!inTransaction)
         RollbackTransaction();

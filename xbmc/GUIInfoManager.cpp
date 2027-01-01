@@ -4038,6 +4038,11 @@ constexpr std::array<InfoMap, 46> musicplayer = {{
 ///     been measured or declared. `n` indexes the ratios a title whose geometry changes partway
 ///     through contains\, dominant first\, so `ContentAspect` and `ContentAspect(0)` are the
 ///     same value (possible values: see \ref ListItem_VideoAspect "ListItem.VideoAspect").
+///     While \ref VideoPlayer_ContentAspectSource "VideoPlayer.ContentAspectSource" is `live`\,
+///     the ratio on screen comes first\, unless one of the ratios is never detected live (such as
+///     2.76\, or one that is no known ratio)\, live detection took the 4:3 or 16:9 flag of the
+///     frame for wrong\, or the picture is shown through a pixel ratio other than 1\, which
+///     Stretch 4:3 and Stretch 16:9 set.
 ///     <p><hr>
 ///     @skinning_v23 **[New Infolabel]** \link VideoPlayer_ContentAspect `VideoPlayer.ContentAspect`\endlink
 ///     <p>
@@ -12761,12 +12766,13 @@ int CGUIInfoManager::AddMultiInfo(const CGUIInfo& info)
 {
   std::unique_lock lock(m_critMultiInfo);
   // check to see if we have this info already
-  for (unsigned int i = 0; i < m_multiInfo.size(); ++i)
-    if (m_multiInfo[i] == info)
-      return static_cast<int>(i) + MULTI_INFO_START;
+  const auto it = m_multiInfoIds.find(info);
+  if (it != m_multiInfoIds.end())
+    return it->second;
   // return the new offset
   m_multiInfo.emplace_back(info);
-  int id = static_cast<int>(m_multiInfo.size()) + MULTI_INFO_START - 1;
+  const int id = static_cast<int>(m_multiInfo.size()) + MULTI_INFO_START - 1;
+  m_multiInfoIds.emplace(info, id);
   if (id > MULTI_INFO_END)
     CLog::LogF(LOGERROR, "Too many multiinfo bool/labels in this skin");
   return id;

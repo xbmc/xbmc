@@ -25,7 +25,7 @@ public:
   ~CTextureBundle() = default;
 
   void SetThemeBundle(bool themeBundle);
-  bool HasFile(const std::string& Filename);
+  bool HasFile(const std::string& normalizedName);
   std::vector<std::string> GetTexturesFromPath(const std::string& path);
   static std::string Normalize(std::string name);
 

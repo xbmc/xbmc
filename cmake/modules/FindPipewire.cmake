@@ -27,7 +27,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
                             PATH_SUFFIXES spa-0.2)
 
   find_library(PIPEWIRE_LIBRARY NAMES pipewire-0.3
-                                HITNS ${PC_PIPEWIRE_LIBDIR})
+                                HINTS ${PC_PIPEWIRE_LIBDIR})
 
   if(PC_PIPEWIRE_VERSION)
     set(PIPEWIRE_VERSION_STRING ${PC_PIPEWIRE_VERSION})

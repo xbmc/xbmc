@@ -56,10 +56,22 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     if(TARGET PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
       add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
 
-      get_target_property(_crossguid_include_dir PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} INTERFACE_INCLUDE_DIRECTORIES)
+      # The include directories pkg-config reports are paths on the target,
+      # which need not exist on the build host, so test them for the
+      # header, and look the header up otherwise.
+      get_target_property(_crossguid_include_dirs PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} INTERFACE_INCLUDE_DIRECTORIES)
+      foreach(_crossguid_dir IN LISTS _crossguid_include_dirs)
+        if(EXISTS "${_crossguid_dir}/crossguid/guid.hpp")
+          set(_crossguid_include_dir "${_crossguid_dir}")
+          break()
+        endif()
+      endforeach()
+      if(NOT _crossguid_include_dir)
+        find_path(_crossguid_include_dir NAMES crossguid/guid.hpp)
+      endif()
 
       # NEW_CROSSGUID >= 0.2.0 release
-      if(EXISTS "${_crossguid_include_dir}/crossguid/guid.hpp")
+      if(_crossguid_include_dir)
         list(APPEND ${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_COMPILE_DEFINITIONS HAVE_NEW_CROSSGUID)
       endif()
     elseif(TARGET crossguid AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})

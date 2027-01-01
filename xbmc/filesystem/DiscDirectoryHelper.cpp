@@ -629,6 +629,139 @@ EpisodeExtents DivideChaptersIntoEpisodes(const std::vector<std::chrono::millise
   return {};
 }
 
+// Where each episode of a playlist holding all of them in one clip starts, by its chapters, and how
+// long it runs for (example Zentrix UK DVDs). Returns an empty vector when the chapters do not
+// divide it into the episodes on disc.
+//
+// Unlike for DivideChaptersIntoEpisodes(), nothing else says that the playlist holds the episodes,
+// so it has to divide into parts of nearly the same length. Chapters beyond the same number for
+// each episode are part of the first or the last, as the disc's own opening or closing.
+EpisodeExtents DivideChaptersEvenly(const PlaylistInformation& information,
+                                    const Episodes& episodesOnDisc,
+                                    std::chrono::milliseconds minEpisodeDuration)
+{
+  constexpr int TOLERANCE_PERCENT{5};
+  constexpr size_t MIN_EPISODES{3}; // Some chapter is always near to half way
+  const size_t numEpisodes{episodesOnDisc.size()};
+
+  // A chapter that starts at the end of the playlist holds nothing
+  std::vector<std::chrono::milliseconds> chapters;
+  std::ranges::copy_if(information.chapters, std::back_inserter(chapters),
+                       [&information](const std::chrono::milliseconds chapter)
+                       { return chapter + 1s < information.duration; });
+  if (numEpisodes < MIN_EPISODES || chapters.size() < numEpisodes)
+    return {};
+
+  // Chapters at a fixed interval divide any playlist evenly, so say nothing of where its episodes
+  // are, unless there is one for each. Only a short opening and closing may be of another length
+  const auto start{
+      [&](size_t chapter)
+      { return chapter < chapters.size() ? chapters[chapter] : information.duration; }};
+  const auto length{[&start](size_t chapter) { return start(chapter + 1) - start(chapter); }};
+  for (size_t first = 0, next = 0; first < chapters.size(); first = next)
+  {
+    const std::chrono::milliseconds interval{length(first)};
+    while (next < chapters.size() && std::chrono::abs(length(next) - interval) < 1s)
+      ++next;
+    if (next - first > numEpisodes &&
+        information.duration - (start(next) - start(first)) < interval * 2)
+      return {};
+  }
+
+  const size_t chaptersPerEpisode{chapters.size() / numEpisodes};
+  const size_t spareChapters{chapters.size() % numEpisodes};
+
+  const std::chrono::milliseconds mean{information.duration / static_cast<int>(numEpisodes)};
+  EpisodeExtents bestEpisodes;
+  std::chrono::milliseconds leastDifference{(mean * TOLERANCE_PERCENT) / 100 + 1ms};
+  for (size_t leadingChapters = 0; leadingChapters <= spareChapters; ++leadingChapters)
+  {
+    const auto episodeStart{[&](size_t episode)
+                            {
+                              if (episode == 0)
+                                return 0ms;
+                              return episode < numEpisodes
+                                         ? chapters[leadingChapters + episode * chaptersPerEpisode]
+                                         : information.duration;
+                            }};
+    EpisodeExtents episodes;
+    std::chrono::milliseconds difference{0ms};
+    for (size_t episode = 0; episode < numEpisodes; ++episode)
+    {
+      const std::chrono::milliseconds start{episodeStart(episode)};
+      const std::chrono::milliseconds duration{episodeStart(episode + 1) - start};
+      const std::chrono::milliseconds scrapedDuration{episodesOnDisc[episode].duration * 1000ms};
+      if (duration < minEpisodeDuration ||
+          (scrapedDuration > 0ms &&
+           !CheckDurationsWithinTolerance(scrapedDuration, duration,
+                                          DURATION_TOLERANCE_SCRAPED_PERCENT)))
+        break;
+
+      episodes.emplace_back(start, duration);
+      difference = std::max(difference, std::chrono::abs(duration - mean));
+    }
+    if (episodes.size() == numEpisodes && difference < leastDifference)
+    {
+      leastDifference = difference;
+      bestEpisodes = std::move(episodes);
+    }
+  }
+
+  return bestEpisodes;
+}
+
+// Where each episode of a playlist holding all of them in one clip starts, where the episodes have
+// different numbers of chapters but each ends in one of the same length, eg. closing titles or a
+// preview (example The Melancholy of Haruhi Suzumiya D1 UK DVD). Returns an empty vector when no
+// such chapter ends every episode on disc.
+//
+// Opening titles are no guide, as an episode may have a scene before them.
+EpisodeExtents DivideChaptersByEndings(const PlaylistInformation& information,
+                                       const Episodes& episodesOnDisc,
+                                       std::chrono::milliseconds minEpisodeDuration)
+{
+  constexpr std::chrono::milliseconds TOLERANCE{3s};
+  constexpr size_t MIN_EPISODES{3}; // Any two chapters may be of the same length
+  const size_t numEpisodes{episodesOnDisc.size()};
+
+  // Where each chapter ends. The last may hold nothing, and then ends no episode
+  std::vector<std::chrono::milliseconds> ends;
+  if (!information.chapters.empty())
+    ends.assign(std::next(information.chapters.begin()), information.chapters.end());
+  if (ends.empty() || ends.back() + 1s < information.duration)
+    ends.emplace_back(information.duration);
+  if (numEpisodes < MIN_EPISODES || ends.size() <= numEpisodes)
+    return {};
+
+  const auto length{[&ends](size_t i) { return i == 0 ? ends[0] : ends[i] - ends[i - 1]; }};
+  const std::chrono::milliseconds ending{length(ends.size() - 1)};
+  const std::chrono::milliseconds mean{information.duration / static_cast<int>(numEpisodes)};
+  EpisodeExtents episodes;
+  std::chrono::milliseconds start{0ms};
+  for (size_t i = 0; i < ends.size(); ++i)
+  {
+    if (std::chrono::abs(length(i) - ending) > TOLERANCE)
+      continue;
+    if (episodes.size() == numEpisodes)
+      return {};
+
+    const bool isLast{i == ends.size() - 1};
+    const std::chrono::milliseconds duration{(isLast ? information.duration : ends[i]) - start};
+    const std::chrono::milliseconds scrapedDuration{episodesOnDisc[episodes.size()].duration *
+                                                    1000ms};
+    if (duration < minEpisodeDuration || !CheckDurationsWithinTolerance(mean, duration) ||
+        (scrapedDuration > 0ms &&
+         !CheckDurationsWithinTolerance(scrapedDuration, duration,
+                                        DURATION_TOLERANCE_SCRAPED_PERCENT)))
+      return {};
+
+    episodes.emplace_back(start, duration);
+    start = ends[i];
+  }
+
+  return episodes.size() == numEpisodes ? episodes : EpisodeExtents{};
+}
+
 // Divides a playlist covering more than one episode into them by its chapters, for the methods that
 // map several episodes onto a single playlist. Returns an empty vector when the playlist covers
 // only one episode, or when its chapters give no boundaries between them.
@@ -1414,6 +1547,16 @@ bool CDiscDirectoryHelper::CheckGroup(const std::vector<CandidatePlaylistInforma
     if (!m_nthLongestPlaylists.empty() &&
         CheckGroupDurations(m_nthLongestPlaylists, episodesOnDisc))
       return false;
+
+    // Scraped durations can be well off. But if the longest playlists come near them, and are at
+    // least three times as long as the group's, then the group is of extras (example The Penguin
+    // S1D3 UK BD)
+    if (!m_nthLongestPlaylists.empty() &&
+        CheckGroupDurations(m_nthLongestPlaylists, episodesOnDisc,
+                            DURATION_TOLERANCE_SCRAPED_PERCENT) &&
+        std::ranges::all_of(std::views::iota(0u, m_numEpisodes), [&](const unsigned i)
+                            { return group[i].duration * 3 <= m_nthLongestPlaylists[i].duration; }))
+      return false;
   }
   else
   {
@@ -1730,43 +1873,66 @@ void CDiscDirectoryHelper::UseGroupsWithMultiplesMethod(int episodeIndex,
     CLog::LogF(LOGDEBUG, "No candidate playlists found");
 }
 
-void CDiscDirectoryHelper::UseSingleEpisodeClipsPlaylistMethod(int episodeIndex,
-                                                               const Episodes& episodesOnDisc,
-                                                               const ClipMap& clips,
-                                                               const PlaylistMap& playlists)
+void CDiscDirectoryHelper::UseSinglePlaylistMethod(int episodeIndex,
+                                                   const Episodes& episodesOnDisc,
+                                                   const ClipMap& clips,
+                                                   const PlaylistMap& playlists)
 {
   // Method 3 - Some discs author the episodes as a single playlist made up of one clip per episode,
   //            with no individual episode playlists at all, so there is nothing for the play-all
-  //            playlist or group methods to point at (example Tin Man S1D1 UK BD).
+  //            playlist or group methods to point at (example Tin Man S1D1 UK BD). On others it is
+  //            one clip, and only the chapters tell the episodes apart (example Zentrix D1 UK DVD).
   //
   // Assumptions
   //   1) There is exactly one playlist at least the minimum episode duration long
-  //   2) It has one clip per episode on disc, each at least the minimum episode duration long
-  //   3) Where an episode's duration is known, it matches the duration of the clip in its position
-  //   4) The clips are in episode order
+  //   2) It has one clip per episode on disc, each at least the minimum episode duration long, or
+  //      its chapters divide it evenly into as many parts as there are episodes on disc. Failing
+  //      that, exactly one playlist is long enough for all the episodes, and has as many chapters
+  //      of the length of its last one, each of which ends an episode
+  //   3) Where an episode's duration is known, it matches the duration of the clip or part in its
+  //      position
+  //   4) The clips or parts are in episode order
 
   if (m_numSpecials > 0)
-    return; // No way of telling which clip is the special
+    return; // No way of telling which clip or part is the special
 
-  // Find the sole playlist long enough to hold the episodes
-  auto longPlaylists{playlists | std::views::values |
-                     std::views::filter([this](const PlaylistInformation& p)
-                                        { return p.duration >= m_minEpisodeDuration; })};
-  const auto it{std::ranges::begin(longPlaylists)};
-  const auto end{std::ranges::end(longPlaylists)};
-  if (it == end || std::ranges::next(it) != end)
-    return; // No playlist, or more than one, long enough to hold all the episodes
+  // The only playlist of at least the given length, or none if there are more
+  const auto findOnly{
+      [&playlists](std::chrono::milliseconds minDuration) -> const PlaylistInformation*
+      {
+        const PlaylistInformation* only{nullptr};
+        for (const auto& information : playlists | std::views::values)
+        {
+          if (information.duration < minDuration)
+            continue;
+          if (only)
+            return nullptr;
+          only = &information;
+        }
+        return only;
+      }};
 
-  const PlaylistInformation& information{*it};
-  if (information.clips.size() != m_numEpisodes)
-    return;
-
-  CLog::LogF(LOGDEBUG, "Using single playlist with episode clips method");
-
-  const EpisodeExtents episodeExtents{
-      DivideClipsIntoEpisodes(information, clips, episodesOnDisc, m_minEpisodeDuration)};
+  const PlaylistInformation* playlist{findOnly(m_minEpisodeDuration)};
+  const bool isClipPerEpisode{playlist && playlist->clips.size() == m_numEpisodes};
+  EpisodeExtents episodeExtents;
+  if (playlist)
+    episodeExtents =
+        isClipPerEpisode
+            ? DivideClipsIntoEpisodes(*playlist, clips, episodesOnDisc, m_minEpisodeDuration)
+            : DivideChaptersEvenly(*playlist, episodesOnDisc, m_minEpisodeDuration);
+  if (episodeExtents.empty() && !isClipPerEpisode)
+  {
+    playlist = findOnly(m_minEpisodeDuration * m_numEpisodes);
+    if (playlist)
+      episodeExtents = DivideChaptersByEndings(*playlist, episodesOnDisc, m_minEpisodeDuration);
+  }
   if (episodeExtents.empty())
     return;
+
+  const PlaylistInformation& information{*playlist};
+
+  CLog::LogF(LOGDEBUG, "Using single playlist with episode {} method",
+             isClipPerEpisode ? "clips" : "chapters");
 
   // Save the candidate episode. Only one entry can be stored, as m_candidatePlaylists is keyed on
   // playlist and every episode here shares the same playlist. When all episodes are wanted, the
@@ -1916,8 +2082,8 @@ void CDiscDirectoryHelper::FindCandidatePlaylists(const Episodes& episodesOnDisc
   //     There are some discs where there are extras that are longer than the episode itself, in this case
   //     we look for the playlist with a common starting number (eg. 1, 800 etc..)
   //
-  // 3) Using a single playlist that holds every episode as a clip, where the disc has no individual
-  //    episode playlists at all.
+  // 3) Using a single playlist that holds every episode as a clip, or as a run of chapters, where
+  //    the disc has no individual episode playlists at all.
 
   if (m_allEpisodes == AllEpisodes::ALL)
     CLog::LogF(LOGDEBUG, "Looking for all episodes on disc");
@@ -1938,7 +2104,7 @@ void CDiscDirectoryHelper::FindCandidatePlaylists(const Episodes& episodesOnDisc
     UseGroupsWithMultiplesMethod(episodeIndex, episodesOnDisc, playlists);
 
   if (m_candidatePlaylists.empty() && m_numEpisodes > 1 && m_isSpecial == IsSpecial::EPISODE)
-    UseSingleEpisodeClipsPlaylistMethod(episodeIndex, episodesOnDisc, clips, playlists);
+    UseSinglePlaylistMethod(episodeIndex, episodesOnDisc, clips, playlists);
 
   // Now deal with the possibility there may be more than one playlist (per episode)
   // For this, see which is closest in duration to the desired episode duration (from the scraper)
@@ -4449,6 +4615,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
       }
 
       // Use simple menu dialog to select playlist
+      bool offerMenu{forPlayback};
       while (true)
       {
         // Episodes are shown by duration descending
@@ -4456,7 +4623,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
             item.GetVideoContentType() == VideoDbContentType::TVSHOWS)
           sourceItems.Sort(SortBy::TIME, SortOrder::DESCENDING);
 
-        if (!forPlayback)
+        if (!offerMenu)
         {
           for (int i = sourceItems.Size() - 1; i >= 0; --i)
           {
@@ -4478,6 +4645,9 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
         // Folder selected - retrieve all titles within it
         if (!GetItems(sourceItems, selectedItem.GetDynPath(), silent))
           return false;
+
+        // The disc's menu is offered in the first list only
+        offerMenu = false;
       }
     }
   }

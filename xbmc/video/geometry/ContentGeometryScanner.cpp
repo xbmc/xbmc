@@ -53,10 +53,12 @@ std::optional<FileIdentity> MeasurableIdentity(const CFileItem& item)
   return identity;
 }
 
-std::optional<ContentGeometryRecord> MeasureContentGeometry(const CFileItem& item,
-                                                            const FileIdentity& identity,
-                                                            SamplingDepth depth,
-                                                            const std::function<bool()>& cancelled)
+std::optional<ContentGeometryRecord> MeasureContentGeometry(
+    const CFileItem& item,
+    const FileIdentity& identity,
+    SamplingDepth depth,
+    const std::function<bool()>& cancelled,
+    const std::optional<ContentGeometryRecord>& stored)
 {
   const SampledGeometry scan{CVideoFileGeometry::ExtractContentGeometry(
       item, ContentGeometrySamplingFromSettings(depth), ContentGeometryCombiningFromSettings(),
@@ -65,11 +67,13 @@ std::optional<ContentGeometryRecord> MeasureContentGeometry(const CFileItem& ite
   if (scan.cancelled || (cancelled && cancelled()))
     return std::nullopt;
 
-  const ContentGeometryRecord record{MakeContentGeometryRecord(scan, identity)};
+  const ContentGeometryRecord record{MakeContentGeometryRecord(scan, identity, stored)};
 
   // A scan that read nothing still produces a record, so the file is not measured again.
-  CLog::LogF(LOGDEBUG, "measured content geometry of {}: {}", CURL::GetRedacted(item.GetDynPath()),
-             record.HasReading() ? EncodeContentAspects(record.aspects) : "no reading");
+  CLog::LogF(LOGDEBUG, "measured content geometry of {}: {}{}",
+             CURL::GetRedacted(item.GetDynPath()),
+             record.HasReading() ? EncodeContentAspects(record.aspects) : "no reading",
+             record.HasReading() && !scan.succeeded ? ", kept as the file could not be read" : "");
 
   return record;
 }
@@ -119,14 +123,15 @@ void MeasureContentGeometryBeforePlayback(const CFileItem& item,
   if (db.GetVideoSettings(item, settings) && settings.m_declaredAspect > 0.0f)
     return;
 
-  if (!NeedsContentGeometry(db.GetStoredContentGeometry(target->idFile), target->identity))
+  const std::optional<ContentGeometryRecord> stored{db.GetStoredContentGeometry(target->idFile)};
+  if (!NeedsContentGeometry(stored, target->identity))
     return;
 
   CLog::LogF(LOGDEBUG, "measuring content geometry before playback of {}",
              CURL::GetRedacted(item.GetDynPath()));
 
   const std::optional<ContentGeometryRecord> record{
-      MeasureContentGeometry(item, target->identity, SamplingDepth::Normal, cancelled)};
+      MeasureContentGeometry(item, target->identity, SamplingDepth::Normal, cancelled, stored)};
   if (record)
     db.SetContentGeometry(target->idFile, *record);
 }

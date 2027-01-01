@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,8 @@ CCPUInfoAndroid::CCPUInfoAndroid()
 // on.
 int CCPUInfoAndroid::GetUsedPercentage()
 {
+  std::unique_lock lock(m_usageSection);
+
   if (!m_nextUsedReadTime.IsTimePast())
     return m_lastUsedPercentage;
 

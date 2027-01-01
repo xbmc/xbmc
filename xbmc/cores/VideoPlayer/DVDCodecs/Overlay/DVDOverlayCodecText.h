@@ -10,6 +10,7 @@
 
 #include "DVDOverlayCodec.h"
 #include "DVDStreamInfo.h"
+#include "DVDSubtitles/DVDSubtitleTagSami.h"
 #include "DVDSubtitles/SubtitlesAdapter.h"
 
 extern "C"
@@ -34,6 +35,7 @@ public:
   void PostProcess(std::string& text) override;
 
 private:
+  CDVDSubtitleTagSami m_tagConv;
   std::shared_ptr<CDVDOverlay> m_pOverlay;
   CDVDStreamInfo m_hints;
   int m_prevSubId{-1};

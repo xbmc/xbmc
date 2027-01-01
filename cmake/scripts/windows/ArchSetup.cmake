@@ -1,6 +1,11 @@
 # Minimum SDK version required to build
 set(VS_MINIMUM_BUILD_SDK_VERSION 10.0.22621.0)
 
+if(CMAKE_GENERATOR STREQUAL "Ninja" AND NOT CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION)
+  # vcvarsall selects the SDK and includes a trailing backslash in WindowsSDKVersion.
+  string(REGEX MATCH "^[0-9.]+" CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION "$ENV{WindowsSDKVersion}")
+endif()
+
 if(CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION VERSION_LESS VS_MINIMUM_BUILD_SDK_VERSION)
   message(FATAL_ERROR "Detected Windows SDK version is ${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}.\n"
     "Windows SDK ${VS_MINIMUM_BUILD_SDK_VERSION} or higher is required.\n"
@@ -84,6 +89,8 @@ if(CMAKE_GENERATOR MATCHES "Visual Studio")
   endif()
 
   set(CMAKE_CXX_FLAGS "/permissive- ${MP_FLAG} ${CMAKE_CXX_FLAGS}")
+elseif(CMAKE_GENERATOR STREQUAL "Ninja")
+  set(CMAKE_CXX_FLAGS "/permissive- ${CMAKE_CXX_FLAGS}")
 endif()
 
 # Google Test needs to use shared version of runtime libraries

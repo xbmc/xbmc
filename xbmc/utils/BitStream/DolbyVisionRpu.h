@@ -20,7 +20,8 @@ namespace KODI::UTILS::DOLBYVISION
 {
 /*!
  * \brief Converts the RPU exported by FFmpeg (AV_FRAME_DATA_DOVI_RPU_BUFFER), which lacks the NAL
- * header and still contains emulation prevention bytes.
+ * header and still contains emulation prevention bytes. The reserved bits of ext_mapping_idc are
+ * cleared.
  */
 std::vector<uint8_t> HevcRpuToNal(const uint8_t* data, size_t size);
 

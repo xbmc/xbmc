@@ -83,10 +83,10 @@ protected:
         m_savedTimeCorrection;
   }
 
-  bool InsertTag(int64_t start, int64_t end) const
+  bool InsertTag(int64_t start, int64_t end, int epgId = EPG_ID) const
   {
     return m_database->ExecuteQuery(StringUtils::Format(
-        "REPLACE INTO epgtags (idEpg, iStartTime, iEndTime) VALUES ({}, {}, {});", EPG_ID, start,
+        "REPLACE INTO epgtags (idEpg, iStartTime, iEndTime) VALUES ({}, {}, {});", epgId, start,
         end));
   }
 
@@ -98,9 +98,9 @@ protected:
            m_database->CommitDeleteQueries();
   }
 
-  bool HasTagAt(int64_t start) const
+  bool HasTagAt(int64_t start, int epgId = EPG_ID) const
   {
-    return m_database->GetEpgTagByStartTime(EPG_ID, CDateTime::FromSecondsSinceEpoch(start)) !=
+    return m_database->GetEpgTagByStartTime(epgId, CDateTime::FromSecondsSinceEpoch(start)) !=
            nullptr;
   }
 
@@ -242,6 +242,86 @@ TEST_F(TestEpgDatabase, ADeleteByRangeRemovesATagEndingAtTheMinimumEndTime)
 
   EXPECT_FALSE(HasTagAt(START - 3600));
   EXPECT_FALSE(HasTagAt(START));
+}
+
+/*!
+ Outdated tags are deleted for all EPGs at once; a tag ending exactly at the given time stays.
+ */
+TEST_F(TestEpgDatabase, ADeleteByEndTimeRemovesTheOutdatedTagsOfAllEpgs)
+{
+  constexpr int OTHER_EPG_ID = EPG_ID + 1;
+
+  ASSERT_TRUE(InsertTag(START - 7200, START - 3600));
+  ASSERT_TRUE(InsertTag(START - 3600, START));
+  ASSERT_TRUE(InsertTag(START - 7200, START - 1, OTHER_EPG_ID));
+  ASSERT_TRUE(InsertTag(START, END, OTHER_EPG_ID));
+
+  ASSERT_TRUE(m_database->DeleteEpgTags(CDateTime::FromSecondsSinceEpoch(START)));
+
+  EXPECT_FALSE(HasTagAt(START - 7200));
+  EXPECT_TRUE(HasTagAt(START - 3600));
+  EXPECT_TRUE(HasTagAt(START));
+  EXPECT_FALSE(HasTagAt(START - 7200, OTHER_EPG_ID));
+  EXPECT_TRUE(HasTagAt(START, OTHER_EPG_ID));
+}
+
+/*!
+ The delete works in slices of the end time; none may be left out, also not after a gap.
+ */
+TEST_F(TestEpgDatabase, ADeleteByEndTimeRemovesOutdatedTagsOfManyDays)
+{
+  constexpr int64_t HOUR = 3600;
+  constexpr int HOURS = 72;
+
+  for (int hour = 1; hour <= HOURS; ++hour)
+    ASSERT_TRUE(InsertTag(START - hour * HOUR, START - (hour - 1) * HOUR));
+  ASSERT_TRUE(InsertTag(START - 1000 * HOUR, START - 999 * HOUR));
+
+  ASSERT_TRUE(m_database->DeleteEpgTags(CDateTime::FromSecondsSinceEpoch(START)));
+
+  EXPECT_FALSE(HasTagAt(START - 1000 * HOUR));
+  for (int hour = 2; hour <= HOURS; ++hour)
+    EXPECT_FALSE(HasTagAt(START - hour * HOUR)) << hour;
+  EXPECT_TRUE(HasTagAt(START - HOUR)); // ends exactly at the given time
+  EXPECT_TRUE(HasTagAt(START));
+}
+
+/*!
+ A stop is noticed between two slices; the next delete removes the rest.
+ */
+TEST_F(TestEpgDatabase, ADeleteByEndTimeCanBeStoppedAndContinued)
+{
+  constexpr int64_t DAY = 24 * 3600;
+
+  ASSERT_TRUE(InsertTag(START - 3 * DAY, START - 3 * DAY + 1800));
+  ASSERT_TRUE(InsertTag(START - 2 * DAY, START - 2 * DAY + 1800));
+
+  const CDateTime maxEndTime{CDateTime::FromSecondsSinceEpoch(START)};
+  int calls = 0;
+  EXPECT_FALSE(m_database->DeleteEpgTags(maxEndTime, [&calls] { return ++calls > 1; }));
+
+  EXPECT_FALSE(HasTagAt(START - 3 * DAY));
+  EXPECT_TRUE(HasTagAt(START - 2 * DAY));
+
+  EXPECT_TRUE(m_database->DeleteEpgTags(maxEndTime, [] { return false; }));
+
+  EXPECT_FALSE(HasTagAt(START - 2 * DAY));
+  EXPECT_TRUE(HasTagAt(START));
+}
+
+/*!
+ An empty table is not an error, but a failed query is.
+ */
+TEST_F(TestEpgDatabase, ADeleteByEndTimeSucceedsWithoutTags)
+{
+  ASSERT_TRUE(m_database->ExecuteQuery("DELETE FROM epgtags;"));
+  EXPECT_TRUE(m_database->DeleteEpgTags(CDateTime::FromSecondsSinceEpoch(START)));
+}
+
+TEST_F(TestEpgDatabase, ADeleteByEndTimeFailsWithoutAConnection)
+{
+  m_database->Close();
+  EXPECT_FALSE(m_database->DeleteEpgTags(CDateTime::FromSecondsSinceEpoch(START)));
 }
 
 /*!

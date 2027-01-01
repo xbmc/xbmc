@@ -10,13 +10,18 @@
 
 #include "ServiceBroker.h"
 #include "filesystem/Directory.h"
+#include "jobs/JobManager.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "threads/CriticalSection.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
 #include "platform/android/activity/XBMCApp.h"
+
+#include <mutex>
+#include <utility>
 
 #include <androidjni/Context.h>
 #include <androidjni/Environment.h>
@@ -30,9 +35,17 @@ std::unique_ptr<IStorageProvider> IStorageProvider::CreateInstance()
   return std::make_unique<CAndroidStorageProvider>();
 }
 
-CAndroidStorageProvider::CAndroidStorageProvider()
+struct CAndroidStorageProvider::DriveCheck
 {
-  PumpDriveChangeEvents(NULL);
+  CCriticalSection section;
+  bool running{false};
+  std::vector<CMediaSource> drives;
+};
+
+CAndroidStorageProvider::CAndroidStorageProvider() : m_driveCheck(std::make_shared<DriveCheck>())
+{
+  ListRemovableDrives(m_removableDrives);
+  m_driveCheck->drives = m_removableDrives;
 }
 
 void CAndroidStorageProvider::GetLocalDrives(std::vector<CMediaSource>& localDrives)
@@ -56,6 +69,11 @@ void CAndroidStorageProvider::GetLocalDrives(std::vector<CMediaSource>& localDri
 }
 
 void CAndroidStorageProvider::GetRemovableDrives(std::vector<CMediaSource>& removableDrives)
+{
+  ListRemovableDrives(removableDrives);
+}
+
+void CAndroidStorageProvider::ListRemovableDrives(std::vector<CMediaSource>& removableDrives)
 {
   bool inError = false;
 
@@ -183,10 +201,26 @@ std::vector<std::string> CAndroidStorageProvider::GetDiskUsage()
 
 bool CAndroidStorageProvider::PumpDriveChangeEvents(IStorageEventsCallback *callback)
 {
-  std::vector<CMediaSource> drives;
-  GetRemovableDrives(drives);
-  bool changed = m_removableDrives != drives;
-  m_removableDrives = std::move(drives);
+  // Android can take several milliseconds to list the drives, too long for the GUI thread, so a
+  // job lists them and the next call compares its answer
+  std::unique_lock lock(m_driveCheck->section);
+  const bool changed = m_removableDrives != m_driveCheck->drives;
+  m_removableDrives = m_driveCheck->drives;
+
+  if (!m_driveCheck->running)
+  {
+    m_driveCheck->running = true;
+    CServiceBroker::GetJobManager()->Submit(
+        [check = m_driveCheck]
+        {
+          std::vector<CMediaSource> drives;
+          ListRemovableDrives(drives);
+          std::unique_lock lock(check->section);
+          check->drives = std::move(drives);
+          check->running = false;
+        },
+        CJob::PRIORITY_DEDICATED);
+  }
   return changed;
 }
 

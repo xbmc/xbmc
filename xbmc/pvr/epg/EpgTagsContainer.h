@@ -77,7 +77,8 @@ public:
   void Clear();
 
   /*!
-   * @brief Remove all entries which were finished before the given time.
+   * @brief Remove all entries which were finished before the given time. This does not remove them
+   *        from the database, see CPVREpgDatabase::DeleteEpgTags.
    * @param time Delete entries with an end time before this time.
    */
   void Cleanup(const CDateTime& time);

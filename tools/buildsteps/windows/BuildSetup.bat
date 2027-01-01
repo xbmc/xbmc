@@ -110,7 +110,17 @@ IF DEFINED BUILDDIR (
   SET ghprbActualCommitDescription=
   SET ghprbPullLink=
 
-  cmake.exe -G "%cmakeGenerator%" -A %cmakeArch% -T host=x64 %cmakeProps% %base_dir%
+  rem UWP packaging and ARM64 cross-builds need the Visual Studio generator.
+  IF DEFINED JENKINS_URL IF "%TARGET_PLATFORM%"=="x64" SET cmakeGenerator=Ninja
+  IF DEFINED JENKINS_URL IF "%TARGET_PLATFORM%"=="x86" SET cmakeGenerator=Ninja
+  SET buildParallel=--parallel
+  IF "%cmakeGenerator%"=="Ninja" (
+    IF DEFINED MAXTHREADS SET buildParallel=--parallel %MAXTHREADS%
+    cmake.exe -G Ninja -DCMAKE_BUILD_TYPE=%buildconfig% ^
+      "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY:PATH=%BUILDDIR%\%buildconfig%" "%base_dir%"
+  ) ELSE (
+    cmake.exe -G "%cmakeGenerator%" -A %cmakeArch% -T host=x64 %cmakeProps% %base_dir%
+  )
   SET configureresult=%errorlevel%
   IF NOT "%configureresult%"=="0" (
     set DIETEXT="%APP_NAME%.EXE failed to configure! (cmake returned %configureresult%)"
@@ -118,7 +128,7 @@ IF DEFINED BUILDDIR (
     goto DIE
   )
 
-  cmake.exe --build . --config "%buildconfig%" --parallel
+  cmake.exe --build . --config "%buildconfig%" %buildParallel%
   SET buildresult=%errorlevel%
   CALL :CCACHE_REPORT
   IF NOT "%buildresult%"=="0" (

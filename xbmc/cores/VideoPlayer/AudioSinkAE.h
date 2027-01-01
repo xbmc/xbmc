@@ -37,6 +37,7 @@ public:
   void Pause();
   void Hold();
   void Resume();
+  bool IsPaused();
   bool Create(const DVDAudioFrame &audioframe, AVCodecID codec, bool needresampler);
   bool IsValidFormat(const DVDAudioFrame &audioframe);
   //! \brief Whether the engine reconfigured the sink for this stream, ie. the format on

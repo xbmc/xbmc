@@ -45,6 +45,9 @@ if(DEPENDS_DIR)
   list(APPEND CMAKE_PREFIX_PATH ${DEPENDS_DIR})
 endif()
 
+# C++20 module scanning slows down MSVC considerably. Whilst we dont use modules, disable globally
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 # Variable to indicate if the project is targeting a Multi Config Generator (VS/Xcode primarily)
 get_property(_multiconfig_generator GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(_multiconfig_generator)

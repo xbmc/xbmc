@@ -136,6 +136,21 @@ typedef struct SScanSettings
      */
     void DeferMovieExtras() { m_deferMovieExtras = true; }
 
+    /*! \brief The paths of the videos RetrieveVideoInfo() added, or added again to their movie */
+    std::vector<std::string> GetAddedPaths() const
+    {
+      std::vector<std::string> paths;
+      for (const auto& item : m_summary.added)
+        paths.emplace_back(item.path);
+      return paths;
+    }
+
+    /*! \brief Read the details of this movie again, which is still in the library and stays on its
+     file, whatever playlist its nfo names. For one that shares its disc with another movie, as the
+     disc can be taken for either.
+     */
+    void RefreshInPlace(int dbId) { m_movieInPlace = dbId; }
+
     /*! \brief Look the videos up with these scrapers, as CVideoDatabase::GetScraperForPath()
      cached them, so that the details already read with them are read from their cache.
      */
@@ -148,6 +163,11 @@ typedef struct SScanSettings
      for them.
      */
     void LookUpBy(const ADDON::CScraper::UniqueIDs& uniqueIDs) { m_uniqueIDs = uniqueIDs; }
+
+    /*! \brief Use the url RetrieveVideoInfo() is given for a movie rather than an id in its name,
+     as a search has found it, or the user has chosen it there.
+     */
+    void PreferUrl() { m_preferUrl = true; }
 
     /*! \brief Add the extras of a refreshed movie: those its discs name, and those of the extras
      folders beside it, which a scan finds as it lists the movie's folders.
@@ -172,6 +192,13 @@ typedef struct SScanSettings
     static bool UpdateSetInTag(CVideoInfoTag& tag);
 
     static std::string GetMovieSetInfoFolder(const std::string& setTitle);
+
+    /*! \brief Read the streamdetails of a stack of blurays that have their playlists chosen, as a
+     scan does: those of the first and its external subtitles, with the duration of all.
+     \param item the stack, which is given the streamdetails
+     \return true if every part of it could be read
+     */
+    static bool ReadBlurayStack(CFileItem& item);
 
   protected:
     virtual void Process();
@@ -417,8 +444,14 @@ typedef struct SScanSettings
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
 
+    //! The movie given to RefreshInPlace()
+    int m_movieInPlace{-1};
+
     //! The ids RetrieveVideoInfo() looks movies and tv shows up by, where it would otherwise search
     ADDON::CScraper::UniqueIDs m_uniqueIDs;
+
+    //! Whether an id in a movie's name comes after the url RetrieveVideoInfo() is given
+    bool m_preferUrl{false};
 
     //! Whether the folder a movie is in names it (the scraper's "movies are in separate folders")
     bool m_useFolderNames{false};

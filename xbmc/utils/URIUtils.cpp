@@ -28,6 +28,8 @@
 #include "platform/win32/CharsetConverter.h"
 #endif
 #include "pvr/channels/PVRChannelsPath.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/log.h"
@@ -735,13 +737,13 @@ bool URIUtils::GetParentPath(const std::string& strPath, std::string& strParent)
   return true;
 }
 
-std::string URIUtils::GetBasePath(const std::string& strPath)
+std::string URIUtils::GetContainingFolder(const std::string& strPath)
 {
   if (IsStack(strPath))
     return CStackDirectory::GetBasePath(strPath);
 
   std::string basepath{strPath};
-  if (IsBDFile(strPath) || IsDVDFile(strPath))
+  if ((IsBDFile(strPath) || IsDVDFile(strPath)) && IsDiscPath(GetDirectory(strPath)))
     basepath = GetDiscBasePath(strPath);
 
 #ifdef HAVE_LIBBLURAY
@@ -755,12 +757,16 @@ std::string URIUtils::GetBasePath(const std::string& strPath)
       basepath = hostname;
   }
 
-  basepath = GetDirectory(basepath);
+  return GetDirectory(basepath);
+}
 
-  basepath =
-      CUtil::RemoveTrailingPartNumberSegmentFromPath(basepath, CUtil::PreserveFileName::REMOVE);
+std::string URIUtils::GetBasePath(const std::string& strPath)
+{
+  const std::string folder{GetContainingFolder(strPath)};
+  if (IsStack(strPath))
+    return folder;
 
-  return basepath;
+  return CUtil::RemoveTrailingPartNumberSegmentFromPath(folder, CUtil::PreserveFileName::REMOVE);
 }
 
 bool URIUtils::IsDiscPath(const std::string& path)
@@ -958,14 +964,28 @@ bool URIUtils::CompareDiscPaths(const std::string& path1, const std::string& pat
   return PathEquals(base1, base2, true, true);
 }
 
+namespace
+{
+//! Adds the GUI language's word for a disc to an expression of the advanced settings, which has the
+//! English one
+std::string AddLocalizedDisc(std::string regex)
+{
+  const std::string disc{
+      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Localize(427)};
+  if (!disc.empty())
+    StringUtils::Replace(regex, "dis[ck]", "dis[ck]|\\Q" + disc + "\\E");
+  return regex;
+}
+} // unnamed namespace
+
 std::string URIUtils::GetTitleTrailingPartNumberRegex()
 {
-  return m_advancedSettings->m_titleTrailingPartNumberRegExp;
+  return AddLocalizedDisc(m_advancedSettings->m_titleTrailingPartNumberRegExp);
 }
 
 std::string URIUtils::GetTrailingPartNumberRegex()
 {
-  return m_advancedSettings->m_trailingPartNumberRegExp;
+  return AddLocalizedDisc(m_advancedSettings->m_trailingPartNumberRegExp);
 }
 
 std::string URLEncodePath(const std::string& strPath)
@@ -1269,7 +1289,7 @@ bool URIUtils::IsHostOnLAN(const std::string& host, LanCheckMode lanCheckMode)
         return true;
     }
     // check if we are on the local subnet
-    if (!CServiceBroker::GetNetwork().GetFirstConnectedInterface())
+    if (!CServiceBroker::GetNetwork().IsConnected())
       return false;
 
     if (CServiceBroker::GetNetwork().HasInterfaceForIP(address))

@@ -20,10 +20,10 @@
 
 namespace XFILE
 {
-/*! \brief HTTP(S) file backed by the browser's XMLHttpRequest.
+/*! \brief HTTP(S) file backed by the browser's fetch().
  *
  * Used by the WASM build when no BSD sockets are available, so libcurl cannot
- * connect. Requests are synchronous XHRs issued from the calling pthread; the
+ * connect. The browser thread issues the requests while the calling thread waits; the
  * browser handles TLS, CORS (with the dev proxy in tools/wasm/dev_proxy_pre.js),
  * redirects and cookies. GET bodies are read through ranged windows so seeking in a
  * large file does not download all of it.
@@ -56,8 +56,7 @@ public:
   bool Get(const std::string& url, std::string& body);
   bool Post(const std::string& url, const std::string& postData, std::string& body);
   bool IsInternet();
-  // A synchronous XHR cannot be aborted from another thread; Cancel() fails the
-  // requests that follow.
+  // Cancel() fails the requests that follow; one in progress is completed.
   void Cancel() { m_cancelled = true; }
   void Reset() { m_cancelled = false; }
 

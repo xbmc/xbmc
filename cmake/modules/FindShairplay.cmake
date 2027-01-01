@@ -5,7 +5,7 @@
 #
 # This will define the following target:
 #
-#   Shairplay::Shairplay - The Shairplay library
+#   ${APP_NAME_LC}::Shairplay - The Shairplay library
 
 if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
 
@@ -25,7 +25,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   if(SHAIRPLAY_FOUND)
     include(CheckCSourceCompiles)
     set(CMAKE_REQUIRED_INCLUDES ${SHAIRPLAY_INCLUDE_DIR})
-    set(CMAKE_REQUIRED_LIBRARIES ${SHAIRPLAY_LIBRARIES})
+    set(CMAKE_REQUIRED_LIBRARIES ${SHAIRPLAY_LIBRARY})
     check_c_source_compiles("#include <shairplay/raop.h>
 
                              int main()

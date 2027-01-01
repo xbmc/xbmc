@@ -42,7 +42,8 @@ public:
   const char *GetType() const override { return "VideoLibraryRefreshingJob"; }
   bool Equals(const CJob* job) const override;
 
-  //! Whether the refresh failed after the item was taken out of the library to be added again
+  //! Whether the refresh failed after the item was taken out of the library to be added again, or
+  //! may have been changed there
   bool RemovedItem() const { return m_removedItem; }
 
 protected:
@@ -50,9 +51,18 @@ protected:
   bool Work(CVideoDatabase &db) override;
 
 private:
+  /*!
+   \brief Refresh a movie by its default version, which it's removed with and added again on.
+   Another one may have been made that since the item was read.
+   \return Whether that is another file than the one looked up so far
+   */
+  bool UseDefaultVersion(CVideoDatabase& db);
+
   std::shared_ptr<CFileItem> m_item;
   //! The item looked up and scanned, which receives the results in m_item
   std::shared_ptr<CFileItem> m_scanItem;
+  //! The path asked for, as the other two change while the job runs and others compare it
+  const std::string m_path;
   bool m_forceRefresh;
   bool m_refreshAll;
   bool m_ignoreNfo;

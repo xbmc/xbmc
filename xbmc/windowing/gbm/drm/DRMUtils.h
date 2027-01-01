@@ -43,6 +43,7 @@ struct drm_fb
   struct gbm_bo* bo = nullptr;
   uint32_t fb_id;
   uint32_t format;
+  drm_fb* next = nullptr;
 };
 
 struct outputformat
@@ -100,9 +101,14 @@ public:
     return std::exchange(m_outFenceFd, fd);
   }
 
+  /**
+   * @brief Whether the last rendered frame failed to reach the screen. Clears the state.
+   */
+  bool TakeFlipFailed() { return std::exchange(m_flipFailed, false); }
+
 protected:
   bool OpenDrm(bool needConnector);
-  drm_fb* DrmFbGetFromBo(struct gbm_bo* bo);
+  drm_fb* DrmFbGetFromBo(struct gbm_bo* bo, CDRMPlane* opaquePlane = nullptr);
 
   int m_fd{-1};
   CDRMConnector* m_connector{nullptr};
@@ -120,6 +126,7 @@ protected:
   int m_inFenceFd{-1};
   int m_outFenceFd{-1};
   std::atomic<bool> m_lastFlipNonBlocking{false};
+  bool m_flipFailed{false};
 
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 
@@ -131,6 +138,7 @@ private:
   bool RestoreOriginalMode();
   RESOLUTION_INFO GetResolutionInfo(drmModeModeInfoPtr mode);
   void PrintDrmDeviceInfo(drmDevicePtr device);
+  uint32_t GetOpaqueFormat(struct gbm_bo* bo, CDRMPlane* plane);
 
   int m_renderFd{-1};
   const char* m_renderDevicePath{nullptr};
@@ -145,6 +153,14 @@ private:
                                                 {DRM_FORMAT_XRGB8888, 8, 0, false, {}},
                                                 {DRM_FORMAT_ARGB2101010, 10, 2, false, {}},
                                                 {DRM_FORMAT_XRGB2101010, 10, 0, false, {}}};
+
+  struct
+  {
+    uint32_t format{DRM_FORMAT_INVALID};
+    uint64_t modifier{DRM_FORMAT_MOD_INVALID};
+    uint32_t planeId{0};
+    uint32_t opaque{DRM_FORMAT_INVALID};
+  } m_opaqueFormat;
 };
 
 } // namespace GBM

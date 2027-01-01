@@ -66,8 +66,8 @@ public:
   void OnFlush();
 
   //! \brief Read one decoded picture, on the video output thread, and return the shape in
-  //! force for it. Reads only at normal \p speed. Empty leaves the stored measurement in
-  //! charge.
+  //! force for it. Reads nothing while \p speed is fast forward or rewind. Empty leaves the
+  //! stored measurement in charge.
   CRectInt OnPicture(const VideoPicture& picture, const CDVDStreamInfo& hints, int speed);
 
   //! \brief One line of state for the player's debug overlay. Safe from any thread.

@@ -85,6 +85,13 @@ private:
   CWinSystemBase* m_previous;
   KODI::GUILIB::TEST::CTestWinSystem m_winSystem;
 };
+
+//! \brief Lets the test call the hook a skin load runs
+class CLoadableProgressBar : public CGUIDialogExtendedProgressBar
+{
+public:
+  using CGUIDialogExtendedProgressBar::OnWindowLoaded;
+};
 } // unnamed namespace
 
 TEST(TestGUIDialogExtendedProgressBar, GetHandleDoesNotWaitForTheGUIThread)
@@ -123,4 +130,28 @@ TEST(TestGUIDialogExtendedProgressBar, GetHandleDoesNotWaitForTheGUIThread)
   EXPECT_EQ(static_cast<uint32_t>(TMSG_GUI_DIALOG_OPEN), target.m_messages.front().dwMessage);
   EXPECT_EQ(WINDOW_DIALOG_EXT_PROGRESS, target.m_messages.front().param1);
   EXPECT_EQ(nullptr, target.m_messages.front().lpVoid);
+}
+
+TEST(TestGUIDialogExtendedProgressBar, SkinLoadOpensTheDialogOnlyForHandlesInUse)
+{
+  CRecordingTarget target;
+  CScopedMessenger messenger;
+  messenger.Get().RegisterReceiver(&target);
+
+  CLoadableProgressBar dialog;
+  CGUIDialogProgressBarHandle* handle{dialog.GetHandle("title")};
+  messenger.Get().ProcessMessages();
+  target.m_messages.clear();
+
+  dialog.OnWindowLoaded();
+  messenger.Get().ProcessMessages();
+  ASSERT_EQ(1u, target.m_messages.size());
+  EXPECT_EQ(static_cast<uint32_t>(TMSG_GUI_DIALOG_OPEN), target.m_messages.front().dwMessage);
+  EXPECT_EQ(WINDOW_DIALOG_EXT_PROGRESS, target.m_messages.front().param1);
+
+  target.m_messages.clear();
+  handle->MarkFinished();
+  dialog.OnWindowLoaded();
+  messenger.Get().ProcessMessages();
+  EXPECT_TRUE(target.m_messages.empty());
 }

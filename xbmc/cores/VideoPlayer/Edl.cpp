@@ -68,7 +68,8 @@ bool CEdl::ReadEditDecisionLists(const CFileItem& fileItem,
   // applied to any edits found by the file-based parsers
   CEdlParserResult multiEpisodeResult;
   CMultipleEpisodeEdlParser multiEpParser;
-  if (URIUtils::IsLocalOrLAN(fileItem.GetDynPath()) && multiEpParser.CanParse(fileItem))
+  m_areEpisodesCut = URIUtils::IsLocalOrLAN(fileItem.GetDynPath());
+  if (m_areEpisodesCut && multiEpParser.CanParse(fileItem))
     multiEpisodeResult = multiEpParser.Parse(fileItem, fps, duration);
 
   for (const auto& parser : CEdlParserFactory::GetEdlParsersForItem(fileItem))

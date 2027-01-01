@@ -90,8 +90,6 @@
 
 #define CONTROL_LABELFILES          12
 
-#define PLUGIN_REFRESH_DELAY 200
-
 using namespace ADDON;
 using namespace KODI;
 using namespace KODI::MESSAGING;
@@ -584,20 +582,21 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
         if (message.GetParam1() != message.GetParam2() || replacing)
           m_startDirectory = returning ? dir : GetRootPath();
       }
-      if (message.GetParam2() == PLUGIN_REFRESH_DELAY)
-      {
-        Refresh();
-        SetInitialVisibility();
-        RestoreControlStates();
-        SetInitialVisibility();
-        return true;
-      }
 
       // Prevent the default CGUIWindow::OnMessage handler from running
       // (which would call OnInitWindow -> Update -> GetDirectory) when the
       // application is already shutting down.
       if (g_application.IsStopping())
         return true;
+    }
+    break;
+    case GUI_MSG_PLUGIN_REFRESH:
+    {
+      Refresh();
+      SetInitialVisibility();
+      RestoreControlStates();
+      SetInitialVisibility();
+      return true;
     }
     break;
   }
@@ -1751,7 +1750,7 @@ void CGUIMediaWindow::OnDeleteItem(int iItem)
       return;
   }
 
-  if (!CFileUtils::DeleteItemWithConfirm(item))
+  if (!CUtil::SupportsDeleteAndRename(item->GetPath()) || !CFileUtils::DeleteItemWithConfirm(item))
     return;
 
   Refresh(true);
@@ -1797,7 +1796,7 @@ void CGUIMediaWindow::OnInitWindow()
   }
   else
   {
-    CGUIMessage msg(GUI_MSG_WINDOW_INIT, 0, 0, WINDOW_INVALID, PLUGIN_REFRESH_DELAY);
+    CGUIMessage msg(GUI_MSG_PLUGIN_REFRESH, 0, 0);
     CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg, GetID());
   }
 

@@ -21,6 +21,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -43,6 +44,17 @@ public:
   CNfsContext(const CNfsContext&) = delete;
   CNfsContext& operator=(const CNfsContext&) = delete;
 
+  // Whether a call that gave this result has failed as the server didn't answer it, with libnfs 6.0
+  // and later. Called under the same lock as the call.
+  bool IsUnanswered(ssize_t result) const;
+
+  // Whether to make a call again that gave this result, as the server didn't answer it and the
+  // thread has a CWaitForServer. Gives up the lock for a second first.
+  bool CallAgain(std::unique_lock<CNfsContext>& lock, ssize_t result);
+
+  // Also has libnfs connect again if a call timed out, as the connection can be dead without notice.
+  void unlock();
+
   struct nfs_context* GetNfsContext() const { return m_pNfsContext; }
   const std::string& GetConnectedIp() const { return m_resolvedHostName; }
   const std::string& GetConnectedExport() const { return m_exportPath; }
@@ -50,10 +62,20 @@ public:
   uint64_t GetMaxWriteChunkSize() const { return m_writeChunkSize; }
   int GetNfsVersion() const { return m_nfsVersion; }
 
+  // Has libnfs connect again and send the calls in flight again, for a connection that can be dead
+  // without notice, as when a router has dropped it. Returns false while it still connects. Called
+  // with the context lock held.
+  bool Reconnect();
+
   // The keep alive list may only be changed while holding the context lock.
   //adds the filehandle to the keep alive list or resets
   //the timeout for this filehandle if already in list
-  void resetKeepAlive(struct nfsfh* pFileHandle);
+  //answeredAt: when the connection last worked, if the read this follows got data. A connection isn't
+  //kept for reads that fail
+  void resetKeepAlive(
+      struct nfsfh* pFileHandle,
+      std::optional<std::chrono::time_point<std::chrono::steady_clock>> answeredAt,
+      std::chrono::time_point<std::chrono::steady_clock> now = std::chrono::steady_clock::now());
   //removes file handle from keep alive list
   void removeFromKeepAliveList(struct nfsfh* pFileHandle);
 
@@ -71,6 +93,9 @@ private:
   void Touch(std::chrono::time_point<std::chrono::steady_clock> now);
   bool IsExpired(std::chrono::time_point<std::chrono::steady_clock> now,
                  std::chrono::steady_clock::duration timeout) const;
+  // Whether no read succeeded on it for CONTEXT_TIMEOUT. Other calls don't count, as they go on
+  // failing on a lost NFSv4 connection, which libnfs before 6.0 doesn't make again.
+  bool IsStale(std::chrono::time_point<std::chrono::steady_clock> now) const;
   std::vector<struct nfsfh*> GetDueKeepAlives(
       std::chrono::time_point<std::chrono::steady_clock> now) const;
 
@@ -84,13 +109,15 @@ private:
   uint64_t m_readChunkSize = 0;
   uint64_t m_writeChunkSize = 0;
   int m_nfsVersion = 3;
+  uint64_t m_timedOutCalls = 0; // when the connection last worked, under the context lock
 
   // guarded by the pool's lock
   unsigned int m_users = 0;
   bool m_retired = false;
 
-  mutable CCriticalSection m_stateLock; // guards the two members below, never held across I/O
+  mutable CCriticalSection m_stateLock; // guards the members below, never held across I/O
   std::chrono::time_point<std::chrono::steady_clock> m_lastUsed;
+  std::chrono::time_point<std::chrono::steady_clock> m_lastRead; // or when it was created
   std::map<struct nfsfh*, std::chrono::time_point<std::chrono::steady_clock>> m_keepAliveTimeouts;
 };
 
@@ -127,10 +154,11 @@ public:
 
   // Takes a use of a context for key: one without users, else a new one from create(), called
   // under the pool lock, while key has fewer than maxContexts, else the one with fewest users.
-  // Expired contexts are replaced.
+  // Stale contexts without users are replaced.
   CNfsContextLease Checkout(const std::string& key,
                             unsigned int maxContexts,
-                            const Factory& create);
+                            const Factory& create,
+                            TimePoint now = std::chrono::steady_clock::now());
 
   // Stops handing context out. It is dropped once its last user releases it.
   void Retire(const CNfsContext& context);
@@ -162,13 +190,26 @@ public:
   CNfsContextLease GetContext(const CURL& url, std::string& relativePath);
   // no longer hands context out, its users keep it until they release it
   void RetireContext(const CNfsContext& context);
+  // the same for every context, as a server that restarts drops the clients of all of them
+  void RetireAllContexts();
+  // Runs call on context, which lock holds. If the server has dropped the context's NFSv4 client or
+  // session, runs it once more on a new context for url, which context and lock then hold. Over
+  // NFSv4.2, a call whose answer was lost with the connection has run on the server, but fails. It is
+  // run again too, unless canRunTwice is false, as for a delete: that would fail, or hit a new file of
+  // the same name. In a thread with a CWaitForServer, a call that can run twice also waits for the
+  // server.
+  int Call(const CURL& url,
+           CNfsContextLease& context,
+           std::unique_lock<CNfsContext>& lock,
+           const std::function<int(struct nfs_context*)>& call,
+           bool canRunTwice = true);
   std::list<std::string> GetExportList(const CURL &url);
   //this functions splits the url into the exportpath (feed to mount) and the rest of the path
   //relative to the mounted export
   bool splitUrlIntoExportAndPath(const CURL& url, std::string &exportPath, std::string &relativePath, std::list<std::string> &exportList);
   bool splitUrlIntoExportAndPath(const CURL& url, std::string &exportPath, std::string &relativePath);
 
-  //special stat which uses its own context
+  //stats url on a pooled context of its export, which can be another one than the caller's
   //needed for getting intervolume symlinks to work
   int stat(const CURL& url, nfs_stat_64* statbuff);
 
@@ -192,7 +233,7 @@ private:
 
   void mount(CNfsContext& context, const std::string& hostName);
   static std::string resolveHost(const CURL& url); //resolve hostname by dnslookup
-  static void keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle);
+  static bool keepAlive(CNfsContext& context, struct nfsfh* _pFileHandle);
   // returns the NFS version the context will use
   static int setOptions(struct nfs_context* context);
 };
@@ -239,18 +280,42 @@ namespace XFILE
   private:
     struct ReadAheadSlot;
 
-    // The read-ahead members are used with the context lock held.
+    // Set with libnfs 6.0 and later, which don't time out a call whose answer stops half way.
+    struct ReadLimit
+    {
+      // when libnfs connects again and sends the reads in flight again, once for a read
+      std::optional<std::chrono::steady_clock::time_point> reconnect;
+      std::optional<std::chrono::steady_clock::time_point> deadline;
+    };
+
+    // for reads in flight that are no longer wanted
+    static constexpr std::chrono::seconds DISCARD_TIMEOUT{1};
+
+    // Read() for one try, with the context lock held, as for the read-ahead members below.
+    ssize_t ReadOnce(void* lpBuf, size_t uiBufSize);
     void FillReadAhead(uint64_t position);
-    ssize_t ReadFromReadAhead(uint64_t position, void* lpBuf, size_t uiBufSize);
-    void DiscardReadAhead();
+    ssize_t ReadFromReadAhead(uint64_t position,
+                              void* lpBuf,
+                              size_t uiBufSize,
+                              ReadLimit& limit,
+                              std::optional<std::chrono::steady_clock::time_point>& answeredAt);
+    // nfs_read() with a limit
+    ssize_t ReadUntil(uint64_t position, void* lpBuf, size_t uiBufSize, ReadLimit& limit);
+    bool WaitForAnswer(const ReadAheadSlot& slot, ReadLimit& limit);
+    void LeaveToLibnfs(std::unique_ptr<ReadAheadSlot> slot);
+    void DiscardReadAhead(
+        std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt);
     static void OnReadAhead(int err, struct nfs_context* nfs, void* data, void* privateData);
 
     // reads in flight ahead of the position, in file order
     std::deque<std::unique_ptr<ReadAheadSlot>> m_readAhead;
+    // their size, once the server has given less than a chunk for one
+    std::optional<uint64_t> m_readAheadSize;
     // where the last read of a whole chunk ended
     std::optional<uint64_t> m_wholeChunkEnd;
-    // reads were left to libnfs when it failed to answer them, as on a failed connection
-    bool m_readsLeftToLibnfs{false};
+    bool m_openedForWrite{false};
+    // reads left to libnfs that it hasn't answered or failed yet, as on a failed connection
+    std::shared_ptr<unsigned int> m_readsLeftToLibnfs{std::make_shared<unsigned int>(0)};
   };
 }
 

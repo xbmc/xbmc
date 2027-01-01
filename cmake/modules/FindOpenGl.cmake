@@ -1,11 +1,11 @@
 #.rst:
 # FindOpenGl
 # ----------
-# Finds the FindOpenGl library
+# Finds the OpenGl library
 #
 # This will define the following target:
 #
-#   ${APP_NAME_LC}::OpenGl - The OpenGL library
+#   ${APP_NAME_LC}::OpenGl - The OpenGl library
 
 if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
   find_package(PkgConfig ${SEARCH_QUIET})

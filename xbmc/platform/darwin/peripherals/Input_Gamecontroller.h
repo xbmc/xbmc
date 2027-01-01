@@ -17,6 +17,11 @@
 enum class GCCONTROLLER_TYPE;
 @class CBPeripheralBusGCControllerManager;
 
+namespace PERIPHERALS
+{
+class CPeripheralBus;
+}
+
 // Latest sample per player, in JOYSTICK_MOTION_AXIS order
 using GCControllerMotionSamples = std::map<int, std::array<float, 6>>;
 
@@ -25,6 +30,8 @@ using GCControllerMotionSamples = std::map<int, std::array<float, 6>>;
 - (instancetype)initWithName:(CBPeripheralBusGCControllerManager*)callbackManager;
 - (PERIPHERALS::PeripheralScanResults)GetGCDevices;
 - (GCControllerMotionSamples)TakeMotionSamples;
+- (PERIPHERALS::PeripheralBattery)GetBattery:(int)deviceID;
+- (bool)UpdateBatteries:(const PERIPHERALS::CPeripheralBus&)bus;
 - (GCCONTROLLER_TYPE)GetGCControllerType:(int)deviceID;
 - (int)checkOptionalButtons:(int)deviceID;
 

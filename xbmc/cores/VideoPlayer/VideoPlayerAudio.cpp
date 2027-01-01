@@ -306,6 +306,8 @@ void CVideoPlayerAudio::Process()
         (m_speed >  DVD_PLAYSPEED_NORMAL && m_audioClock < m_pClock->GetClock())) /* when behind clock in ff */
       priority = 0;
 
+    const bool waitForResync = m_syncState == IDVDStreamPlayer::SYNC_WAITSYNC &&
+                               !audioframe.passthrough && m_audioSink.IsPaused();
     if (m_syncState == IDVDStreamPlayer::SYNC_WAITSYNC)
       priority = 1;
 
@@ -331,7 +333,8 @@ void CVideoPlayerAudio::Process()
     }
     else if (ret == MSGQ_TIMEOUT)
     {
-      if (ProcessDecoderOutput(audioframe))
+      // A paused stream cannot make room until this thread handles GENERAL_RESYNC.
+      if (!waitForResync && ProcessDecoderOutput(audioframe))
       {
         onlyPrioMsgs = true;
         continue;
@@ -380,6 +383,7 @@ void CVideoPlayerAudio::Process()
       m_audioClock = pts + delay;
       if (m_speed != DVD_PLAYSPEED_PAUSE)
         m_audioSink.Resume();
+      onlyPrioMsgs = waitForResync && m_speed != DVD_PLAYSPEED_PAUSE;
       m_syncState = IDVDStreamPlayer::SYNC_INSYNC;
       m_syncTimer.Set(3000ms);
     }

@@ -227,7 +227,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
 
     find_package(BlurayBDJ ${SEARCH_QUIET})
     if(TARGET Extras::BlurayBDJ)
-      #Todo: Relocate the HAVE_LIBBLURAY_BDJ compile definition inside the succesful bdj target?
+      #Todo: Relocate the HAVE_LIBBLURAY_BDJ compile definition inside the successful bdj target?
       add_dependencies(Extras::BlurayBDJ ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     endif()
 

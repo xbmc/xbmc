@@ -22,6 +22,8 @@
 #include <limits>
 
 #include <emscripten.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
 
 using namespace XFILE;
 
@@ -31,116 +33,142 @@ constexpr int DEFAULT_REQUEST_TIMEOUT_SECONDS = 30;
 constexpr int MAX_EAGER_RESPONSE_BYTES = 1024 * 1024 * 1024;
 constexpr int64_t RANGE_WINDOW_BYTES = 2 * 1024 * 1024;
 
-// Synchronous XHR on a pthread serializes requests per thread, so one store
-// per module suffices between a request and the copies that follow it.
+struct BrowserResponse
+{
+  int status{0};
+  std::string error;
+  std::string rawHeaders;
+  std::string responseUrl;
+  bool redirected{false};
+  std::unique_ptr<char[]> body;
+  size_t bodySize{0};
+};
+
+struct BrowserRequest
+{
+  const std::string& method;
+  const std::string& url;
+  const std::string& postData;
+  const std::string& headers;
+  const std::string& userAgent;
+  const std::string& referer;
+  int timeout;
+  BrowserResponse* response;
+};
+
+std::string TakeString(char* value)
+{
+  std::string out(value ? value : "");
+  std::free(value);
+  return out;
+}
+} // namespace
+
+extern "C"
+{
+  EMSCRIPTEN_KEEPALIVE char* kodi_xhr_allocate_body(void* responsePtr, double size)
+  {
+    if (size > MAX_EAGER_RESPONSE_BYTES)
+      return nullptr;
+    auto* response = static_cast<BrowserResponse*>(responsePtr);
+    response->bodySize = static_cast<size_t>(size);
+    response->body.reset(new char[response->bodySize]);
+    return response->body.get();
+  }
+
+  // Takes ownership of the strings.
+  EMSCRIPTEN_KEEPALIVE void kodi_xhr_finish(em_proxying_ctx* ctx,
+                                            void* responsePtr,
+                                            int status,
+                                            int redirected,
+                                            char* rawHeaders,
+                                            char* responseUrl,
+                                            char* error)
+  {
+    auto* response = static_cast<BrowserResponse*>(responsePtr);
+    response->status = status;
+    response->redirected = redirected != 0;
+    response->rawHeaders = TakeString(rawHeaders);
+    response->responseUrl = TakeString(responseUrl);
+    response->error = TakeString(error);
+    emscripten_proxy_finish(ctx);
+  }
+}
+
+namespace
+{
 // clang-format off
-EM_JS(int, kodi_xhr_request,
-      (const char* methodPtr, const char* urlPtr, const char* bodyPtr, int bodyLen,
-       const char* headersPtr, const char* userAgentPtr, const char* refererPtr,
-       int timeoutSeconds, int includeBody), {
-  var method = UTF8ToString(methodPtr) || "GET";
+EM_JS(void, kodi_xhr_start,
+      (em_proxying_ctx* ctx, void* result, const char* methodPtr, const char* urlPtr,
+       const char* bodyPtr, int bodyLen, const char* headersPtr, const char* userAgentPtr,
+       const char* refererPtr, int timeoutSeconds), {
+  var method = UTF8ToString(methodPtr);
   var url = UTF8ToString(urlPtr);
-  var body = bodyLen > 0 ? HEAPU8.slice(bodyPtr, bodyPtr + bodyLen) : null;
-  var headers = headersPtr ? UTF8ToString(headersPtr) : "";
-  var userAgent = userAgentPtr ? UTF8ToString(userAgentPtr) : "";
-  var referer = refererPtr ? UTF8ToString(refererPtr) : "";
+  // fetch() rejects a GET or HEAD with a body.
+  var hasBody = bodyLen > 0 && !["GET", "HEAD"].includes(method.toUpperCase());
+  var body = hasBody ? HEAPU8.slice(bodyPtr, bodyPtr + bodyLen) : undefined;
+  var userAgent = UTF8ToString(userAgentPtr);
+  var referer = UTF8ToString(refererPtr);
 
   // Browsers quote the URL, credentials included, in their error messages.
   var redact = function(s) { return String(s).replace(new RegExp("//[^/@ ]*@", "g"), "//"); };
 
-  var store = Module.kodiXhrStore = Module.kodiXhrStore || {};
-  store.status = 0;
-  store.redirected = false;
-  store.responseURL = "";
-  store.rawHeaders = "";
-  store.body = null;
-  store.contentLength = -1;
-  store.error = "";
+  var headers = new Headers();
+  var addHeader = function(name, value) {
+    try { headers.append(name, value); }
+    catch (_) {} // append throws on invalid names and values
+  };
+  // headers is "name:value\nname:value\n..."
+  UTF8ToString(headersPtr).split("\n").forEach(function(line) {
+    var sep = line.indexOf(":");
+    if (sep > 0)
+      addHeader(line.substr(0, sep), line.substr(sep + 1));
+  });
+  if (userAgent) addHeader("User-Agent", userAgent);
+  if (referer)   addHeader("Referer", referer);
 
-  try {
-    var xhr = new XMLHttpRequest();
-    xhr.open(method, url, false);
-    if (includeBody)
-      xhr.responseType = "arraybuffer";
-    if (timeoutSeconds > 0)
-      xhr.timeout = timeoutSeconds * 1000;
-    // headers is "name:value\nname:value\n..."
-    if (headers) {
-      var lines = headers.split("\n");
-      for (var i = 0; i < lines.length; ++i) {
-        var sep = lines[i].indexOf(":");
-        if (sep > 0) {
-          try { xhr.setRequestHeader(lines[i].substr(0, sep),
-                                     lines[i].substr(sep + 1)); }
-          catch (_) {} // setRequestHeader throws on forbidden header names
-        }
+  var controller = new AbortController();
+  var timer = setTimeout(function() { controller.abort(); }, timeoutSeconds * 1000);
+  (async function() {
+    try {
+      var response = await fetch(url, { method, headers, body, signal: controller.signal });
+      var data = await response.arrayBuffer();
+      if (data.byteLength > 0) {
+        var ptr = _kodi_xhr_allocate_body(result, data.byteLength);
+        if (!ptr)
+          throw new Error("refusing to keep " + data.byteLength + " bytes in the WASM heap");
+        HEAPU8.set(new Uint8Array(data), ptr);
       }
+      var rawHeaders = "";
+      response.headers.forEach(function(value, name) { rawHeaders += name + ": " + value + "\r\n"; });
+      _kodi_xhr_finish(ctx, result, response.status, response.redirected,
+                       stringToNewUTF8(rawHeaders), stringToNewUTF8(response.url), 0);
+    } catch (e) {
+      var error = controller.signal.aborted ? "timeout" : redact(e);
+      console.warn("[kodi][xhr] request failed:", method, error);
+      _kodi_xhr_finish(ctx, result, 0, 0, 0, 0, stringToNewUTF8(error));
     }
-    if (userAgent) { try { xhr.setRequestHeader("User-Agent", userAgent); } catch (_) {} }
-    if (referer)   { try { xhr.setRequestHeader("Referer",    referer);   } catch (_) {} }
-    xhr.send(body);
-
-    store.status = xhr.status | 0;
-    var plain = function(u) { u = new URL(u); u.hash = u.username = u.password = ""; return u.href; };
-    store.redirected = !!xhr.responseURL && plain(xhr.responseURL) !== plain(url);
-    store.responseURL = xhr.responseURL || url;
-    store.rawHeaders = xhr.getAllResponseHeaders() || "";
-    var clen = xhr.getResponseHeader("Content-Length");
-    store.contentLength = clen ? Number(clen) : -1;
-    if (includeBody && xhr.response)
-      store.body = new Uint8Array(xhr.response);
-    if (store.status === 0)
-      store.error = "no response (blocked by the browser: CORS, mixed content or network)";
-    return store.status;
-  } catch (e) {
-    store.error = redact((e && e.name ? e.name + ": " : "") + (e && e.message ? e.message : String(e)));
-    console.warn("[kodi][xhr] request failed:", method, store.error);
-    return 0;
-  }
-});
-
-EM_JS(int, kodi_xhr_body_size, (), {
-  var s = Module.kodiXhrStore || {};
-  return s.body ? (s.body.length | 0) : 0;
-});
-
-// Hands the body over to the heap: the store keeps no copy, so a large response
-// is not held twice until the thread's next request.
-EM_JS(int, kodi_xhr_copy_body, (char* outPtr, int outSize), {
-  var s = Module.kodiXhrStore || {};
-  var body = s.body;
-  s.body = null;
-  if (!body || !outPtr || outSize <= 0) return 0;
-  var n = Math.min(body.length, outSize);
-  HEAPU8.set(body.subarray(0, n), outPtr);
-  return n | 0;
-});
-
-EM_JS(int, kodi_xhr_redirected, (), {
-  var s = Module.kodiXhrStore || {};
-  return s.redirected ? 1 : 0;
-});
-
-EM_JS(double, kodi_xhr_content_length, (), {
-  var s = Module.kodiXhrStore || {};
-  return typeof s.contentLength === "number" ? s.contentLength : -1;
-});
-
-// fieldId: 0=rawHeaders 1=responseURL 2=error. The caller frees the result.
-EM_JS(char*, kodi_xhr_string, (int fieldId), {
-  var s = Module.kodiXhrStore || {};
-  var v = fieldId === 0 ? s.rawHeaders : fieldId === 1 ? s.responseURL : s.error;
-  return stringToNewUTF8(v || "");
+    clearTimeout(timer);
+  })();
 });
 // clang-format on
 EM_JS_DEPS(kodi_xhr, "$stringToNewUTF8");
 
-std::string FetchString(int fieldId)
+// Not a synchronous XMLHttpRequest on the calling thread: the browser would keep each response
+// until that Worker collects garbage, which it rarely does while it plays a file.
+void StartOnBrowserThread(em_proxying_ctx* ctx, void* arg)
 {
-  char* value = kodi_xhr_string(fieldId);
-  std::string out(value ? value : "");
-  std::free(value);
-  return out;
+  const auto* request = static_cast<const BrowserRequest*>(arg);
+  kodi_xhr_start(ctx, request->response, request->method.c_str(), request->url.c_str(),
+                 request->postData.data(), static_cast<int>(request->postData.size()),
+                 request->headers.c_str(), request->userAgent.c_str(), request->referer.c_str(),
+                 request->timeout);
+}
+
+int64_t GetContentLength(const CHttpHeader& header)
+{
+  const std::string value = header.GetValue("content-length");
+  return value.empty() ? -1 : std::strtoll(value.c_str(), nullptr, 10);
 }
 
 void ParseResponseHeaders(const std::string& raw, CHttpHeader& out)
@@ -197,15 +225,8 @@ struct CXhrFile::Request
   int timeout{DEFAULT_REQUEST_TIMEOUT_SECONDS};
 };
 
-struct CXhrFile::Response
+struct CXhrFile::Response : BrowserResponse
 {
-  int status{0};
-  std::string error;
-  std::string rawHeaders;
-  std::string responseUrl;
-  bool redirected{false};
-  std::unique_ptr<char[]> body;
-  size_t bodySize{0};
   // Set for a 206 answering a range: first is the offset of body[0] in the
   // resource, total the resource length, or -1 when Content-Range is hidden.
   bool partial{false};
@@ -223,7 +244,11 @@ CXhrFile::~CXhrFile()
 CXhrFile::Request CXhrFile::BuildRequest(const CURL& url) const
 {
   Request request;
-  request.url = url.GetWithoutUserDetails();
+  // An '@' in the login that is not percent-encoded leaves the end of the login in the host name,
+  // and fetch() rejects a URL with a login.
+  CURL target = url;
+  target.SetHostName(url.GetHostName().substr(url.GetHostName().rfind('@') + 1));
+  request.url = target.GetWithoutUserDetails();
   for (const auto& [name, value] : m_requestHeaders)
   {
     if (!name.empty())
@@ -303,37 +328,16 @@ CXhrFile::Response CXhrFile::Fetch(const Request& request,
   if (rangeLength > 0)
     headers += StringUtils::Format("Range:bytes={}-{}\n", rangeStart, rangeStart + rangeLength - 1);
 
+  BrowserRequest browserRequest{method,          request.url,     body, headers, request.userAgent,
+                                request.referer, request.timeout, &out};
   const auto start = std::chrono::steady_clock::now();
-  out.status =
-      kodi_xhr_request(method.c_str(), request.url.c_str(), body.empty() ? nullptr : body.data(),
-                       static_cast<int>(body.size()), headers.empty() ? nullptr : headers.c_str(),
-                       request.userAgent.c_str(), request.referer.c_str(), request.timeout, 1);
-  m_downloadTime += std::chrono::steady_clock::now() - start;
-  if (out.status <= 0)
-  {
-    out.error = FetchString(2);
-    return out;
-  }
-
-  out.rawHeaders = FetchString(0);
-  out.responseUrl = FetchString(1);
-  out.redirected = kodi_xhr_redirected() != 0;
-  const int bodySize = kodi_xhr_body_size();
-  m_downloadedBytes += bodySize;
-  if (bodySize > MAX_EAGER_RESPONSE_BYTES)
-  {
-    kodi_xhr_copy_body(nullptr, 0); // drops the body
-    out.status = 0;
-    out.error = StringUtils::Format("refusing to keep a {:.1f} MiB response in the WASM heap",
-                                    static_cast<double>(bodySize) / (1024.0 * 1024.0));
-    return out;
-  }
-  if (bodySize > 0)
-  {
-    out.body.reset(new char[bodySize]);
-    out.bodySize = static_cast<size_t>(bodySize);
-    kodi_xhr_copy_body(out.body.get(), bodySize);
-  }
+  emscripten_proxy_sync_with_ctx(emscripten_proxy_get_system_queue(),
+                                 emscripten_main_runtime_thread_id(), StartOnBrowserThread,
+                                 &browserRequest);
+  // The download speed is that of the bodies.
+  if (method != "HEAD")
+    m_downloadTime += std::chrono::steady_clock::now() - start;
+  m_downloadedBytes += out.bodySize;
   if (out.status == 206)
   {
     CHttpHeader header;
@@ -372,7 +376,7 @@ bool CXhrFile::Open(const CURL& url)
       !m_customRequest.empty() ? m_customRequest : (m_postDataSet ? "POST" : "GET");
   const std::string& body = m_postDataSet ? m_postData : std::string();
   Request request = BuildRequest(CURL(m_url));
-  // libcurl posts a form by default; XHR would send the bytes with no type.
+  // libcurl posts a form by default; fetch() would send the bytes with no type.
   if (m_postDataSet && !HasHeader(m_requestHeaders, "Content-Type"))
     request.headers += "Content-Type:application/x-www-form-urlencoded\n";
 
@@ -384,9 +388,9 @@ bool CXhrFile::Open(const CURL& url)
   if (windowed && response.partial && response.total < 0)
   {
     const int status = Head(CURL(m_url));
-    const double length = kodi_xhr_content_length();
-    if (status > 0 && status < 400 && length >= static_cast<double>(response.bodySize))
-      response.total = static_cast<int64_t>(length);
+    const int64_t length = GetContentLength(m_httpHeader);
+    if (status > 0 && status < 400 && length >= static_cast<int64_t>(response.bodySize))
+      response.total = length;
   }
   // An empty resource answers a range request with 416.
   if (windowed && (response.status == 416 ||
@@ -401,7 +405,7 @@ bool CXhrFile::Open(const CURL& url)
     return false;
   }
 
-  // XHR follows redirects before any header is visible. A caller that asked not
+  // fetch() follows redirects before any header is visible. A caller that asked not
   // to gets the target as REDIRECT_URL without the target's headers, which it
   // would take for the redirect's: a repository checksum from the mirror.
   if (m_noRedirect && response.redirected)
@@ -436,14 +440,10 @@ int CXhrFile::Head(const CURL& url)
   if (!IsHttp(url))
     return 0;
   const std::string target = ApplyProtocolOptions(url);
-  const Request request = BuildRequest(CURL(target));
-  const int status =
-      kodi_xhr_request("HEAD", request.url.c_str(), nullptr, 0,
-                       request.headers.empty() ? nullptr : request.headers.c_str(),
-                       request.userAgent.c_str(), request.referer.c_str(), request.timeout, 0);
-  if (status > 0 && status < 400)
-    ParseResponseHeaders(FetchString(0), m_httpHeader);
-  return status;
+  const Response response = Fetch(BuildRequest(CURL(target)), "HEAD", {}, 0, 0);
+  if (response.status > 0 && response.status < 400)
+    ParseResponseHeaders(response.rawHeaders, m_httpHeader);
+  return response.status;
 }
 
 bool CXhrFile::Exists(const CURL& url)
@@ -467,10 +467,7 @@ int CXhrFile::Stat(const CURL& url, struct __stat64* buffer)
   int64_t size = 0;
   const int status = Head(url);
   if (status > 0 && status < 400)
-  {
-    const double contentLength = kodi_xhr_content_length();
-    size = contentLength >= 0.0 ? static_cast<int64_t>(contentLength) : 0;
-  }
+    size = std::max<int64_t>(GetContentLength(m_httpHeader), 0);
   // Some servers reject HEAD; CCurlFile retries those with a GET too.
   else if (status >= 400 && status != 404 && Open(url))
   {
@@ -648,7 +645,7 @@ const std::string CXhrFile::GetProperty(XFILE::FileProperty type, const std::str
   switch (type)
   {
     case FileProperty::RESPONSE_PROTOCOL:
-      // XMLHttpRequest has the status but no status line.
+      // The browser gives the status but no status line.
       return m_httpResponse > 0 ? "HTTP/1.1 " + std::to_string(m_httpResponse) : std::string();
     case FileProperty::RESPONSE_HEADER:
       return m_httpHeader.GetValue(name);

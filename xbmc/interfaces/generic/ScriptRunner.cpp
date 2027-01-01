@@ -169,13 +169,15 @@ bool CScriptRunner::WaitOnScriptResult(int scriptId,
   {
     // wait for the script to finish or be cancelled, or for the caller to stop
     while (!IsCancelled() && !CAbandonWhen::IsSet() && !g_application.IsStopping() &&
-           CScriptInvocationManager::GetInstance().IsRunning(scriptId) && !m_scriptDone.Wait(20ms))
+           CScriptInvocationManager::GetInstance().IsRunInProgress(scriptId) &&
+           !m_scriptDone.Wait(20ms))
       ;
 
     // give the script 30 seconds to exit before we attempt to stop it, unless the caller stops
     XbmcThreads::EndTime<> timer(30s);
     while (!timer.IsTimePast() && !CAbandonWhen::IsSet() && !g_application.IsStopping() &&
-           CScriptInvocationManager::GetInstance().IsRunning(scriptId) && !m_scriptDone.Wait(20ms))
+           CScriptInvocationManager::GetInstance().IsRunInProgress(scriptId) &&
+           !m_scriptDone.Wait(20ms))
       ;
 
     // A caller that has stopped neither waits for the script nor stops it, as stopping it can't
@@ -189,14 +191,15 @@ bool CScriptRunner::WaitOnScriptResult(int scriptId,
     }
 
     // when Kodi quits the job manager waits for this thread, so stop the script now
-    if (g_application.IsStopping() && CScriptInvocationManager::GetInstance().IsRunning(scriptId))
+    if (g_application.IsStopping() &&
+        CScriptInvocationManager::GetInstance().IsRunInProgress(scriptId))
       cancelled = true;
   }
 
   if (cancelled || IsCancelled())
   {
     // cancel the script
-    if (scriptId != -1 && CScriptInvocationManager::GetInstance().IsRunning(scriptId))
+    if (scriptId != -1 && CScriptInvocationManager::GetInstance().IsRunInProgress(scriptId))
     {
       CLog::Log(LOGDEBUG, "CScriptRunner: cancelling add-on script {:s} (id = {:d})", name,
                 scriptId);

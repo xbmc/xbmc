@@ -49,6 +49,7 @@ public:
   /*!
    * \param streamLength Length of the stream in milliseconds, 0 when unknown.
    * \param seekTarget The pts an accurate seek shows first, DVD_NOPTS_VALUE for other seeks.
+   * \param resync Makes VideoPlayer seek to the current position.
    */
   CMediaPipelineWasm(std::unique_ptr<IMediaBackendWasm> backend,
                      CProcessInfo& processInfo,
@@ -58,15 +59,19 @@ public:
                      CDVDOverlayContainer& overlay,
                      bool hasAudio,
                      std::function<int()> streamLength,
-                     std::function<double()> seekTarget);
+                     std::function<double()> seekTarget,
+                     std::function<void()> resync);
   ~CMediaPipelineWasm() override;
 
   //! Whether \p backend can play the video stream through a pipeline.
   static bool SupportsVideo(IMediaBackendWasm& backend, const CDVDStreamInfo& hint);
 
   IMediaBackendWasm& Backend() const { return *m_backend; }
+  //! For the next file. VideoPlayer leaves the streams of the last one open.
   void SetHasAudio(bool hasAudio)
   {
+    Unload();
+    m_position = 0.0;
     m_hasAudio = hasAudio;
     m_audioHint = CDVDStreamInfo();
     m_audioFailed = false;
@@ -78,6 +83,10 @@ public:
   void CloseVideoStream();
   void CloseAudioStream();
   void Flush();
+  //! Where the first packet after a flush, or of the next stream, is expected.
+  void SetPosition(double pts);
+  //! After another seek than the one m_resync() asked for, the same change can come again.
+  void ForgetResync() { m_resyncHint = CDVDStreamInfo(); }
   bool AcceptsVideoData() const;
   bool AcceptsAudioData() const;
   bool HasVideoData() const;
@@ -104,8 +113,12 @@ protected:
   void Process() override;
 
 private:
+  //! Opens the source at m_position.
   bool Load();
   void Unload();
+  //! Sets the clock, the renderer and the process info up for m_videoHint.
+  bool ConfigureVideo();
+  void ChangeVideo(const CDVDStreamInfo& hint);
   void ProcessAudio();
 
   //! Starts playback, applies speed and volume changes and reports the backend's position
@@ -127,6 +140,11 @@ private:
 
   CDVDStreamInfo m_videoHint;
   CDVDStreamInfo m_audioHint;
+  // The change that m_resync() was last called for: its new stream, and the last packet before
+  // it in seconds.
+  CDVDStreamInfo m_resyncHint;
+  double m_resyncDts{0.0};
+  double m_queuedVideoDts{0.0};
   IMediaBackendWasm::AudioPath m_audioPath{IMediaBackendWasm::AudioPath::NONE};
   std::unique_ptr<CVideoBufferWasmMedia> m_videoBuffer;
   VideoPicture m_picture{};
@@ -157,7 +175,7 @@ private:
   double m_lastAudioDts{-1.0};
   double m_maxAudioAhead{0.0};
   // Packets before the target of an accurate seek are decoded, not shown.
-  double m_seekTarget{-1.0};
+  std::atomic<double> m_seekTarget{-1.0};
   // Audio VideoPlayer drops for an EDL mute, as [start, end) in seconds. It is played muted,
   // as a gap in the audio would stall the backend.
   std::mutex m_muteMutex;
@@ -195,6 +213,7 @@ private:
   CDVDOverlayContainer& m_overlayContainer;
   std::function<int()> m_streamLength;
   std::function<double()> m_getSeekTarget;
+  std::function<void()> m_resync;
 
   std::thread m_audioThread;
 };
