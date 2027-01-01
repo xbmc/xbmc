@@ -915,6 +915,15 @@ namespace XBMCAddon
       addSubtitlesRaw(paths);
     }
 
+    void ListItem::setExternalAudio(const std::vector<String>& paths)
+    {
+      XBMCAddonUtils::GuiLock lock(languageHook, m_offscreen);
+      for (unsigned int i = 1; item->HasProperty(StringUtils::Format("externalaudio:{}", i)); ++i)
+        item->ClearProperty(StringUtils::Format("externalaudio:{}", i));
+      for (size_t i = 0; i < paths.size(); ++i)
+        addPropertyRaw(StringUtils::Format("externalaudio:{}", i + 1), paths[i]);
+    }
+
     xbmc::InfoTagVideo* ListItem::getVideoInfoTag()
     {
       XBMCAddonUtils::GuiLock lock(languageHook, m_offscreen);

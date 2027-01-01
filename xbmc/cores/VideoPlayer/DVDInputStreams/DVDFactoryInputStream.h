@@ -25,4 +25,11 @@ public:
                                                             bool scanforextaudio = false,
                                                             unsigned int fileFlags = 0);
   static std::shared_ptr<CDVDInputStream> CreateInputStream(IVideoPlayer* pPlayer, const CFileItem &fileitem, const std::vector<std::string>& filenames);
+
+  /*! \brief The item's file followed by the external audio to play with it: the audio files found
+   *  beside a local video, then, with \p withNamedAudio, those the item names itself
+   *  (ListItem.setExternalAudio()), which may be internet streams.
+   */
+  static std::vector<std::string> GetFileAndExternalAudio(const CFileItem& fileitem,
+                                                          bool withNamedAudio = true);
 };

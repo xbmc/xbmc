@@ -31,9 +31,11 @@
 #include "filesystem/IFileTypes.h"
 #include "storage/MediaManager.h"
 #include "utils/FileUtils.h"
+#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "video/VideoFileItemClassify.h"
 
+#include <algorithm>
 #include <memory>
 
 using namespace KODI;
@@ -47,32 +49,32 @@ std::shared_ptr<CDVDInputStream> CDVDFactoryInputStream::CreateInputStream(
   using namespace ADDON;
 
   const std::string& file = fileitem.GetDynPath();
+
+  std::vector<AddonInfoPtr> addonInfos;
+  CServiceBroker::GetAddonMgr().GetAddonInfos(addonInfos, true /*enabled only*/,
+                                              AddonType::INPUTSTREAM);
+  const auto addonInfo =
+      std::ranges::find_if(addonInfos, [&fileitem](const AddonInfoPtr& info)
+                           { return CInputStreamAddon::Supports(info, fileitem); });
+
   if (scanforextaudio)
   {
     // find any available external audio tracks
-    std::vector<std::string> filenames;
-    filenames.push_back(file);
-    CUtil::ScanForExternalAudio(file, filenames,
-                                fileitem.HasVideoInfoTag() ? fileitem.GetVideoInfoTag() : nullptr);
+    const std::vector<std::string> filenames{
+        GetFileAndExternalAudio(fileitem, addonInfo == addonInfos.end())};
     if (filenames.size() >= 2)
     {
       return CreateInputStream(pPlayer, fileitem, filenames);
     }
   }
 
-  std::vector<AddonInfoPtr> addonInfos;
-  CServiceBroker::GetAddonMgr().GetAddonInfos(addonInfos, true /*enabled only*/,
-                                              AddonType::INPUTSTREAM);
-  for (const auto& addonInfo : addonInfos)
+  if (addonInfo != addonInfos.end())
   {
-    if (CInputStreamAddon::Supports(addonInfo, fileitem))
-    {
-      // Used to inform input stream about special identifier;
-      const std::string instanceId =
-          fileitem.GetProperty(STREAM_PROPERTY_INPUTSTREAM_INSTANCE_ID).asString();
+    // Used to inform input stream about special identifier;
+    const std::string instanceId =
+        fileitem.GetProperty(STREAM_PROPERTY_INPUTSTREAM_INSTANCE_ID).asString();
 
-      return std::make_shared<CInputStreamAddon>(addonInfo, pPlayer, fileitem, instanceId);
-    }
+    return std::make_shared<CInputStreamAddon>(*addonInfo, pPlayer, fileitem, instanceId);
   }
 
   if (fileitem.GetProperty(STREAM_PROPERTY_INPUTSTREAM).asString() ==
@@ -186,4 +188,23 @@ std::shared_ptr<CDVDInputStream> CDVDFactoryInputStream::CreateInputStream(
 std::shared_ptr<CDVDInputStream> CDVDFactoryInputStream::CreateInputStream(IVideoPlayer* pPlayer, const CFileItem &fileitem, const std::vector<std::string>& filenames)
 {
   return std::make_shared<CInputStreamMultiSource>(pPlayer, fileitem, filenames);
+}
+
+std::vector<std::string> CDVDFactoryInputStream::GetFileAndExternalAudio(const CFileItem& fileitem,
+                                                                         bool withNamedAudio)
+{
+  const std::string& file = fileitem.GetDynPath();
+  std::vector<std::string> filenames{file};
+  CUtil::ScanForExternalAudio(file, filenames,
+                              fileitem.HasVideoInfoTag() ? fileitem.GetVideoInfoTag() : nullptr);
+
+  if (!withNamedAudio)
+    return filenames;
+
+  // The scan skips internet streams, whose audio only an add-on can name
+  std::string key{"externalaudio:1"};
+  for (unsigned int i = 1; fileitem.HasProperty(key);
+       key = StringUtils::Format("externalaudio:{}", ++i))
+    filenames.push_back(fileitem.GetProperty(key).asString());
+  return filenames;
 }
