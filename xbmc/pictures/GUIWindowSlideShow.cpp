@@ -26,6 +26,7 @@
 #include "guilib/GUIComponent.h"
 #include "guilib/GUILabelControl.h"
 #include "guilib/GUIWindowManager.h"
+#include "guilib/IDirtyRegionSolver.h"
 #include "guilib/Texture.h"
 #include "imagefiles/ImageFileURL.h"
 #include "input/actions/Action.h"
@@ -43,6 +44,7 @@
 #include "rendering/RenderSystem.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "settings/AdvancedSettings.h"
 #include "settings/DisplaySettings.h"
 #include "settings/MediaSettings.h"
 #include "settings/Settings.h"
@@ -719,10 +721,15 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
   // render the current image
   if (m_Image[m_iCurrentPic]->IsLoaded())
   {
-    // A still picture needs its time counted, not to be drawn again. HDR output always draws.
+    // A still picture needs its time counted, not to be drawn again. HDR output clears the GUI
+    // first, so drawing only a part of it would lose the rest.
+    const bool drawOnce = m_Image[m_iCurrentPic]->IsStill() &&
+                          (!m_hdrOutput || CServiceBroker::GetSettingsComponent()
+                                                   ->GetAdvancedSettings()
+                                                   ->m_guiAlgorithmDirtyRegions ==
+                                               DIRTYREGION_SOLVER_FILL_VIEWPORT_ON_CHANGE);
     if (m_Image[m_iCurrentPic]->IsAnimating())
-      MarkDirtyRegion(m_Image[m_iCurrentPic]->IsStill() && !m_hdrOutput ? DIRTY_STATE_CHILD
-                                                                        : DIRTY_STATE_CONTROL);
+      MarkDirtyRegion(drawOnce ? DIRTY_STATE_CHILD : DIRTY_STATE_CONTROL);
 
     m_Image[m_iCurrentPic]->SetInSlideshow(bSlideShow);
     m_Image[m_iCurrentPic]->Pause(!bSlideShow);
@@ -933,6 +940,8 @@ void CGUIWindowSlideShow::Render()
   if (m_slides.empty())
     return;
 
+  m_renderHdr = m_hdrOutput;
+
   CGraphicContext& gfxCtx = CServiceBroker::GetWinSystem()->GetGfxContext();
   // HDR pictures are drawn underneath the GUI by RenderEx(), and HDR video by the window below
   // the slideshow
@@ -986,7 +995,7 @@ void CGUIWindowSlideShow::RenderEx()
     const auto appPlayer = components.GetComponent<CApplicationPlayer>();
     appPlayer->Render(false, 255, false);
   }
-  else if (m_hdrOutput)
+  else if (std::exchange(m_renderHdr, false)) // only a frame that Render() drew is shown
   {
     CServiceBroker::GetWinSystem()->GetGfxContext().SetRenderingResolution(m_coordsRes,
                                                                            m_needsScaling);
