@@ -392,7 +392,16 @@ void CExternalPlayer::Process()
     }
 
     if (!m_bAbortRequest)
+    {
       m_dialog->Open();
+      // Open() returns early if GUI rendering becomes disabled while the dialog is open.
+      // Wait until the dialog is dismissed or playback is stopped.
+      while (!GetStopWaitEvent().Signaled() && m_dialog->IsActive())
+        CThread::Sleep(50ms);
+
+      end = std::chrono::steady_clock::now();
+      duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - m_playbackStartTime);
+    }
   }
 
   m_bIsPlaying = false;
