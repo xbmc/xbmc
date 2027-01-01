@@ -4526,7 +4526,8 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
           !CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo())
       {
         auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
-        gfx.SetFullScreenVideo(true);
+        // Not waited for past CloseFile(), as in OpenVideoStream()
+        gfx.SetFullScreenVideo(true, &GetStopEvent());
         const CRect view = gfx.GetViewWindow();
         CLog::Log(LOGDEBUG,
                   "CVideoPlayer::OpenStream: m_bFullScreenVideo set pre-Configure, "
