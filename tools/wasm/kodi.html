@@ -33,6 +33,7 @@
       display: block;
       width: 100vw;
       height: 100vh;
+      height: 100dvh; /* excludes a phone browser's address bar */
       background: #000;
       outline: none;
     }
@@ -150,6 +151,41 @@
       color: #ff9b9b;
     }
 
+    #fullscreenPrompt {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 110;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      width: 100%;
+      padding: 0 10vw;
+      border: 0;
+      background: rgba(4, 2, 11, .8);
+      color: #fff;
+      font: inherit;
+      font-size: 20px;
+    }
+
+    #fullscreenPrompt[hidden] {
+      display: none;
+    }
+
+    #fullscreenPrompt svg {
+      width: 72px;
+      height: 72px;
+      fill: none;
+      stroke: var(--piers-cyan);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .progress-fill.indeterminate {
         animation: none !important;
@@ -171,6 +207,13 @@
       </div>
     </div>
   </div>
+
+  <button id="fullscreenPrompt" type="button" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 9V5h4M17 5h4v4M21 15v4h-4M7 19H3v-4"/>
+    </svg>
+    Tap to open Kodi in fullscreen
+  </button>
 
   <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
 
@@ -208,6 +251,43 @@
         }, true);
       });
     })();
+
+    // ---------------------------------------------------------------------
+    // Phones and tablets: ask for a tap to open Kodi in landscape fullscreen,
+    // which browsers allow only after a user action. The whole page goes
+    // fullscreen, as the native keyboard and the browser's video player sit
+    // beside the canvas.
+    // ---------------------------------------------------------------------
+    if (!isTizenRuntime && navigator.maxTouchPoints > 0 && document.fullscreenEnabled &&
+        window.matchMedia('(pointer: coarse)').matches) {
+      var fullscreenPrompt = document.getElementById('fullscreenPrompt');
+      var landscape = window.matchMedia('(orientation: landscape)');
+      // Wait for the rotation itself: lock() may never settle on Android.
+      var hideInLandscape = function () {
+        if (document.fullscreenElement && landscape.matches) fullscreenPrompt.hidden = true;
+      };
+      fullscreenPrompt.hidden = false;
+      // Keep the focus where it is: the native keyboard cancels when it loses it.
+      fullscreenPrompt.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      fullscreenPrompt.addEventListener('click', function () {
+        if (document.fullscreenElement) {
+          fullscreenPrompt.hidden = true;
+          return;
+        }
+        document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(function () {
+          return screen.orientation.lock('landscape');
+        }).catch(function (error) {
+          console.warn('[kodi] fullscreen or landscape unavailable:', error);
+          // Leaving fullscreen aborts the lock; the prompt is back by then.
+          if (error.name !== 'AbortError') fullscreenPrompt.hidden = true;
+        });
+      });
+      document.addEventListener('fullscreenchange', function () {
+        if (!document.fullscreenElement) fullscreenPrompt.hidden = false;
+        hideInLandscape();
+      });
+      landscape.addEventListener('change', hideInLandscape);
+    }
 
     // ---------------------------------------------------------------------
     // Splash / loader controller
