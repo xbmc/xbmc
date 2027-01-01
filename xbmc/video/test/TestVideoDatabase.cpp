@@ -2956,6 +2956,67 @@ TEST_F(TestVideoDatabase, APlayedItemMovesToTheFileItWasPlayedFromOnlyWhenThatCh
   EXPECT_EQ(move->idFile, moved.m_iFileId);
 }
 
+// A refresh leaves an item as it is then, rather than take it for gone
+TEST_F(TestVideoDatabase, AFailedQueryIsNotTakenForAMissingItem)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  const int idEpisode{AddEpisode(idShow, "/tv/Show/Show S01E01.mkv", 1)};
+  ASSERT_GT(idEpisode, 0);
+  using KODI::MEDIA::TYPE;
+  EXPECT_EQ(true, m_db.HasItem(TYPE::EPISODE, idEpisode));
+  EXPECT_EQ(false, m_db.HasItem(TYPE::EPISODE, idEpisode + 1));
+  EXPECT_EQ(0, m_db.GetVideoUserRating(idEpisode, TYPE::EPISODE));
+
+  const CVideoDatabase closed;
+  EXPECT_FALSE(closed.HasItem(TYPE::EPISODE, idEpisode));
+  EXPECT_FALSE(closed.GetVideoUserRating(idEpisode, TYPE::EPISODE));
+}
+
+TEST_F(TestVideoDatabase, AMovieRefreshedInPlaceMovesToTheFileItWasReadFrom)
+{
+  const std::string disc{"/movies/Film (2010)/FILM.iso"};
+  const std::string main{URIUtils::GetBlurayPlaylistPath(disc, 800)};
+  const std::string longer{URIUtils::GetBlurayPlaylistPath(disc, 801)};
+  const std::string extra{URIUtils::GetBlurayPlaylistPath(disc, 802)};
+  const int idMovie{AddMovie(disc)};
+  const int idOther{AddMovie("/movies/Other.mkv")};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(idOther, 0);
+  for (const auto& [path, type] :
+       {std::pair{longer, VideoAssetType::VERSION}, std::pair{extra, VideoAssetType::EXTRA}})
+  {
+    CFileItem item{path, false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idMovie, VIDEO_VERSION_ID_DEFAULT,
+                                   type, item));
+  }
+  const auto move{[this, idMovie](const std::string& path)
+                  {
+                    CVideoInfoTag details;
+                    return m_db.PrepareRefreshInPlace(idMovie, KODI::MEDIA::TYPE::MOVIE, path,
+                                                      details);
+                  }};
+  const auto isOn{[this, idMovie](const std::string& path)
+                  {
+                    const VideoAssetInfo asset{m_db.GetVideoVersionInfo(path)};
+                    return asset.m_idMedia == idMovie &&
+                           asset.m_idFile == m_db.GetFileIdByMovie(idMovie);
+                  }};
+
+  EXPECT_FALSE(move(extra));
+  EXPECT_FALSE(move("/movies/Other.mkv"));
+  EXPECT_TRUE(isOn(disc));
+
+  // The disc is no version beside its playlists
+  ASSERT_TRUE(move(longer));
+  EXPECT_TRUE(isOn(longer));
+  EXPECT_FALSE(m_db.GetVideoVersionInfo(disc).IsAsset());
+
+  ASSERT_TRUE(move(main));
+  EXPECT_TRUE(isOn(main));
+  EXPECT_FALSE(m_db.GetVideoVersionInfo(longer).IsAsset());
+  EXPECT_EQ(idOther, m_db.GetMovieId("/movies/Other.mkv"));
+}
+
 TEST_F(TestVideoDatabase, ATagIsFoundOnlyForTheTypeItIsGivenTo)
 {
   const int idMovie{AddMovie("/movies/film.mkv")};
