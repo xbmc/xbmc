@@ -26,22 +26,71 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_VERSION ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_VER})
 
     if(WIN32 OR WINDOWS_STORE)
-      set(patches "${CMAKE_SOURCE_DIR}/tools/depends/target/libass/01-win-CMakeLists.patch"
+      find_package(Meson REQUIRED)
+      find_package(Ninja REQUIRED)
+
+      set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_SHARED_LIB TRUE)
+      set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_libType shared)
+      set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_DEBUG_POSTFIX d)
+
+      set(patches "${CMAKE_SOURCE_DIR}/tools/depends/target/libass/01-win-remove-lib-version.patch"
                   "${CMAKE_SOURCE_DIR}/tools/depends/target/libass/02-win-dwrite-fontload.patch"
                   "${CMAKE_SOURCE_DIR}/tools/depends/target/libass/03-win-dwrite-prevent-ass_set_fonts_dir.patch"
-                  "${CMAKE_SOURCE_DIR}/tools/depends/target/libass/04-win-nullcheck-shared_hdc.patch")
+                  "${CMAKE_SOURCE_DIR}/tools/depends/target/libass/04-win-nullcheck-shared_hdc.patch"
+                  "${CMAKE_SOURCE_DIR}/tools/depends/target/libass/05-win-debug-postfix.patch")
 
       generate_patchcommand("${patches}")
       unset(patches)
 
-      set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_DEBUG_POSTFIX d)
-    endif()
+      set(enable_asm disabled)
+      if(SDK_TARGET_ARCH STREQUAL "x86" OR SDK_TARGET_ARCH STREQUAL "x64")
+        find_package(NASM)
+        if(NASM_EXECUTABLE)
+          set(enable_asm enabled)
+          set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}_BINARIES "nasm" "NASM_EXECUTABLE")
+        endif()
+      endif()
 
-    if(WIN32 OR WINDOWS_STORE)
+      # iconv has no pkg-config file, so meson can only find it through the compiler search paths
+      set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_C_FLAGS "-I${DEPENDS_PATH}/include")
+      set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_EXE_LINKER_FLAGS "/LIBPATH:${DEPENDS_PATH}/lib")
 
-      set(CMAKE_ARGS -DNATIVEPREFIX=${NATIVEPREFIX}
-                     -DARCH=${ARCH}
-                     ${LIBASS_ADDITIONAL_ARGS})
+      if(WINDOWS_STORE)
+        # libass selects its UWP code paths based on the API family
+        string(APPEND ${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_C_FLAGS " -DWINAPI_FAMILY=WINAPI_FAMILY_APP")
+        string(APPEND ${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_EXE_LINKER_FLAGS " /APPCONTAINER windowsapp.lib")
+      endif()
+
+      create_module_dev_env()
+
+      # generate meson cross file for build target
+      generate_mesoncrossfile()
+
+      # libass frees strings that Kodi allocates, so both must use the same C runtime
+      set(CONFIGURE_COMMAND ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_dev_env}
+                            ${CMAKE_COMMAND} -E env --modify NINJA=set:${NINJA_EXECUTABLE}
+                            ${MESON_EXECUTABLE} setup ./build
+                            --cmake-prefix-path=['${DEPENDS_PATH}/lib/cmake']
+                            --buildtype=$<IF:$<CONFIG:Debug>,debug,release>
+                            --default-library=${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_libType}
+                            --prefix=${DEPENDS_PATH}
+                            --libdir=lib
+                            -Dasm=${enable_asm}
+                            -Dcheckasm=disabled
+                            -Dcompare=disabled
+                            -Ddirectwrite=enabled
+                            -Dfontconfig=disabled
+                            -Dfuzz=disabled
+                            -Dlibunibreak=disabled
+                            -Dprofile=disabled
+                            -Dtest=disabled
+                            --cross-file=${DEPENDS_PATH}/share/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}-cross-file.meson)
+
+      set(BUILD_COMMAND ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_dev_env}
+                        ${NINJA_EXECUTABLE} -C ./build)
+      set(INSTALL_COMMAND ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_dev_env}
+                          ${NINJA_EXECUTABLE} -C ./build install)
+      set(BUILD_IN_SOURCE 1)
     else()
       find_program(AUTORECONF autoreconf REQUIRED)
       if (CMAKE_HOST_SYSTEM_NAME MATCHES "(Free|Net|Open)BSD")
@@ -79,10 +128,7 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     # Link libraries for target interface
     set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_LINK_LIBRARIES ${APP_NAME_LC}::FriBidi ${APP_NAME_LC}::Iconv ${APP_NAME_LC}::HarfBuzz ${APP_NAME_LC}::FreeType)
 
-    if(WIN32 OR WINDOWS_STORE)
-      # Directwrite dependency
-      list(APPEND ${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_LINK_LIBRARIES dwrite.lib)
-    else()
+    if(NOT (WIN32 OR WINDOWS_STORE))
       if(CMAKE_SYSTEM_NAME STREQUAL Darwin)
         # Coretext dependencies
         list(APPEND ${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_LINK_LIBRARIES "-framework CoreText"
@@ -114,13 +160,25 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
     cmake_language(EVAL CODE "
       buildmacro${CMAKE_FIND_PACKAGE_NAME}()
     ")
+
+    # Meson installs a pkgconfig file. Remove the config of a legacy windows cmake build,
+    # as otherwise it is always found first.
+    if(TARGET libass::libass)
+      file(REMOVE_RECURSE "${DEPENDS_PATH}/lib/cmake/libass")
+    endif()
   endif()
 
   if(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
     if(TARGET PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
       add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
+
+      if(WIN32 OR WINDOWS_STORE)
+        # libass.pc only references the library of the last installed configuration
+        set_target_properties(PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} PROPERTIES
+                                                    INTERFACE_LINK_LIBRARIES "${DEPENDS_PATH}/lib/ass$<$<CONFIG:Debug>:d>.lib")
+      endif()
     elseif(TARGET libass::libass AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
-      # Kodi custom libass target used for windows platforms
+      # legacy target from the windows cmake build of libass
       add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS libass::libass)
     else()
       SETUP_BUILD_TARGET()
