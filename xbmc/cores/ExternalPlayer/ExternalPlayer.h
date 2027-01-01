@@ -10,8 +10,10 @@
 
 #include "FileItem.h"
 #include "cores/IPlayer.h"
+#include "threads/CriticalSection.h"
 #include "threads/Thread.h"
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -61,7 +63,11 @@ private:
   void GetCustomRegexpReplacers(TiXmlElement *pRootElement, std::vector<std::string>& settings);
   void Process() override;
 
-  bool m_bAbortRequest;
+  void WaitForThread();
+
+  CCriticalSection m_processLock; //!< for the player's process, and a stop while it is launched
+  bool m_runsUntilClosed{false}; //!< The player runs and Kodi can't end it
+  std::atomic<bool> m_bAbortRequest;
   bool m_bIsPlaying;
   std::chrono::time_point<std::chrono::steady_clock> m_playbackStartTime;
   float m_speed;
