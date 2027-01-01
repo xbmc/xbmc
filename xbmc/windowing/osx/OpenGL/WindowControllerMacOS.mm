@@ -59,7 +59,7 @@ void EnableRenderGUI(bool enable)
     window.contentView = [[OSXGLView alloc] initWithFrame:NSZeroRect];
     window.acceptsMouseMovedEvents = YES;
   }
-  g_application.m_AppFocused = true;
+  g_application.SetAppFocused(true);
   return self;
 }
 - (void)windowDidResize:(NSNotification*)aNotification
@@ -99,21 +99,21 @@ void EnableRenderGUI(bool enable)
 
 - (void)windowDidMiniaturize:(NSNotification*)aNotification
 {
-  g_application.m_AppFocused = false;
+  g_application.SetAppFocused(false);
 
   EnableRenderGUI(false);
 }
 
 - (void)windowDidDeminiaturize:(NSNotification*)aNotification
 {
-  g_application.m_AppFocused = true;
+  g_application.SetAppFocused(true);
 
   EnableRenderGUI(true);
 }
 
 - (void)windowDidBecomeKey:(NSNotification*)aNotification
 {
-  g_application.m_AppFocused = true;
+  g_application.SetAppFocused(true);
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::GUIEvent{ANNOUNCEMENT::EVENT::GUI::WindowFocused{}});
 
@@ -128,7 +128,7 @@ void EnableRenderGUI(bool enable)
 
 - (void)windowDidResignKey:(NSNotification*)aNotification
 {
-  g_application.m_AppFocused = false;
+  g_application.SetAppFocused(false);
   CServiceBroker::GetAnnouncementManager()->Announce(
       ANNOUNCEMENT::GUIEvent{ANNOUNCEMENT::EVENT::GUI::WindowUnfocused{}});
 
@@ -149,7 +149,7 @@ void EnableRenderGUI(bool enable)
 
 - (void)windowDidExpose:(NSNotification*)aNotification
 {
-  g_application.m_AppFocused = true;
+  g_application.SetAppFocused(true);
 
   EnableRenderGUI([self isWindowVisible]);
 }

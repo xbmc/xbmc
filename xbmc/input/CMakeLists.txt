@@ -1,4 +1,5 @@
 set(SOURCES InertialScrollingHandler.cpp
+            InputActivity.cpp
             InputCodingTableBasePY.cpp
             InputCodingTableFactory.cpp
             InputCodingTableKorean.cpp
@@ -8,6 +9,7 @@ set(SOURCES InertialScrollingHandler.cpp
 )
 
 set(HEADERS InertialScrollingHandler.h
+            InputActivity.h
             InputCodingTable.h
             InputCodingTableBasePY.h
             InputCodingTableFactory.h

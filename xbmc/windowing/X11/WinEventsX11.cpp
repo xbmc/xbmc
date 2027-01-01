@@ -354,11 +354,11 @@ bool CWinEventsX11::MessagePump()
       {
         if (m_xic)
           XSetICFocus(m_xic);
-        g_application.m_AppFocused = true;
+        g_application.SetAppFocused(true);
         m_keymodState = 0;
         if (serial == xevent.xfocus.serial)
           break;
-        m_winSystem.NotifyAppFocusChange(g_application.m_AppFocused);
+        m_winSystem.NotifyAppFocusChange(g_application.IsAppFocused());
         break;
       }
 
@@ -366,8 +366,8 @@ bool CWinEventsX11::MessagePump()
       {
         if (m_xic)
           XUnsetICFocus(m_xic);
-        g_application.m_AppFocused = false;
-        m_winSystem.NotifyAppFocusChange(g_application.m_AppFocused);
+        g_application.SetAppFocused(false);
+        m_winSystem.NotifyAppFocusChange(g_application.IsAppFocused());
         serial = xevent.xfocus.serial;
         break;
       }

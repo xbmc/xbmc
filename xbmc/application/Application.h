@@ -14,6 +14,7 @@
 #include "application/ApplicationSettingsHandling.h"
 #include "guilib/IMsgTargetCallback.h"
 #include "guilib/IWindowManagerCallback.h"
+#include "input/InputActivity.h"
 #include "messaging/IMessageTarget.h"
 #include "playlists/PlayListTypes.h"
 #include "threads/SystemClock.h"
@@ -176,7 +177,9 @@ public:
 
   std::string m_strPlayListFile;
 
-  bool IsAppFocused() const { return m_AppFocused; }
+  bool IsAppFocused() const { return m_focus.ActiveSince().has_value(); }
+  auto FocusedSince() const { return m_focus.ActiveSince(); }
+  void SetAppFocused(bool focused) { m_focus.SetActive(focused); }
 
   bool GetRenderGUI() const override;
 
@@ -243,9 +246,9 @@ protected:
 
 public:
   bool m_bStop{false};
-  bool m_AppFocused{true};
 
 private:
+  KODI::INPUT::CInputActivity m_focus;
   void PrintStartupLog();
   void ResetCurrentItem();
   void RunIteration();
