@@ -391,6 +391,26 @@ public:
 };
 } // namespace
 
+TEST_F(TestGUIFontTTF, WrapFitsLaterBreakAfterWideEmojiPrefix)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true, font.GetLineHeight());
+  const vecText first{U'🎬',     U'👨', U'\u200D', U'👩', U'\u200D', U'👧',
+                      U'\u200D', U'👦', U'K',      U'i',  U'd',      U's'};
+  const float width = font.GetTextWidth(first);
+  ASSERT_GT(font.GetTextWidth({first.data(), 8}), width);
+
+  layout.WrapText(first, width);
+  ASSERT_EQ(layout.m_lines.size(), 1u);
+  EXPECT_EQ(layout.m_lines.front().m_text, first);
+
+  vecText text = first;
+  text.insert(text.end(), {U' ', U'T', U'V'});
+  layout.WrapText(text, width);
+  ASSERT_EQ(layout.m_lines.size(), 1u);
+  EXPECT_EQ(layout.m_lines.front().m_text, first);
+}
+
 TEST_F(TestGUIFontTTF, WrapMixedTextAfterIdeographs)
 {
   CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());

@@ -72,6 +72,7 @@ size_t FindLineBreak(CGUIFont& font,
                      std::vector<float>& prefixWidths)
 {
   MeasurePrefixes(font, text, maxWidth, prefixWidths);
+  size_t first = 0;
   size_t next = 0;
   for (size_t pos = 1; pos <= text.size(); ++pos)
   {
@@ -82,23 +83,23 @@ size_t FindLineBreak(CGUIFont& font,
     while (end > 1 && (text[end - 1] & 0xffffffff) == U' ')
       --end;
 
-    // Shaping can change at a line edge. Measure unsafe prefixes independently.
-    const auto span = text.first(end);
-    const float width = end <= prefixWidths.size() && prefixWidths[end - 1] >= 0
-                            ? prefixWidths[end - 1]
-                            : font.GetTextWidth(span);
-    if (width > maxWidth)
-    {
-      if (next != 0)
-        break;
+    if (first == 0)
+      first = end;
 
-      const size_t cut = FindGraphemeBreak(span, font.GetFittingLength(span, maxWidth));
-      if (cut < end)
-        return cut;
-    }
-    next = end;
+    // An independently shaped prefix can be wider than a later break in the same window.
+    const bool reusable = end <= prefixWidths.size() && prefixWidths[end - 1] >= 0;
+    const float width = reusable ? prefixWidths[end - 1] : font.GetTextWidth(text.first(end));
+    if (width <= maxWidth)
+      next = end;
+    else if (reusable || end >= prefixWidths.size())
+      break;
   }
-  return next;
+
+  if (next != 0)
+    return next;
+
+  const auto word = text.first(first);
+  return FindGraphemeBreak(word, font.GetFittingLength(word, maxWidth));
 }
 } // namespace
 
