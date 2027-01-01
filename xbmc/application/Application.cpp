@@ -573,7 +573,7 @@ bool CApplication::Initialize()
 
   const auto appVolume = GetComponent<CApplicationVolumeHandling>();
   const auto level = appVolume->GetVolumeRatio();
-  const auto muted = appVolume->IsMuted();
+  const auto muted = appVolume->IsMutedInternal();
   appVolume->SetHardwareVolume(level);
   CServiceBroker::GetActiveAE()->SetMute(muted);
 
