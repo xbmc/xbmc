@@ -147,7 +147,7 @@ void CSlideShowPic::SetTexture_Internal(int iSlideNumber,
   // the +1's make sure it actually occurs
   float fadeTime = 0.2f;
   if (m_displayEffect != EFFECT_NO_TIMEOUT)
-    fadeTime = std::min(0.2f*CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_SLIDESHOW_STAYTIME), 3.0f);
+    fadeTime = std::min(0.2f * GetStayTime(), 3.0f);
   m_transitionStart.length = (int)(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() * fadeTime); // transition time in frames
   m_transitionEnd.type = transEffect;
   m_transitionEnd.length = m_transitionStart.length;
@@ -173,7 +173,8 @@ void CSlideShowPic::SetTexture_Internal(int iSlideNumber,
   m_fPosX = m_fPosY = 0.0f;
   m_fPosZ = 1.0f;
   m_fVelocityX = m_fVelocityY = m_fVelocityZ = 0.0f;
-  int iFrames = std::max((int)(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() * CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_SLIDESHOW_STAYTIME)), 1);
+  int iFrames =
+      std::max((int)(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() * GetStayTime()), 1);
   if (m_displayEffect == EFFECT_PANORAMA)
   {
     RESOLUTION_INFO res = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
@@ -648,6 +649,14 @@ void CSlideShowPic::Pause(bool bPause)
     m_bPause = bPause;
 }
 
+int CSlideShowPic::GetStayTime() const
+{
+  if (m_stayTime > 0)
+    return m_stayTime;
+  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_SLIDESHOW_STAYTIME);
+}
+
 void CSlideShowPic::SetInSlideshow(bool slideshow)
 {
   if (slideshow && m_displayEffect == EFFECT_NO_TIMEOUT)
@@ -694,7 +703,9 @@ void CSlideShowPic::Rotate(float fRotateAngle, bool immediate /* = false */)
   m_transitionTemp.length = IMMEDIATE_TRANSITION_TIME;
   m_fTransitionAngle = fRotateAngle / (float)m_transitionTemp.length;
   // reset the timer
-  m_transitionEnd.start = m_iCounter + m_transitionStart.length + (int)(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() * CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_SLIDESHOW_STAYTIME));
+  m_transitionEnd.start =
+      m_iCounter + m_transitionStart.length +
+      (int)(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() * GetStayTime());
 }
 
 void CSlideShowPic::Zoom(float fZoom, bool immediate /* = false */)
@@ -711,7 +722,9 @@ void CSlideShowPic::Zoom(float fZoom, bool immediate /* = false */)
   m_transitionTemp.length = IMMEDIATE_TRANSITION_TIME;
   m_fTransitionZoom = (fZoom - m_fZoomAmount) / (float)m_transitionTemp.length;
   // reset the timer
-  m_transitionEnd.start = m_iCounter + m_transitionStart.length + (int)(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() * CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_SLIDESHOW_STAYTIME));
+  m_transitionEnd.start =
+      m_iCounter + m_transitionStart.length +
+      (int)(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() * GetStayTime());
   // turn off the render effects until we're back down to normal zoom
   m_bNoEffect = true;
 }

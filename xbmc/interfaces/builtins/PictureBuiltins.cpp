@@ -14,6 +14,9 @@
 #include "guilib/GUIWindowManager.h"
 #include "utils/StringUtils.h"
 
+#include <algorithm>
+#include <cstdlib>
+
 /*! \brief Show a picture.
  *  \param params The parameters.
  *  \details params[0] = URL of picture.
@@ -37,19 +40,24 @@ static int Show(const std::vector<std::string>& params)
  *           params[1,...] = "notrandom" to not randomize slideshow.
  *           params[1,...] = "pause" to start slideshow paused.
  *           params[1,...] = "beginslide=<number>" to start at a given slide.
+ *           params[1,...] = "staytime=<seconds>" to show each picture this long.
+ *           params[1,...] = "effects" to pan and zoom the pictures.
+ *           params[1,...] = "noeffects" to keep the pictures still.
  *
  *  Set the template parameter Recursive to true to run a recursive slideshow.
  */
-  template<bool Recursive>
+template<bool Recursive>
 static int Slideshow(const std::vector<std::string>& params)
 {
   std::string beginSlidePath;
   // leave RecursiveSlideShow command as-is
   unsigned int flags = 0;
+  int stayTime = 0;
   if (Recursive)
     flags |= 1;
 
-  // SlideShow(dir[,recursive][,[not]random][,pause][,beginslide="/path/to/start/slide.jpg"])
+  // SlideShow(dir[,recursive][,[not]random][,pause][,beginslide="/path/to/start/slide.jpg"]
+  //           [,staytime=<seconds>][,[no]effects])
   // the beginslide value need be escaped (for '"' or '\' in it, by backslash)
   // and then quoted, or not. See CUtil::SplitParams()
   else
@@ -66,10 +74,16 @@ static int Slideshow(const std::vector<std::string>& params)
         flags |= 8;
       else if (StringUtils::StartsWithNoCase(params[i], "beginslide="))
         beginSlidePath = params[i].substr(11);
+      else if (StringUtils::StartsWithNoCase(params[i], "staytime="))
+        stayTime = std::clamp(std::atoi(params[i].substr(9).c_str()), 0, 100);
+      else if (StringUtils::EqualsNoCase(params[i], "effects"))
+        flags |= 16;
+      else if (StringUtils::EqualsNoCase(params[i], "noeffects"))
+        flags |= 32;
     }
   }
 
-  CGUIMessage msg(GUI_MSG_START_SLIDESHOW, 0, 0, flags);
+  CGUIMessage msg(GUI_MSG_START_SLIDESHOW, 0, 0, flags, stayTime);
   std::vector<std::string> strParams;
   strParams.push_back(params[0]);
   strParams.push_back(beginSlidePath);
@@ -109,18 +123,25 @@ static int Slideshow(const std::vector<std::string>& params)
 ///     @param[in] url                    URL of picture.
 ///   }
 ///   \table_row2_l{
-///     <b>`SlideShow(dir [\,recursive\, [not]random])`</b>
+///     <b>`SlideShow(dir [\,recursive\, [not]random\, staytime=<seconds>\, [no]effects])`</b>
 ///     ,
 ///     Starts a slideshow of pictures in the folder dir. Optional parameters are
 ///     <b>recursive</b>\, and **random** or **notrandom** slideshow\, adding images
 ///     from sub-folders. The **random** and **notrandom** parameters override
-///     the Randomize setting found in the pictures media window.
+///     the Randomize setting found in the pictures media window. The **staytime**\,
+///     **effects** and **noeffects** parameters override the slideshow settings.
 ///     @param[in] dir                   Path to run slideshow for.
 ///     @param[in] recursive             Add "recursive" to run a recursive slideshow (optional).
 ///     @param[in] random                Add "random" to randomize slideshow (optional).
 ///     @param[in] notrandom             Add "notrandom" to not randomize slideshow (optional).
 ///     @param[in] pause                 Add "pause" to start slideshow paused (optional).
 ///     @param[in] beginslide            Add "beginslide=<number>" to start at a given slide (optional).
+///     @param[in] staytime              Add "staytime=<seconds>" to show each picture this long, up to 100 (optional).
+///     @param[in] effects               Add "effects" to pan and zoom the pictures (optional).
+///     @param[in] noeffects             Add "noeffects" to keep the pictures still (optional).
+///     <p><hr>
+///     @skinning_v23 Added parameters `staytime`\, `effects` and `noeffects`.
+///     <p>
 ///   }
 /// \table_end
 ///

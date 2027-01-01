@@ -74,6 +74,8 @@ public:
   bool StartTransition();
   int GetTransitionTime(int iType) const;
   void SetTransitionTime(int iType, int iTime);
+  //! Seconds to show the picture, or 0 to use the setting
+  void SetStayTime(int seconds) { m_stayTime = seconds; }
 
   int SlideNumber() const { return m_iSlideNumber; }
 
@@ -107,6 +109,7 @@ protected:
   }
 
 private:
+  int GetStayTime() const;
   void SetTexture_Internal(int iSlideNumber,
                            std::unique_ptr<CTexture> pTexture,
                            DISPLAY_EFFECT dispEffect = EFFECT_RANDOM,
@@ -152,6 +155,7 @@ private:
   float m_fTransitionZoom;
   int m_iCounter = 0;
   int m_iTotalFrames;
+  int m_stayTime = 0;
   bool m_bPause;
   bool m_bNoEffect;
   bool m_bFullSize;
