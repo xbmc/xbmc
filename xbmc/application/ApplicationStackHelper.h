@@ -86,6 +86,8 @@ public:
   */
   bool IsPlayingResolvedDiscStack() const;
 
+  bool CanUseStackTimes() const;
+
   /*!
   \brief Returns true if there is another stack part available
   */

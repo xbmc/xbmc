@@ -2569,7 +2569,7 @@ double CApplication::GetTotalTime() const
 
   if (appPlayer->IsPlaying())
   {
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
       rc = static_cast<double>(stackHelper->GetStackTotalTime().count()) / 1000.0;
     else
       rc = static_cast<double>(appPlayer->GetTotalTime()) / 1000.0;
@@ -2590,7 +2590,7 @@ double CApplication::GetTime() const
 
   if (appPlayer->IsPlaying())
   {
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
     {
       uint64_t startOfCurrentFile =
           static_cast<uint64_t>(stackHelper->GetCurrentStackPartStartTime().count());
@@ -2619,7 +2619,7 @@ void CApplication::SeekTime( double dTime )
       return;
 
     const auto timeMs = CUtil::ConvertSeekTimeToMs(dTime);
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
     {
       const auto totalMs = stackHelper->GetStackTotalTime().count();
       const auto stackMs = CUtil::ClampStackTimeMs(timeMs, totalMs);
@@ -2660,7 +2660,7 @@ float CApplication::GetPercentage() const
         return (float)(GetTime() / tag.GetDuration() * 100);
     }
 
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
     {
       double totalTime = GetTotalTime();
       if (totalTime > 0.0)
@@ -2704,7 +2704,7 @@ void CApplication::SeekPercentage(float percent)
   {
     if (!appPlayer->CanSeek())
       return;
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
       SeekTime(static_cast<double>(percent) * 0.01 * GetTotalTime());
     else
       appPlayer->SeekPercentage(percent);

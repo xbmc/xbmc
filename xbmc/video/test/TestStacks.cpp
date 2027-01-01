@@ -202,6 +202,51 @@ TEST_F(TestStacks, TestChosenDiscStackPartWithoutTimes)
   EXPECT_EQ(options.starttime, 0.0);
 }
 
+TEST_F(TestStacks, TestStartBeyondKnownDiscDuration)
+{
+  CFileItem stack{"stack:///movie1.iso , /movie2.iso", false};
+  CApplicationStackHelper helper;
+  ASSERT_TRUE(helper.InitializeStack(stack));
+  helper.IncreaseKnownStackParts();
+  helper.SetStackTotalTime(60s);
+
+  stack.SetStartOffset(90000);
+  CPlayerOptions options;
+  options.state = "previous disc";
+  helper.GetStackPartAndOptions(stack, options, false);
+  EXPECT_EQ(helper.GetCurrentPartNumber(), 1);
+  EXPECT_TRUE(options.state.empty());
+  EXPECT_EQ(options.starttime, 0.0);
+}
+
+TEST_F(TestStacks, TestResumeUntimedFileAfterDisc)
+{
+  CFileItem stack{"stack:///movie1.iso , /movie2.mkv", false};
+  const auto helper = std::make_shared<CApplicationStackHelper>();
+  ASSERT_TRUE(helper->InitializeStack(stack));
+  CFileItem disc{"/movie1.iso", false};
+  disc.SetDynPath("bluray://part1/BDMV/PLAYLIST/00800.mpls");
+  helper->SetStackPartPath(disc);
+  helper->IncreaseKnownStackParts();
+  helper->SetStackTotalTime(60s);
+  const CFileItem& file = helper->SetStackPartAsCurrent(1);
+  ASSERT_TRUE(helper->IsPlayingRegularStack());
+  EXPECT_FALSE(helper->CanUseStackTimes());
+
+  CBookmark bookmark;
+  bookmark.timeInSeconds = 30.5;
+  bookmark.totalTimeInSeconds = 120.0;
+  KODI::APPLICATION::UpdateTimedStackBookmark(bookmark, file, helper);
+  EXPECT_EQ(bookmark.timeInSeconds, 90.5);
+  EXPECT_EQ(bookmark.totalTimeInSeconds, 180.0);
+
+  stack.SetStartOffset(90500);
+  CPlayerOptions options;
+  helper->GetStackPartAndOptions(stack, options, false);
+  EXPECT_EQ(stack.GetPath(), "/movie2.mkv");
+  EXPECT_EQ(options.starttime, 30.5);
+}
+
 TEST_F(TestStacks, TestResolvedDiscStackPartKeepsItsPath)
 {
   const std::string movieFolder =

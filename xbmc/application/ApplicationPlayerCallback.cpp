@@ -191,6 +191,15 @@ bool WithinPercentOfEnd(const CBookmark& bookmark, float ignorePercentAtEnd)
              (static_cast<double>(ignorePercentAtEnd) * bookmark.totalTimeInSeconds / 100.0);
 }
 
+bool IsFirstUntimedFile(const CFileItem& file,
+                        const std::shared_ptr<CApplicationStackHelper>& stackHelper)
+{
+  const int knownParts = stackHelper->GetKnownStackParts();
+  return knownParts > 0 && stackHelper->GetStackPartNumber(file) == knownParts &&
+         !URIUtils::IsBlurayPath(file.GetDynPath()) &&
+         (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack());
+}
+
 void ConvertRelativeStackTimesToAbsolute(
     CBookmark& bookmark,
     const CFileItem& file,
@@ -297,6 +306,10 @@ bool UpdateDiscStackBookmark(CBookmark& bookmark,
 bool IsPartlyTimedDiscStack(const CFileItem& file,
                             const std::shared_ptr<CApplicationStackHelper>& stackHelper)
 {
+  // The player supplies the last file's duration, completing the stack total.
+  if (IsFirstUntimedFile(file, stackHelper))
+    return stackHelper->GetStackPartNumber(file) + 1 < stackHelper->GetTotalPartNumbers();
+
   // Disc stack parts are only timed once played in order, and the stack total time covers those
   return stackHelper->GetStack(file) != nullptr && stackHelper->WasPlayingDiscStack() &&
          stackHelper->GetKnownStackParts() < stackHelper->GetTotalPartNumbers();
@@ -321,6 +334,15 @@ void UpdateTimedStackBookmark(CBookmark& bookmark,
 {
   const bool partFinished{IsFinished(bookmark.timeInSeconds, bookmark.totalTimeInSeconds)};
   stackHelper->SetCurrentPartFinished(partFinished);
+
+  // A file following a resolved disc can have a known start but no saved end.
+  if (IsFirstUntimedFile(file, stackHelper))
+  {
+    const double start = std::chrono::duration<double>(stackHelper->GetStackTotalTime()).count();
+    bookmark.timeInSeconds += start;
+    bookmark.totalTimeInSeconds += start;
+    return;
+  }
 
   ConvertRelativeStackTimesToAbsolute(bookmark, file, stackHelper);
 
@@ -351,7 +373,7 @@ void UpdateStackAndItem(const CFileItem& file,
     return;
   }
 
-  if (stackHelper->WasPlayingDiscStack())
+  if (stackHelper->WasPlayingDiscStack() && !IsFirstUntimedFile(file, stackHelper))
   {
     stackHelper->UpdateDiscStackAndTimes(file);
 
