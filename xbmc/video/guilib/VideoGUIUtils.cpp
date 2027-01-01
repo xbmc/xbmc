@@ -244,7 +244,8 @@ void CAsyncGetItemsForPlaylist::GetItemsForPlaylist(const std::shared_ptr<CFileI
         const CBookmark& bookmark = videoTag->GetResumePoint();
         if (bookmark.IsSet())
         {
-          i->SetStartOffset(CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds));
+          i->SetStartOffset(i->IsStack() ? STARTOFFSET_RESUME
+                                         : CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds));
 
           const CDateTime& currLastPlayed = videoTag->m_lastPlayed;
           if (currLastPlayed.IsValid() && (!lastPlayed.IsValid() || (lastPlayed < currLastPlayed)))

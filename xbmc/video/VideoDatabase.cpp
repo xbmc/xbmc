@@ -6091,8 +6091,8 @@ CVideoInfoTag CVideoDatabase::GetDetailsForMovie(const dbiplus::sql_record* cons
   details.SetPlayCount(record->at(VIDEODB_DETAILS_MOVIE_PLAYCOUNT).get_asInt());
   details.m_lastPlayed.SetFromDBDateTime(record->at(VIDEODB_DETAILS_MOVIE_LASTPLAYED).get_asString());
   details.m_dateAdded.SetFromDBDateTime(record->at(VIDEODB_DETAILS_MOVIE_DATEADDED).get_asString());
-  details.SetResumePoint(record->at(VIDEODB_DETAILS_MOVIE_RESUME_TIME).get_asInt(),
-                         record->at(VIDEODB_DETAILS_MOVIE_TOTAL_TIME).get_asInt(),
+  details.SetResumePoint(record->at(VIDEODB_DETAILS_MOVIE_RESUME_TIME).get_asDouble(),
+                         record->at(VIDEODB_DETAILS_MOVIE_TOTAL_TIME).get_asDouble(),
                          record->at(VIDEODB_DETAILS_MOVIE_PLAYER_STATE).get_asString());
   details.m_iUserRating = record->at(VIDEODB_DETAILS_MOVIE_USER_RATING).get_asInt();
   details.SetRating(record->at(VIDEODB_DETAILS_MOVIE_RATING).get_asFloat(),
@@ -6295,8 +6295,8 @@ CVideoInfoTag CVideoDatabase::GetDetailsForEpisode(const dbiplus::sql_record* co
   details.SetOriginalLanguage(
       record->at(VIDEODB_DETAILS_EPISODE_TVSHOW_ORIGINAL_LANGUAGE).get_asString());
 
-  details.SetResumePoint(record->at(VIDEODB_DETAILS_EPISODE_RESUME_TIME).get_asInt(),
-                         record->at(VIDEODB_DETAILS_EPISODE_TOTAL_TIME).get_asInt(),
+  details.SetResumePoint(record->at(VIDEODB_DETAILS_EPISODE_RESUME_TIME).get_asDouble(),
+                         record->at(VIDEODB_DETAILS_EPISODE_TOTAL_TIME).get_asDouble(),
                          record->at(VIDEODB_DETAILS_EPISODE_PLAYER_STATE).get_asString());
 
   details.SetRating(record->at(VIDEODB_DETAILS_EPISODE_RATING).get_asFloat(),
@@ -6356,8 +6356,8 @@ CVideoInfoTag CVideoDatabase::GetDetailsForMusicVideo(const dbiplus::sql_record*
   details.SetPlayCount(record->at(VIDEODB_DETAILS_MUSICVIDEO_PLAYCOUNT).get_asInt());
   details.m_lastPlayed.SetFromDBDateTime(record->at(VIDEODB_DETAILS_MUSICVIDEO_LASTPLAYED).get_asString());
   details.m_dateAdded.SetFromDBDateTime(record->at(VIDEODB_DETAILS_MUSICVIDEO_DATEADDED).get_asString());
-  details.SetResumePoint(record->at(VIDEODB_DETAILS_MUSICVIDEO_RESUME_TIME).get_asInt(),
-                         record->at(VIDEODB_DETAILS_MUSICVIDEO_TOTAL_TIME).get_asInt(),
+  details.SetResumePoint(record->at(VIDEODB_DETAILS_MUSICVIDEO_RESUME_TIME).get_asDouble(),
+                         record->at(VIDEODB_DETAILS_MUSICVIDEO_TOTAL_TIME).get_asDouble(),
                          record->at(VIDEODB_DETAILS_MUSICVIDEO_PLAYER_STATE).get_asString());
   details.m_iUserRating = record->at(VIDEODB_DETAILS_MUSICVIDEO_USER_RATING).get_asInt();
   details.SetUniqueID(record->at(VIDEODB_DETAILS_MUSICVIDEO_UNIQUEID_VALUE).get_asString(),
@@ -7678,8 +7678,8 @@ bool CVideoDatabase::GetPlayCounts(const std::string &strPath, CFileItemList &it
         if (!pluginItem || !item->GetVideoInfoTag()->IsPlayCountSet())
           item->GetVideoInfoTag()->SetPlayCount(m_pDS->fv(1).get_asInt());
         if (!item->GetVideoInfoTag()->GetResumePoint().IsSet())
-          item->GetVideoInfoTag()->SetResumePoint(m_pDS->fv(2).get_asInt(),
-                                                  m_pDS->fv(3).get_asInt(), "");
+          item->GetVideoInfoTag()->SetResumePoint(m_pDS->fv(2).get_asDouble(),
+                                                  m_pDS->fv(3).get_asDouble(), "");
       }
       m_pDS->close();
     }
@@ -7707,7 +7707,8 @@ bool CVideoDatabase::GetPlayCounts(const std::string &strPath, CFileItemList &it
 
           if (!item->GetVideoInfoTag()->GetResumePoint().IsSet())
           {
-            item->GetVideoInfoTag()->SetResumePoint(m_pDS->fv(2).get_asInt(), m_pDS->fv(3).get_asInt(), "");
+            item->GetVideoInfoTag()->SetResumePoint(m_pDS->fv(2).get_asDouble(),
+                                                    m_pDS->fv(3).get_asDouble(), "");
           }
         }
         m_pDS->next();
