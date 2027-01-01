@@ -551,11 +551,6 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
   bool listNeedsUpdating = false;
   bool refreshFailed = false;
   bool removed = false;
-  // A refresh can change an item's path. Listed copies of the item take its new info but keep the
-  // path they were listed under, so later notifications must name that path. The dialog can refresh
-  // several times and switch to other items, such as the movies of a set, so keep it per item.
-  //! @todo Give the listed copies the new path, so they need not be tracked here
-  std::map<std::string, std::string> listedPaths;
   // 3. Run a loop so that if we Refresh we re-run this block
   do
   {
@@ -565,26 +560,23 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
     OnMessage(reload);
 
     const int dbId{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_iDbId : -1};
-    const int showId{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_iIdShow : -1};
+    const int fileId{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_iFileId : -1};
     if (!CVideoLibraryQueue::GetInstance().RefreshItemModal(item, needsRefresh,
                                                             pDlgInfo->RefreshAll(), removed))
     {
       refreshFailed = true;
       break;
     }
-    const std::string oldPath{item->GetPath()};
-    item = VIDEO::UTILS::UpdateMediaId(item, dbId, showId);
-    if (item->GetPath() != oldPath)
-    {
-      const auto it{listedPaths.find(oldPath)};
-      const std::string listedPath{it != listedPaths.end() ? it->second : oldPath};
-      listedPaths[item->GetPath()] = listedPath;
-      VIDEO::UTILS::NotifyItemPathChanged(*item, listedPath);
-    }
+    if (VIDEO::IsVideoDb(*item))
+      VIDEO::UTILS::NotifyItemPathChanged(*item, item->GetPath(), fileId);
 
     // remove directory caches and reload images
     CUtil::DeleteVideoDatabaseDirectoryCache();
     OnMessage(reload);
+
+    // The item joined another, or was gone and is added anew, so its path is out of date
+    if (dbId > 0 && item->GetVideoInfoTag()->m_iDbId != dbId)
+      return RESULT_OK_UPDATED;
 
     pDlgInfo->SetMovie(item.get());
     pDlgInfo->Open();
@@ -710,7 +702,7 @@ bool CGUIWindowVideoBase::UpdateMovieListItem(const std::string& listItemPath,
       const bool hasLimit{dbUrl.HasOption("xsp") && xsp.LoadFromJson(dbUrl.GetOption("xsp")) &&
                           xsp.GetLimit() > 0};
 
-      // the refresh adds the movie again with a new id, query it the way the listing did
+      // query the movie the way the listing did
       const CDatabase::Filter filter{
           StringUtils::Format("movie_view.idMovie = {}", item.GetVideoInfoTag()->m_iDbId)};
       CFileItemList items;
