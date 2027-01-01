@@ -59,6 +59,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -171,14 +172,16 @@ void ReloadHome()
   }
 }
 
-// What an item in the library is that is refreshed in place with a scraper of this content
-MEDIA::TYPE GetItemType(ADDON::ContentType content)
+// What an item in the library is that is refreshed with a scraper of this content
+MEDIA::TYPE GetItemType(ADDON::ContentType content, bool isFolder, bool isTvShow)
 {
   if (content == ADDON::ContentType::MOVIES)
     return MEDIA::TYPE::MOVIE;
   if (content == ADDON::ContentType::MUSICVIDEOS)
     return MEDIA::TYPE::MUSIC_VIDEO;
-  return MEDIA::TYPE::EPISODE;
+  if (!isFolder)
+    return MEDIA::TYPE::EPISODE;
+  return isTvShow ? MEDIA::TYPE::TV_SHOW : MEDIA::TYPE::SEASON;
 }
 
 bool IsMovieInLibrary(const CFileItem& item)
@@ -414,7 +417,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
   // copy the scraper in case we need it again
   ScraperPtr originalScraper(scraper);
 
-  // a tv show, rather than one of its seasons or episodes, which is removed and added again
+  // a tv show, rather than one of its seasons or episodes, whose details are read first as those of
+  // a movie are
   const bool isTvShow{scraper->Content() == ADDON::ContentType::TVSHOWS &&
                       m_item->HasVideoInfoTag() &&
                       m_item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::TV_SHOW};
@@ -554,11 +558,9 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       }
     }
 
-    // An id in the name of a movie or music video in the library is what a scan looks it up by, so
-    // there is nothing to choose either
-    const bool isInLibrary{(scraper->Content() == ADDON::ContentType::MOVIES ||
-                            scraper->Content() == ADDON::ContentType::MUSICVIDEOS) &&
-                           m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0};
+    // An id in the name of what is in the library is what a scan looks it up by, so there is
+    // nothing to choose either
+    const bool isInLibrary{m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0};
     if (isInLibrary && lookUpByIds && !hasDetails && uniqueIDs.empty() &&
         !scraper->IsLocalInformationOnly())
     {
@@ -782,6 +784,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     bool staysOnFile{false}; // where another movie is on the disc too, or the disc isn't there
     bool isDiscMissing{false};
     bool inPlace{false};
+    std::optional<std::set<int>> episodes; // of the tv show or season that is refreshed
     CFileItemList items;
     if (m_item->HasVideoInfoTag() && m_item->GetVideoInfoTag()->m_iDbId > 0)
     {
@@ -839,26 +842,30 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
 
       // One that has gone since it was listed, as when it was merged with another, has no row to
       // update
-      if (scraper->Content() != ADDON::ContentType::TVSHOWS || !m_scanItem->IsFolder())
+      const int id{m_item->GetVideoInfoTag()->m_iDbId};
+      const MEDIA::TYPE type{GetItemType(scraper->Content(), m_scanItem->IsFolder(), isTvShow)};
+      const bool withEpisodes{type == MEDIA::TYPE::SEASON || (isTvShow && m_refreshAll)};
+      const std::optional<bool> isThere{db.HasItem(type, id)};
+      inPlace = isThere.value_or(false);
+      if (inPlace && withEpisodes)
+        episodes = db.GetEpisodeIds(type, id);
+      if (!isThere || (inPlace && withEpisodes && !episodes))
       {
-        const std::optional<bool> isThere{
-            db.HasItem(GetItemType(scraper->Content()), m_item->GetVideoInfoTag()->m_iDbId)};
-        if (!isThere)
-        {
-          CLog::Log(LOGWARNING,
-                    "CVideoLibraryRefreshingJob: the library can't be asked for '{}', so it is "
-                    "left as it is",
-                    CURL::GetRedacted(m_scanItem->GetPath()));
-          failure = true;
-          break;
-        }
-        inPlace = *isThere;
+        CLog::Log(LOGWARNING,
+                  "CVideoLibraryRefreshingJob: the library can't be asked for '{}', so it is left "
+                  "as it is",
+                  CURL::GetRedacted(m_scanItem->GetPath()));
+        failure = true;
+        break;
       }
 
-      // for a tvshow we need to handle all paths of it
+      // for a tvshow or season we need to handle all paths of the show
       std::vector<std::string> tvshowPaths;
-      if (m_item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::TV_SHOW && m_refreshAll &&
-          db.GetPathsLinkedToTvShow(m_item->GetVideoInfoTag()->m_iDbId, tvshowPaths))
+      if (episodes &&
+          db.GetPathsLinkedToTvShow(isTvShow ? m_item->GetVideoInfoTag()->m_iDbId
+                                             : m_item->GetVideoInfoTag()->m_iIdShow,
+                                    tvshowPaths) &&
+          !tvshowPaths.empty())
       {
         for (const auto& tvshowPath : tvshowPaths)
         {
@@ -954,19 +961,6 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       }
     }
 
-    // remove a tv show or season that we're going to add again
-    bool removed{false};
-    if (origDbId > 0 && scraper->Content() == ADDON::ContentType::TVSHOWS && m_scanItem->IsFolder())
-    {
-      removed = true;
-      if (m_item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::SEASON)
-        db.DeleteSeason(origDbId);
-      else if (m_refreshAll)
-        db.DeleteTvShow(origDbId);
-      else
-        removed = false;
-    }
-
     if (pluginTag || pluginArt)
     {
       // set video info and art from plugin source with metadata.local scraper to items
@@ -987,11 +981,27 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     scanner.DeferMovieExtras();
     scanner.UseScrapers(scrapers);
     scanner.LookUpBy(uniqueIDs);
-    // What was watched of a movie stays when it moves to a playlist of its disc, so it does while
-    // that isn't there
-    if (inPlace)
+    if (inPlace && scraper->Content() == ADDON::ContentType::TVSHOWS && m_scanItem->IsFolder())
+    {
+      if (isTvShow)
+        scanner.SetRefreshed(CVideoInfoScanner::ShowInPlace{.id = origDbId, .episodes = episodes});
+      else
+        scanner.SetRefreshed(CVideoInfoScanner::ShowInPlace{
+            .episodes = episodes, .season = m_item->GetVideoInfoTag()->m_iSeason});
+      // so that the folders are listed though they haven't changed, but for one that is offline
+      if (episodes)
+      {
+        for (const auto& item : items)
+          db.SetPathHash(item->GetPath(), "");
+      }
+    }
+    else if (inPlace)
+    {
+      // What was watched of a movie stays when it moves to a playlist of its disc, so it does while
+      // that isn't there
       scanner.SetRefreshed(CVideoInfoScanner::ItemInPlace{
           .id = origDbId, .staysOnFile = staysOnFile, .keepsWatched = isDiscMissing});
+    }
     // The movie's versions that are not scanned. Read before the scan, which adds others to it.
     CFileItemList keptVersions;
     if (inPlace && hasAdditionalAssets && scraper->Content() == ADDON::ContentType::MOVIES)
@@ -1021,7 +1031,7 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
     {
       // something went wrong
       MarkFinished();
-      m_removedItem = removed || inPlace;
+      m_removedItem = inPlace;
 
       ReloadHome();
 
@@ -1164,8 +1174,8 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
       if (m_scanItem->IsFolder())
       {
         // Note: don't use any database ids (m_iDbId, m_idSeason, m_IdShow) of m_item's video
-        // info tag here. The db information might have been deleted and recreated afterwards,
-        // invalidating the old db ids and m_item is not (yet) updated at this point.
+        // info tag here. The show may have joined another one, whose ids m_item doesn't have
+        // (yet) at this point.
         bool hasInfo = false;
         const CVideoInfoTag* videoTag = m_item->GetVideoInfoTag();
         if (videoTag && videoTag->GetMediaType() == MEDIA::TYPE::SEASON && videoTag->m_iSeason != -1)

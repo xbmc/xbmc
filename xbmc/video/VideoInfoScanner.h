@@ -165,7 +165,19 @@ typedef struct SScanSettings
       bool keepsWatched{false};
     };
 
-    using RefreshedItem = std::variant<std::monostate, ItemInPlace>;
+    //! A tv show in the library that is read again in place, or episodes of it, which all keep
+    //! their ids. RetrieveVideoInfo() is given the show's folders.
+    struct ShowInPlace
+    {
+      //! The show, until it is written, or -1 if only episodes of it are read again
+      int id{-1};
+      //! The episodes, or none to leave them, and the show its tags and art
+      std::optional<std::set<int>> episodes{};
+      //! The season they are of, if only that is refreshed, until its art is read again too
+      std::optional<int> season{};
+    };
+
+    using RefreshedItem = std::variant<std::monostate, ItemInPlace, ShowInPlace>;
 
     //! \brief The item that is refreshed, which is the only one RetrieveVideoInfo() is given
     void SetRefreshed(RefreshedItem item) { m_refreshed = std::move(item); }
@@ -269,6 +281,31 @@ typedef struct SScanSettings
                                     bool useLocal,
                                     CGUIDialogProgress* progress = nullptr,
                                     bool alreadyHasArt = false);
+
+    /*! \brief Add a tv show, or write the one that is refreshed. If that turns out to be another
+     show in the library, it is removed, to be added to that one with its episodes.
+     */
+    long AddTvShow(CFileItem* pItem,
+                   const ADDON::ScraperPtr& scraper,
+                   bool videoFolder,
+                   bool useLocal);
+
+    struct KnownEpisodes
+    {
+      std::vector<int> ids; //!< for each episode listed the one in the library, or -1
+      //! Those that are refreshed which their file, given with them, no longer lists
+      std::vector<std::pair<int, std::string>> unlisted;
+    };
+
+    /*! \brief Find the episodes that are refreshed among those that their files list
+     \param files the episodes listed
+     \param idShow the show they are of
+     \param refreshed the episodes that are refreshed
+     \return them, or nothing if the library can't be asked for them
+     */
+    std::optional<KnownEpisodes> FindKnownEpisodes(const EPISODELIST& files,
+                                                   int idShow,
+                                                   const std::set<int>& refreshed);
 
     /*! \brief Update the progress bar with the heading and line and check for cancellation
      \param progress CGUIDialogProgress bar
@@ -473,7 +510,7 @@ typedef struct SScanSettings
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
 
-    //! What is given to SetRefreshed(), until it has been dealt with
+    //! What is given to SetRefreshed(), of which that goes which has been dealt with
     RefreshedItem m_refreshed;
 
     //! The ids RetrieveVideoInfo() looks movies, tv shows and music videos up by, where it would

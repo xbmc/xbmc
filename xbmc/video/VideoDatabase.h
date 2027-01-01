@@ -59,6 +59,7 @@ namespace dbiplus
 namespace KODI::VIDEO
 {
   class IVideoInfoScannerObserver;
+  struct KnownEpisode;
   struct SScanSettings;
 }
 
@@ -389,16 +390,23 @@ public:
                      dbiplus::Dataset& pDS,
                      int idFile = -1 /* = -1 */) const;
 
+  //! \brief The episodes of a show by number and file, or nothing if they can't be asked for
+  std::optional<std::vector<KODI::VIDEO::KnownEpisode>> GetKnownEpisodes(int idShow) const;
+
   //! \brief Whether the library has an item, or nothing if that can't be asked
   std::optional<bool> HasItem(KODI::MEDIA::TYPE mediaType, int dbId) const;
 
+  //! \brief The episodes of a tv show or season, or nothing if they can't be asked for
+  std::optional<std::set<int>> GetEpisodeIds(KODI::MEDIA::TYPE mediaType, int dbId) const;
+
   /*!
-   \brief Get a movie, music video or episode that is refreshed in place ready for its new details,
-   which are written to it next. They would add to the old ones, so those are deleted. It keeps its
-   id, and a movie its versions and extras and its links to tv shows. It goes to the file it was
-   read from.
+   \brief Get a movie, music video, episode or tv show that is refreshed in place ready for its new
+   details, which are written to it next. They would add to the old ones, so those are deleted. It
+   keeps its id, a movie its versions and extras and its links to tv shows, and a tv show its
+   seasons, but for their art. All but a tv show go to the file they were read from.
    \param fileAndPath the file it was read from
    \param details the new details, which are given what the user gave it that they lack
+   \param keepsTagsAndArt whether it keeps them, as a tv show does whose episodes aren't refreshed
    \param sharesFile whether other episodes are listed for this file, also ones that are new
    \return whether they can be written
    */
@@ -406,7 +414,11 @@ public:
                              KODI::MEDIA::TYPE mediaType,
                              const std::string& fileAndPath,
                              CVideoInfoTag& details,
+                             bool keepsTagsAndArt = false,
                              bool sharesFile = false);
+
+  //! \brief Give a season this art in place of all it has, or leave that if it can't be written
+  bool ReplaceSeasonArt(int idSeason, const KODI::ART::Artwork& art);
 
   int SetDetailsForMovie(CVideoInfoTag& details,
                          const KODI::ART::Artwork& artwork,
@@ -414,6 +426,14 @@ public:
   int SetDetailsForMovieSet(const CVideoInfoTag& details,
                             const KODI::ART::Artwork& artwork,
                             int idSet = -1);
+
+  /*! \brief Check whether a show is already in the library.
+   Matches on unique identifier or matching title and premiered date.
+   \param show the details of the show to check for.
+   \param idOtherThan a show that isn't looked for, or -1
+   \return the show id if found, else -1.
+   */
+  int GetMatchingTvShow(const CVideoInfoTag& show, int idOtherThan = -1) const;
 
   /*! \brief add a tvshow to the library, setting metadata detail
    First checks for whether this TV Show is already in the database (based on idTvShow, or via GetMatchingTvShow)
@@ -1606,13 +1626,6 @@ protected:
    */
   bool AddPathToTvShow(int idShow, const std::string& path, const CDateTime& dateAdded);
 
-  /*! \brief Check whether a show is already in the library.
-   Matches on unique identifier or matching title and premiered date.
-   \param show the details of the show to check for.
-   \return the show id if found, else -1.
-   */
-  int GetMatchingTvShow(const CVideoInfoTag& show) const;
-
   // link functions - these two do all the work
   void AddLinkToActor(int mediaId,
                       KODI::MEDIA::TYPE mediaType, int actorId, const std::string &role, int order);
@@ -1722,7 +1735,7 @@ protected:
   int SetFileForUnknown(const std::string& fileAndPath, int oldIdFile, int newIdFile);
 
 private:
-  //! \brief Delete what writing new details of an item in place would add to
+  //! \brief Delete what writing new details of an item in place would add to, or a season's art
   bool DeleteDetails(int dbId, KODI::MEDIA::TYPE mediaType);
 
   /*!
