@@ -40,6 +40,27 @@ class TestEdl : public ::testing::Test
 {
 protected:
   TestEdl() = default;
+
+  // The tests that follow in the same process need these settings as they were
+  void TearDown() override
+  {
+    m_settings->m_bEdlMergeShortCommBreaks = m_mergeShortCommBreaks;
+    m_settings->m_iEdlMaxCommBreakLength = m_maxCommBreakLength;
+    m_settings->m_iEdlMinCommBreakLength = m_minCommBreakLength;
+    m_settings->m_iEdlMaxStartGap = m_maxStartGap;
+    m_settings->m_iEdlCommBreakAutowait = m_commBreakAutowait;
+    m_settings->m_iEdlCommBreakAutowind = m_commBreakAutowind;
+  }
+
+private:
+  const std::shared_ptr<CAdvancedSettings> m_settings{
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
+  const bool m_mergeShortCommBreaks{m_settings->m_bEdlMergeShortCommBreaks};
+  const int m_maxCommBreakLength{m_settings->m_iEdlMaxCommBreakLength};
+  const int m_minCommBreakLength{m_settings->m_iEdlMinCommBreakLength};
+  const int m_maxStartGap{m_settings->m_iEdlMaxStartGap};
+  const int m_commBreakAutowait{m_settings->m_iEdlCommBreakAutowait};
+  const int m_commBreakAutowind{m_settings->m_iEdlCommBreakAutowind};
 };
 
 TEST_F(TestEdl, TestParsingMplayerTimeBasedEDL)
