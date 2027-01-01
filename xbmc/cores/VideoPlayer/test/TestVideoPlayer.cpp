@@ -96,23 +96,33 @@ public:
    * \brief Checks for an edit to skip while both streams play
    * \param timeInFile where playback is, cuts included
    * \param sinceUpdate how long ago the state was updated
+   * \param draining whether the demuxer has already reached EOF
+   * \param skippedBreak end of a commercial break previously skipped
    * \return where the player is told to seek to, if an edit is skipped
    */
   std::optional<std::chrono::milliseconds> InvokeCheckAutoSceneSkip(
-      std::chrono::milliseconds timeInFile, std::chrono::milliseconds sinceUpdate)
+      std::chrono::milliseconds timeInFile,
+      std::chrono::milliseconds sinceUpdate,
+      bool draining = false,
+      std::optional<std::chrono::milliseconds> skippedBreak = std::nullopt)
   {
     for (CCurrentStream* stream : {&m_CurrentAudio, &m_CurrentVideo})
     {
       stream->id = 0;
-      stream->inited = true;
+      stream->inited = !draining;
       stream->syncState = IDVDStreamPlayer::SYNC_INSYNC;
     }
     m_messenger.Init();
     m_Edl.ResetLastEditTime();
+    if (skippedBreak)
+    {
+      m_Edl.SetLastEditTime(*skippedBreak);
+      m_Edl.SetLastEditActionType(EDL::Action::COMM_BREAK);
+    }
     m_clock.Discontinuity(DVD_MSEC_TO_TIME((timeInFile - sinceUpdate).count()));
     UpdatePlayState(0);
     m_clock.Discontinuity(DVD_MSEC_TO_TIME(timeInFile.count()));
-    CheckAutoSceneSkip();
+    CheckAutoSceneSkip(draining);
 
     std::shared_ptr<CDVDMsg> msg;
     if (m_messenger.Get(msg, 0ms) != MSGQ_OK || !msg->IsType(CDVDMsg::PLAYER_SEEK))
@@ -702,7 +712,7 @@ TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
   ASSERT_NE(nullptr, edits);
   const std::string path{XBMC_TEMPFILEPATH(edits)};
   // A cut, and a commercial break right after it
-  constexpr std::string_view lines{"10 30 0\n30.04 90 3\n"};
+  constexpr std::string_view lines{"10 30 0\n30.04 90 3\n110 130 0\n130 160 3\n"};
   edits->Write(lines.data(), lines.size());
   edits->Close();
 
@@ -731,6 +741,10 @@ TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
   // The state is from the end of the cut, which has the same time without the cuts as its start
   EXPECT_EQ(90s, player.InvokeCheckAutoSceneSkip(30010ms, 10ms));
   EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(100s, 100ms));
+
+  // Previous lands just inside the cut. Playing through it again must still skip it.
+  EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(129900ms, 0ms, false, 160s));
+  EXPECT_EQ(160s, player.InvokeCheckAutoSceneSkip(110100ms, 0ms, true, 160s));
 }
 
 TEST_F(TestVideoPlayer, IsStreamingLocalFileReturnsFalse)

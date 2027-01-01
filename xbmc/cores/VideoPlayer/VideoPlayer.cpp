@@ -1966,6 +1966,9 @@ void CVideoPlayer::Process()
       if (m_VideoPlayerAudio->HasData() ||
           m_VideoPlayerVideo->HasData())
       {
+        // Read-ahead can reach EOF before playback reaches a cut.
+        if (m_Edl.HasCuts() && !m_bAbortRequest && !HasPendingPlaybackRequest())
+          CheckAutoSceneSkip(true);
         CThread::Sleep(100ms);
         continue;
       }
@@ -3019,7 +3022,7 @@ void CVideoPlayer::MarkCommBreakSkipped(const EDL::Edit& edit, std::chrono::mill
   m_Edl.SetLastEditActionType(EDL::Action::COMM_BREAK);
 }
 
-void CVideoPlayer::CheckAutoSceneSkip()
+void CVideoPlayer::CheckAutoSceneSkip(bool draining)
 {
   if (!m_Edl.HasEdits())
     return;
@@ -3029,10 +3032,9 @@ void CVideoPlayer::CheckAutoSceneSkip()
      (m_CurrentVideo.id < 0 || m_CurrentVideo.syncState != IDVDStreamPlayer::SYNC_INSYNC))
     return;
 
-  // If there is a startpts defined for either the audio or video stream then VideoPlayer is still
-  // still decoding frames to get to the previously requested seek point.
-  if (m_CurrentAudio.inited == false ||
-      m_CurrentVideo.inited == false)
+  // Wait for both streams after a seek. Draining clears inited on both streams
+  // even though synchronised playback continues from their queues.
+  if (!draining && (!m_CurrentAudio.inited || !m_CurrentVideo.inited))
     return;
 
   // m_State is refreshed only every 200 ms, so up to that much of a break would be shown before
