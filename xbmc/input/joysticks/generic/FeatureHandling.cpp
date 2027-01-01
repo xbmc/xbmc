@@ -23,8 +23,6 @@ using namespace KODI;
 using namespace JOYSTICK;
 
 #define ANALOG_DIGITAL_THRESHOLD 0.5f
-#define DISCRETE_ANALOG_RAMPUP_TIME_MS 1500
-#define DISCRETE_ANALOG_START_VALUE 0.3f
 
 // --- CJoystickFeature --------------------------------------------------------
 
@@ -201,23 +199,10 @@ void CScalarFeature::ProcessDigitalMotion()
 
 void CScalarFeature::ProcessAnalogMotion()
 {
-  float magnitude = m_analogState;
-
-  // Calculate time elapsed since motion began
-  unsigned int elapsed = MotionTimeMs();
-
-  // If analog value is discrete, ramp up magnitude
   if (m_bActivated && m_bDiscrete)
-  {
-    if (elapsed < DISCRETE_ANALOG_RAMPUP_TIME_MS)
-    {
-      magnitude *= static_cast<float>(elapsed) / DISCRETE_ANALOG_RAMPUP_TIME_MS;
-      if (magnitude < DISCRETE_ANALOG_START_VALUE)
-        magnitude = DISCRETE_ANALOG_START_VALUE;
-    }
-  }
-
-  m_handler->OnButtonMotion(m_name, magnitude, elapsed);
+    m_handler->OnDiscreteButtonMotion(m_name, m_analogState != 0.0f, MotionTimeMs());
+  else
+    m_handler->OnButtonMotion(m_name, m_analogState, MotionTimeMs());
 }
 
 // --- CAxisFeature ------------------------------------------------------------

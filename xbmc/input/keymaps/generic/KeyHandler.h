@@ -47,6 +47,7 @@ public:
   bool IsPressed() const override { return m_bHeld; }
   bool OnDigitalMotion(bool bPressed, unsigned int holdTimeMs) override;
   bool OnAnalogMotion(float magnitude, unsigned int motionTimeMs) override;
+  bool OnDiscreteMotion(bool bPressed, unsigned int motionTimeMs) override;
 
 private:
   void Reset();
@@ -105,6 +106,7 @@ private:
 
   // State variables
   bool m_bHeld;
+  bool m_bDiscrete = false; // True while a discrete motion is handled
   float m_magnitude;
   unsigned int m_holdStartTimeMs;
   unsigned int m_lastHoldTimeMs;

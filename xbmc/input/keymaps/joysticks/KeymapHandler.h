@@ -53,6 +53,9 @@ public:
   bool OnButtonMotion(const JOYSTICK::FeatureName& feature,
                       float magnitude,
                       unsigned int motionTimeMs) override;
+  bool OnDiscreteButtonMotion(const JOYSTICK::FeatureName& feature,
+                              bool bPressed,
+                              unsigned int motionTimeMs) override;
   bool OnAnalogStickMotion(const JOYSTICK::FeatureName& feature,
                            float x,
                            float y,
