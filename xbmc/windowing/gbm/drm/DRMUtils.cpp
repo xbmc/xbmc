@@ -832,9 +832,28 @@ bool CDRMUtils::RestoreOriginalMode()
     return true;
   }
 
+  std::vector<uint32_t> connectors{*m_connector->GetConnectorId()};
+  for (const auto& connector : m_connectors)
+  {
+    if (connector.get() == m_connector)
+      continue;
+
+    if (std::ranges::any_of(m_encoders,
+                            [this, &connector](const auto& encoder)
+                            {
+                              return encoder->GetEncoderId() == connector->GetEncoderId() &&
+                                     encoder->GetCrtcId() == m_orig_crtc->GetCrtcId();
+                            }))
+      connectors.push_back(*connector->GetConnectorId());
+  }
+
   auto ret = drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), m_orig_crtc->GetBufferId(),
-                            m_orig_crtc->GetX(), m_orig_crtc->GetY(), m_connector->GetConnectorId(),
-                            1, m_orig_crtc->GetMode());
+                            m_orig_crtc->GetX(), m_orig_crtc->GetY(), connectors.data(),
+                            static_cast<int>(connectors.size()), m_orig_crtc->GetMode());
+  if (ret && connectors.size() > 1)
+    ret = drmModeSetCrtc(m_fd, m_orig_crtc->GetCrtcId(), m_orig_crtc->GetBufferId(),
+                         m_orig_crtc->GetX(), m_orig_crtc->GetY(), connectors.data(), 1,
+                         m_orig_crtc->GetMode());
 
   if (ret)
   {
