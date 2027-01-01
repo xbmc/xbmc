@@ -1807,6 +1807,34 @@ TEST_F(TestVideoDatabaseClean, RemovesTheExtrasOfAMovieThatHasGone)
   EXPECT_EQ(0, Rows("files", "idFile", idExtra));
 }
 
+// Until then it is listed nowhere, and an item it is given to gets it under its id
+TEST_F(TestVideoDatabaseClean, RemovesATagThatNoItemHas)
+{
+  const std::string movies{Folder(m_root, "movies")};
+  AddSource(movies, "movies");
+  const int idMovie{AddMovie(File(movies, "Film.mkv"))};
+  ASSERT_GT(idMovie, 0);
+  const int idUsed{m_db.AddTag("Used")};
+  const int idUnused{m_db.AddTag("Unused")};
+  ASSERT_GT(idUsed, 0);
+  ASSERT_GT(idUnused, 0);
+  using KODI::MEDIA::TYPE;
+  for (const int idTag : {idUsed, idUnused})
+    m_db.AddTagToItem(idMovie, idTag, TYPE::MOVIE);
+  m_db.RemoveTagFromItem(idMovie, idUnused, TYPE::MOVIE);
+
+  CFileItemList tags;
+  ASSERT_TRUE(m_db.GetTagsNav("videodb://movies/tags/", tags, VideoDbContentType::MOVIES));
+  ASSERT_EQ(1, tags.Size());
+  EXPECT_EQ("Used", tags[0]->GetLabel());
+  EXPECT_EQ(idUnused, m_db.AddTag("Unused"));
+
+  Clean();
+
+  EXPECT_EQ(1, Rows("tag", "tag_id", idUsed));
+  EXPECT_EQ(0, Rows("tag", "tag_id", idUnused));
+}
+
 TEST_F(TestVideoDatabaseClean, ClearsTheHashOfEveryFolderFilesWentFrom)
 {
   const std::string movies{Folder(m_root, "movies")};
@@ -3601,6 +3629,26 @@ TEST_F(TestVideoDatabase, TaggedItemsAreListedByWhetherTheyHaveTheTag)
 
   ASSERT_TRUE(m_db.RemoveTagFromItems(idTag, {idTagged}, KODI::MEDIA::TYPE::MOVIE));
   EXPECT_TRUE(listed(true).empty());
+}
+
+TEST_F(TestVideoDatabase, ATagDeletedFromEveryTypeIsGone)
+{
+  const int idMovie{AddMovie("/movies/Film.mkv")};
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(idShow, 0);
+  const int idTag{m_db.AddTag("favourites")};
+  ASSERT_GT(idTag, 0);
+  m_db.AddTagToItem(idMovie, idTag, KODI::MEDIA::TYPE::MOVIE);
+  m_db.AddTagToItem(idShow, idTag, KODI::MEDIA::TYPE::TV_SHOW);
+
+  m_db.DeleteTag(idTag, VideoDbContentType::MOVIES);
+  EXPECT_FALSE(m_db.HasTag("favourites", KODI::MEDIA::TYPE::MOVIE));
+  EXPECT_TRUE(m_db.HasTag("favourites", KODI::MEDIA::TYPE::TV_SHOW));
+
+  // So that it can be made again with another spelling
+  m_db.DeleteTag(idTag, VideoDbContentType::TVSHOWS);
+  EXPECT_EQ("Favourites", m_db.GetTagById(m_db.AddTag("Favourites")));
 }
 
 TEST_F(TestVideoDatabase, ASetMadeForAMovieStartsWithItsArtOnly)

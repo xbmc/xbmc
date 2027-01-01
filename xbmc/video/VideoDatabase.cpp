@@ -5644,6 +5644,11 @@ void CVideoDatabase::DeleteTag(int idTag, VideoDbContentType mediaType)
         PrepareSQL("DELETE FROM tag_link WHERE tag_id = %i AND media_type = '%s'", idTag,
                    NameOf(DatabaseUtils::MediaTypeFromVideoContentType(mediaType)).c_str());
     m_pDS->exec(strSQL);
+
+    strSQL = PrepareSQL("DELETE FROM tag WHERE tag_id = %i AND NOT EXISTS "
+                        "(SELECT 1 FROM tag_link WHERE tag_link.tag_id = tag.tag_id)",
+                        idTag);
+    m_pDS->exec(strSQL);
   }
   catch (...)
   {
@@ -12096,6 +12101,11 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
       sql = "DELETE FROM studio "
             "WHERE NOT EXISTS (SELECT 1 FROM studio_link WHERE studio_link.studio_id = "
             "studio.studio_id)";
+      m_pDS->exec(sql);
+
+      CLog::LogFC(LOGDEBUG, LOGDATABASE, "Cleaning tag table");
+      sql = "DELETE FROM tag "
+            "WHERE NOT EXISTS (SELECT 1 FROM tag_link WHERE tag_link.tag_id = tag.tag_id)";
       m_pDS->exec(sql);
 
       CLog::LogFC(LOGDEBUG, LOGDATABASE, "Cleaning set table");

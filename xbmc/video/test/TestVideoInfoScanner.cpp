@@ -1885,6 +1885,27 @@ TEST_F(TestVideoInfoScanner, ARefreshKeepsTheMovieFoundBySearching)
   EXPECT_EQ("Film", m_db.GetMovieTitle(m_db.GetMovieId(listed.m_strFileNameAndPath)));
 }
 
+// No item has the tag while the details of the only one with it are read again
+TEST_F(TestVideoInfoScanner, ARefreshKeepsTheIdOfATagThatOnlyTheMovieHas)
+{
+  UseTestScraper();
+  Page("tmdb-100", "<details><title>Film</title><tag>Heist</tag></details>");
+  const int idFilm{AddFilm(File(Folder(m_root, "Film (2010)"), "Film.mkv"))};
+  ASSERT_GT(idFilm, 0);
+  const int idTag{m_db.AddTag("Heist")};
+  ASSERT_GT(idTag, 0);
+  m_db.AddTagToItem(idFilm, idTag, KODI::MEDIA::TYPE::MOVIE);
+  m_db.AddTagToItem(idFilm, m_db.AddTag("Old"), KODI::MEDIA::TYPE::MOVIE);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ(std::to_string(idTag),
+            m_db.GetSingleValue("SELECT group_concat(tag_id) FROM tag_link"));
+}
+
 // A film found so that has another id than the movie is only taken when the user has chosen it
 TEST_F(TestVideoInfoScanner, ARefreshRefusesAMovieFoundBySearchingThatHasAnotherId)
 {
