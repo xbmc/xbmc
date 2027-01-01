@@ -173,6 +173,16 @@ public:
     m_pInputStream = inputStream;
   }
   void SetDemuxer(std::unique_ptr<CDVDDemux> demuxer) { m_pDemuxer = std::move(demuxer); }
+  void SetAudioPlayer(std::unique_ptr<IDVDStreamPlayerAudio> player)
+  {
+    m_VideoPlayerAudio = std::move(player);
+  }
+  void SetVideoPlayer(std::unique_ptr<IDVDStreamPlayerVideo> player)
+  {
+    m_VideoPlayerVideo = std::move(player);
+  }
+  CProcessInfo& GetProcessInfo() { return *m_processInfo; }
+  void InvokeFlushBuffers() { FlushBuffers(DVD_NOPTS_VALUE, false, false); }
 
   //! Opens \p next in place, as when a video is started while one plays
   void InvokeOpenFileInPlace(const CFileItem& next)
@@ -694,7 +704,143 @@ public:
 private:
   bool m_isStreaming{false};
 };
+
+class CTestStreamPlayerAudio : public IDVDStreamPlayerAudio
+{
+public:
+  explicit CTestStreamPlayerAudio(CProcessInfo& processInfo) : IDVDStreamPlayerAudio(processInfo) {}
+
+  bool OpenStream(CDVDStreamInfo hints) override { return false; }
+  void CloseStream(bool bWaitForBuffers) override {}
+  void FlushMessages() override {}
+  void SetSpeed(int speed) override {}
+  void Flush(bool sync) override {}
+  bool AcceptsData() const override { return false; }
+  bool HasData() const override { return false; }
+  int GetLevel() const override { return 0; }
+  bool IsInited() const override { return m_inited; }
+  void SendMessage(std::shared_ptr<CDVDMsg> msg, int priority) override
+  {
+    if (msg->IsType(CDVDMsg::GENERAL_SYNCHRONIZE))
+    {
+      m_receivedSynchronize = true;
+      if (m_inited)
+      {
+        std::static_pointer_cast<CDVDMsgGeneralSynchronize>(msg)->Wait(100ms, SYNCSOURCE_AUDIO);
+      }
+    }
+  }
+  void SetDynamicRangeCompression(long drc) override {}
+  std::string GetPlayerInfo() override { return {}; }
+  int GetAudioChannels() override { return 0; }
+  double GetCurrentPts() override { return 0; }
+  bool IsStalled() const override { return false; }
+  bool IsPassthrough() const override { return false; }
+  float GetDynamicRangeAmplification() const override { return 0; }
+
+  void SetInited(bool inited) { m_inited = inited; }
+  bool ReceivedSynchronize() const { return m_receivedSynchronize; }
+
+private:
+  bool m_inited{false};
+  bool m_receivedSynchronize{false};
+};
+
+class CTestStreamPlayerVideo : public IDVDStreamPlayerVideo
+{
+public:
+  explicit CTestStreamPlayerVideo(CProcessInfo& processInfo) : IDVDStreamPlayerVideo(processInfo) {}
+
+  bool OpenStream(CDVDStreamInfo hint) override { return false; }
+  void CloseStream(bool bWaitForBuffers) override {}
+  void FlushMessages() override {}
+  void Flush(bool sync) override {}
+  bool AcceptsData() const override { return false; }
+  bool HasData() const override { return false; }
+  bool IsInited() const override { return m_inited; }
+  void SendMessage(std::shared_ptr<CDVDMsg> msg, int priority) override
+  {
+    if (msg->IsType(CDVDMsg::GENERAL_SYNCHRONIZE))
+    {
+      m_receivedSynchronize = true;
+      if (m_inited)
+      {
+        std::static_pointer_cast<CDVDMsgGeneralSynchronize>(msg)->Wait(100ms, SYNCSOURCE_VIDEO);
+      }
+    }
+  }
+  void EnableSubtitle(bool bEnable) override {}
+  bool IsSubtitleEnabled() override { return false; }
+  double GetSubtitleDelay() override { return 0; }
+  void SetSubtitleDelay(double delay) override {}
+  bool IsStalled() const override { return false; }
+  double GetCurrentPts() override { return 0; }
+  double GetOutputDelay() override { return 0; }
+  std::string GetPlayerInfo() override { return {}; }
+  int GetVideoBitrate() override { return 0; }
+  void SetSpeed(int iSpeed) override {}
+
+  void SetInited(bool inited) { m_inited = inited; }
+  bool ReceivedSynchronize() const { return m_receivedSynchronize; }
+
+private:
+  bool m_inited{false};
+  bool m_receivedSynchronize{false};
+};
+
+struct FlushSynchronizeResult
+{
+  bool audio;
+  bool video;
+};
+
+FlushSynchronizeResult FlushWithStreamPlayers(bool audioRuns, bool videoRuns)
+{
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  CFileItem item{"/movies/Test.mkv", false};
+  player.SetItem(item);
+  player.SetInputStream(std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FILE, item));
+  player.SetDemuxer(std::make_unique<CTestDemux>());
+  player.InvokeOpenFileInPlace(CFileItem{"/movies/Next.mkv", false});
+
+  auto audio = std::make_unique<CTestStreamPlayerAudio>(player.GetProcessInfo());
+  auto video = std::make_unique<CTestStreamPlayerVideo>(player.GetProcessInfo());
+  CTestStreamPlayerAudio* audioPlayer = audio.get();
+  CTestStreamPlayerVideo* videoPlayer = video.get();
+  audioPlayer->SetInited(audioRuns);
+  videoPlayer->SetInited(videoRuns);
+  player.SetAudioPlayer(std::move(audio));
+  player.SetVideoPlayer(std::move(video));
+
+  player.InvokeFlushBuffers();
+  return {audioPlayer->ReceivedSynchronize(), videoPlayer->ReceivedSynchronize()};
+}
 } // namespace
+
+// Stopped stream players receive no flush synchronization message
+TEST_F(TestVideoPlayer, FlushBuffersDoesNotSynchronizeStoppedStreamPlayers)
+{
+  const auto result = FlushWithStreamPlayers(false, false);
+  EXPECT_FALSE(result.audio);
+  EXPECT_FALSE(result.video);
+}
+
+// A running audio player receives synchronization while video stays stopped
+TEST_F(TestVideoPlayer, FlushBuffersSynchronizesRunningAudioOnly)
+{
+  const auto result = FlushWithStreamPlayers(true, false);
+  EXPECT_TRUE(result.audio);
+  EXPECT_FALSE(result.video);
+}
+
+// A running video player receives synchronization while audio stays stopped
+TEST_F(TestVideoPlayer, FlushBuffersSynchronizesRunningVideoOnly)
+{
+  const auto result = FlushWithStreamPlayers(false, true);
+  EXPECT_FALSE(result.audio);
+  EXPECT_TRUE(result.video);
+}
 
 TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
 {
