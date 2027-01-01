@@ -2388,13 +2388,16 @@ bool CVideoDatabase::MoveMovieToFile(int idMovie, const std::string& fileAndPath
     return true;
 
   const VideoAssetInfo asset{GetVideoVersionInfo(fileAndPath)};
-  if (!asset.IsAsset())
+  if (asset.IsAsset() && asset.m_idMedia != idMovie)
+    return false;
+  if (asset.IsAsset(VideoAssetType::EXTRA) &&
+      !UnlinkVideoAsset(idFile, DeleteMovieHashAction::HASH_PRESERVE))
+    return false;
+  if (!asset.IsAsset(VideoAssetType::VERSION))
     return ExecuteQuery(
                PrepareSQL("UPDATE movie SET idFile = %i WHERE idMovie = %i", idFile, idMovie)) &&
            ExecuteQuery(PrepareSQL("UPDATE videoversion SET idFile = %i WHERE idFile = %i", idFile,
                                    idOldFile));
-  if (asset.m_idMedia != idMovie || asset.m_assetType != VideoAssetType::VERSION)
-    return false;
 
   // A disc is no version beside its playlists
   CVideoInfoTag old;

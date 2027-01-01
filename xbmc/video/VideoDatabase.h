@@ -1725,8 +1725,8 @@ private:
   /*!
    \brief Move a movie that is refreshed in place to the file it was read from, if that is another
    one, as when another playlist of its disc has been chosen. If that is a version of it, it becomes
-   the default one, and the playlist it was on a version.
-   \return false if it can't be moved, as to an extra or to the file of another movie
+   the default one, and the playlist it was on a version. An extra of it becomes its own file.
+   \return false if it can't be moved, as to the file of another movie
    */
   bool MoveMovieToFile(int idMovie, const std::string& fileAndPath);
 

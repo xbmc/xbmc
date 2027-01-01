@@ -68,6 +68,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1360,7 +1361,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   namespace
   {
-  void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items); // Forward declaration
+  //! Whether a playlist is an extra, which stays one
+  using IsExtra = std::function<bool(const std::string& path)>;
+
+  void ResolveBlurayPlaylist(CFileItem* item,
+                             CFileItemList& items,
+                             const IsExtra& isExtra = {}); // Forward declaration
 
   // A bluray needing playlist resolution, ie. a disc image holding a BDMV or a BDMV folder itself
   bool IsBluray(const std::string& path)
@@ -1369,7 +1375,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   }
 
   // A part without a playlist has one chosen for it, unless choosePlaylists is false
-  bool ResolveBlurayStack(CFileItem* item, bool choosePlaylists = true)
+  bool ResolveBlurayStack(CFileItem* item, bool choosePlaylists = true, const IsExtra& isExtra = {})
   {
     const std::string originalPath{item->GetDynPath()};
 
@@ -1414,7 +1420,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else
       {
         CFileItemList partItems;
-        ResolveBlurayPlaylist(&partItem, partItems);
+        ResolveBlurayPlaylist(&partItem, partItems, isExtra);
         resolved = !partItems.IsEmpty();
       }
 
@@ -1592,19 +1598,38 @@ CVideoInfoScanner::~CVideoInfoScanner()
   // item is updated in place to the first (main) playlist; any further items are additional playlists presumed to
   // be other versions of the same movie (only populated when returned by CDiscDirectoryHelper when
   // not SimilarVideoScanAction::NONE).
-  void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items)
+  // An extra is passed over, unless an nfo that adds to what the scraper finds names its playlist
+  // for the movie and the movie goes on it.
+  void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items, const IsExtra& isExtra)
   {
     // Resolve each part of stack individually
     if (URIUtils::IsStack(item->GetDynPath()))
     {
-      ResolveBlurayStack(item);
+      ResolveBlurayStack(item, true, isExtra);
       return;
     }
 
     if (IsBluray(item->GetPath()))
     {
-      if (CDiscDirectoryHelper::GetOrShowPlaylistSelection(*item, items, MenuDecision::SILENT) &&
-          !items.IsEmpty())
+      if (!CDiscDirectoryHelper::GetOrShowPlaylistSelection(*item, items, MenuDecision::SILENT))
+        return;
+
+      if (isExtra)
+      {
+        const int named{item->GetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
+        bool isFirst{true};
+        erase_if(items,
+                 [&isExtra, &isFirst, named](const std::shared_ptr<CFileItem>& playlist)
+                 {
+                   const std::string& path{playlist->GetDynPath()};
+                   if (isExtra(path) &&
+                       !(isFirst && URIUtils::GetBlurayPlaylistFromPath(path) == named))
+                     return true;
+                   isFirst = false;
+                   return false;
+                 });
+      }
+      if (!items.IsEmpty())
         *item = *items[0];
     }
   }
@@ -1803,7 +1828,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     // Handle sets, filename-derived edition, bluray playlist(s) (if any) and add to the library
     const auto HandleMovieSetAndVersions = [this, pItem, &info2, bDirNames, useLocal, isDiscStored,
-                                            staysOnFile, &editionFromFilename,
+                                            inPlace, staysOnFile, &editionFromFilename,
                                             &StayOnPlaylist]() -> InfoRet
     {
       if (UpdateSetInTag(*pItem->GetVideoInfoTag()) && !AddSet(pItem->GetVideoInfoTag()->m_set))
@@ -1820,7 +1845,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else
       {
         ApplyEdition(pItem, editionFromFilename);
-        ResolveBlurayPlaylist(pItem, blurayItems);
+        ResolveBlurayPlaylist(pItem, blurayItems,
+                              [this, inPlace](const std::string& path)
+                              {
+                                return inPlace && m_database.GetVideoVersionInfo(path).IsAsset(
+                                                      VideoAssetType::EXTRA);
+                              });
       }
       if (!blurayItems.IsEmpty())
         return AddBlurayPlaylistVersions(blurayItems, info2, bDirNames, useLocal, isEditionGiven);
