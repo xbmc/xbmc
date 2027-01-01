@@ -126,16 +126,17 @@ The Player's JavaScript API accepts encrypted packets, with the same information
 | `DEMUX_CRYPTO_INFO` | Packet field |
 | --- | --- |
 | `clearBytes`, `cipherBytes` | `subsamples`, each with `clearBytes` and `encryptedBytes` |
-| `iv`, `kid` | `initializationVector`, `keyId` |
+| `iv`, `kid` | `initializationVector` (16 bytes), `keyId` |
 | `mode` | `encryptionMode` (`cenc` or `cbcs`) |
 | `cryptBlocks`, `skipBlocks` | `cryptByteBlock`, `skipByteBlock` |
 
-What is missing is a way to give it the key. Results on an S95F (Tizen 9), with usable Widevine keys:
+Results on an S95F (Tizen 9), with usable Widevine keys and a 480p H.264 `cenc` stream:
 
 - `ElementaryMediaTrack.setMediaKeySession()` throws `NotSupportedError`. It does so for PlayReady sessions too.
-- With `setMediaKeys()` on the `<video>` element only, the Player accepts the packets, but playback does not start. The packets sent in this test were probably all from the clear start of the stream, so it does not show what happens to an encrypted one.
+- With `setMediaKeys()` on the `<video>` element only, the Player starts, but it does not decrypt the packets. An encrypted stream gives a corrupted picture, while clear video declared as encrypted looks right, which it would not if it were decrypted. ClearKey gives the same results. Without keys, the Player fires `waitingforkey` and waits. The same encrypted stream plays correctly through MSE and EME.
+- An 8-byte `initializationVector` in an encrypted packet closes the app. Padding it to 16 bytes with zeros avoids this.
 
-If a way is found, the interface and the add-on would not change. Kodi would offer the Player for encrypted streams, fill in the fields above, and attach the keys to the Player's `<video>` element. Changing NAL length prefixes to start codes must keep the subsample sizes correct.
+So the Player cannot play protected streams on this TV, and an application has no known way around it. If Samsung adds support, the interface and the add-on would not change. Kodi would offer the Player for encrypted streams, fill in the fields above, and attach the keys to the Player's `<video>` element. Changing NAL length prefixes to start codes must keep the subsample sizes correct.
 
 ## Could it be isolated?
 
