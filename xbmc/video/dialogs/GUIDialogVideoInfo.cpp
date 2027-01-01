@@ -147,10 +147,7 @@ bool CGUIDialogVideoInfo::OnMessage(CGUIMessage& message)
         {
           bool bCanceled=false;
           if (CGUIDialogYesNo::ShowAndGetInput(CVariant{20377}, CVariant{20378}, bCanceled, CVariant{ "" }, CVariant{ "" }, CGUIDialogYesNo::NO_TIMEOUT))
-          {
             m_bRefreshAll = true;
-            VIDEO::LIBRARY::SetPathHash(m_movieItem->GetVideoInfoTag()->m_strPath, "");
-          }
           else
             m_bRefreshAll = false;
 

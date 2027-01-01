@@ -209,10 +209,6 @@ bool CVideoLibraryRefreshingSourceJob::Work(CVideoDatabase& db)
     }
     refreshItem->SetArt(art);
 
-    // as the info dialog does when refreshing a tvshow including its episodes
-    if (refreshAll)
-      db.SetPathHash(tag.m_strPath, "");
-
     CVideoLibraryRefreshingJob refreshingJob(std::move(refreshItem), true, refreshAll);
     refreshingJob.DoWork();
   }

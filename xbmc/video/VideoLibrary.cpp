@@ -322,11 +322,6 @@ bool SetItemTitle(const CVideoInfoTag& item, const std::string& title)
   return WithDatabase([&](CVideoDatabase& db) { return db.SetItemTitle(item, title); });
 }
 
-bool SetPathHash(const std::string& path, const std::string& hash)
-{
-  return WithDatabase([&](CVideoDatabase& db) { return db.SetPathHash(path, hash); });
-}
-
 void SetStackTimes(const std::string& filePath, const std::vector<std::chrono::milliseconds>& times)
 {
   WithDatabase([&](CVideoDatabase& db) { db.SetStackTimes(filePath, times); });

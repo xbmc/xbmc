@@ -625,9 +625,8 @@ public:
   bool DeleteMovie(int idMovie,
                    DeleteMovieCascadeAction action = DeleteMovieCascadeAction::ALL_ASSETS,
                    DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
-  void DeleteTvShow(int idTvShow, bool bKeepId = false);
+  void DeleteTvShow(int idTvShow);
   void DeleteTvShow(const std::string& strPath);
-  void DeleteSeason(int idSeason, bool bKeepId = false);
 
   /*!
    * \brief Remove an episode from the library.

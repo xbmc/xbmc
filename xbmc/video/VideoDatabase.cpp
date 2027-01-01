@@ -5422,7 +5422,7 @@ void CVideoDatabase::DeleteTvShow(const std::string& strPath)
     DeleteTvShow(idTvShow);
 }
 
-void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
+void CVideoDatabase::DeleteTvShow(int idTvShow)
 {
   if (idTvShow < 0)
     return;
@@ -5443,7 +5443,7 @@ void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
     m_pDS2->query(strSQL);
     while (!m_pDS2->eof())
     {
-      DeleteEpisode(m_pDS2->fv(0).get_asInt(), bKeepId);
+      DeleteEpisode(m_pDS2->fv(0).get_asInt());
       m_pDS2->next();
     }
 
@@ -5452,23 +5452,18 @@ void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
     strSQL=PrepareSQL("delete from seasons where idShow=%i", idTvShow);
     m_pDS->exec(strSQL);
 
-    // keep tvshow table and movielink table so we can update data in place
-    if (!bKeepId)
-    {
-      strSQL=PrepareSQL("delete from tvshow where idShow=%i", idTvShow);
-      m_pDS->exec(strSQL);
+    strSQL = PrepareSQL("delete from tvshow where idShow=%i", idTvShow);
+    m_pDS->exec(strSQL);
 
-      for (const auto &i : paths)
-      {
-        std::string path = GetSingleValue(PrepareSQL("SELECT strPath FROM path WHERE idPath=%i", i));
-        if (!path.empty())
-          InvalidatePathHash(path);
-      }
+    for (const auto& i : paths)
+    {
+      std::string path = GetSingleValue(PrepareSQL("SELECT strPath FROM path WHERE idPath=%i", i));
+      if (!path.empty())
+        InvalidatePathHash(path);
     }
 
     //! @todo move this below CommitTransaction() once UPnP doesn't rely on this anymore
-    if (!bKeepId)
-      AnnounceRemove(MEDIA::TYPE::TV_SHOW, idTvShow);
+    AnnounceRemove(MEDIA::TYPE::TV_SHOW, idTvShow);
 
     CommitTransaction();
 
@@ -5476,39 +5471,6 @@ void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
   catch (...)
   {
     CLog::LogF(LOGERROR, "({}) failed", idTvShow);
-    RollbackTransaction();
-  }
-}
-
-void CVideoDatabase::DeleteSeason(int idSeason, bool bKeepId /* = false */)
-{
-  if (idSeason < 0)
-    return;
-
-  try
-  {
-    if (m_pDB == nullptr || m_pDS == nullptr || m_pDS2 == nullptr)
-      return;
-
-    BeginTransaction();
-
-    std::string strSQL = PrepareSQL("SELECT episode.idEpisode FROM episode "
-                                    "JOIN seasons ON seasons.idSeason = %d AND episode.idShow = seasons.idShow AND episode.c%02d = seasons.season ",
-                                   idSeason, VIDEODB_ID_EPISODE_SEASON);
-    m_pDS2->query(strSQL);
-    while (!m_pDS2->eof())
-    {
-      DeleteEpisode(m_pDS2->fv(0).get_asInt(), bKeepId);
-      m_pDS2->next();
-    }
-
-    ExecuteQuery(PrepareSQL("DELETE FROM seasons WHERE idSeason = %i", idSeason));
-
-    CommitTransaction();
-  }
-  catch (...)
-  {
-    CLog::LogF(LOGERROR, "({}) failed", idSeason);
     RollbackTransaction();
   }
 }
