@@ -8,9 +8,14 @@
 
 #include "DolbyVisionRpu.h"
 
+#include "utils/BitStream/BitReader.h"
 #include "utils/BitStream/NalUnits.h"
+#include "utils/Crc32.h"
 
+#include <bit>
 #include <cstring>
+#include <span>
+#include <utility>
 
 #ifdef HAVE_LIBDOVI
 #include <libdovi/rpu_parser.h>
@@ -19,6 +24,138 @@
 namespace
 {
 constexpr uint8_t NAL_HEADER[] = {0x7C, 0x01};
+
+// Skips from vdr_bit_depth_minus8 up to the first extension block, which is byte aligned
+bool SkipToExtensionBlocks(CBitReader& reader, unsigned int blBitDepth, unsigned int coefBits)
+{
+  const auto skipCoefficients = [&](unsigned int count)
+  {
+    for (unsigned int i = 0; i < count; ++i)
+    {
+      reader.SkipSE();
+      reader.SkipBits(coefBits);
+    }
+  };
+
+  reader.SkipUE(); // vdr_bit_depth_minus8
+  reader.SkipBits(1); // spatial_resampling_filter_flag
+  const bool compressedDm = reader.ReadBits(3) == 1;
+  reader.SkipBits(1); // el_spatial_resampling_filter_flag
+  const bool disableResidual = reader.ReadBits(1);
+  const bool hasDm = reader.ReadBits(1);
+  const bool usePreviousRpu = reader.ReadBits(1);
+  if (!disableResidual || !hasDm || usePreviousRpu)
+    return false;
+
+  reader.SkipUE(); // vdr_rpu_id
+  reader.SkipUE(); // mapping_color_space
+  reader.SkipUE(); // mapping_chroma_format_idc
+
+  unsigned int pieces[3];
+  for (auto& count : pieces)
+  {
+    count = reader.ReadUE(7) + 1;
+    reader.SkipBits((count + 1) * blBitDepth);
+  }
+  reader.SkipUE(); // num_x_partitions_minus1
+  reader.SkipUE(); // num_y_partitions_minus1
+
+  for (const auto count : pieces)
+  {
+    for (unsigned int i = 0; i < count; ++i)
+    {
+      if (reader.ReadUE(1) == 0) // polynomial
+      {
+        const unsigned int order = reader.ReadUE(1) + 1;
+        if (order == 1 && reader.ReadBits(1)) // linear_interp_flag
+          return false;
+        skipCoefficients(order + 1);
+      }
+      else // MMR
+      {
+        const unsigned int order = reader.ReadBits(2) + 1;
+        skipCoefficients(1 + order * 7);
+      }
+    }
+  }
+
+  reader.SkipUE(); // affected_dm_metadata_id
+  reader.SkipUE(); // current_dm_metadata_id
+  reader.SkipUE(); // scene_refresh_flag
+  if (!compressedDm)
+    reader.SkipBits(9 * 16 + 3 * 32 + 9 * 16 + 3 * 16 + 32 + 5 + 3 * 2 + 2 * 12 + 10);
+
+  return reader.ReadUE() > 0 && !reader.Error(); // num_ext_blocks
+}
+
+// The Xbox Dolby Vision effect shows wrong colours when the reserved bits of ext_mapping_idc, which
+// is coded in the upper byte of el_bit_depth_minus8, are set.
+void ClearReservedExtMappingBits(std::vector<uint8_t>& rpu)
+{
+  constexpr uint32_t RESERVED_BITS = 0xE000;
+  constexpr size_t TRAILER_SIZE = 5; // CRC32 and the final 0x80
+
+  CBitReader reader{std::span<const uint8_t>(rpu)};
+  reader.SkipBits(8 + 6); // prefix, rpu_type
+  const uint32_t format = reader.ReadBits(11);
+  reader.SkipBits(4 + 4); // vdr_rpu_profile, vdr_rpu_level
+  const bool hasSequenceInfo = reader.ReadBits(1);
+  reader.SkipBits(1); // chroma_resampling_explicit_filter_flag
+  const uint32_t coefficientType = reader.ReadBits(2);
+  if (!hasSequenceInfo || (format & 0x700) || coefficientType != 0)
+    return;
+  const uint32_t coefBits = reader.ReadUE(32);
+  reader.SkipBits(2 + 1); // vdr_rpu_normalized_idc, bl_video_full_range_flag
+  const uint32_t blBitDepth = reader.ReadUE(8) + 8;
+
+  const size_t fieldStart = reader.Position();
+  const uint32_t field = reader.ReadUE(0xFFFF);
+  const size_t fieldEnd = reader.Position();
+  if (reader.Error() || !(field & RESERVED_BITS) ||
+      !SkipToExtensionBlocks(reader, blBitDepth, coefBits))
+    return;
+
+  const size_t headerEnd = reader.Position();
+  const size_t blocksStart = (headerEnd + 7) / 8;
+  size_t size = rpu.size();
+  while (size > 0 && rpu[size - 1] == 0)
+    --size;
+  if (size < blocksStart + TRAILER_SIZE || rpu[size - 1] != 0x80)
+    return;
+
+  std::vector<uint8_t> fixed;
+  fixed.reserve(size);
+  size_t bitCount = 0;
+  const auto writeBits = [&](uint32_t value, unsigned int count)
+  {
+    while (count-- > 0)
+    {
+      if (bitCount % 8 == 0)
+        fixed.push_back(0);
+      fixed.back() |= ((value >> count) & 1) << (7 - bitCount++ % 8);
+    }
+  };
+  const auto copyBits = [&](size_t begin, size_t end)
+  {
+    CBitReader source{std::span<const uint8_t>(rpu)};
+    source.SkipBits(begin);
+    for (; begin < end; ++begin)
+      writeBits(source.ReadBits(1), 1);
+  };
+
+  copyBits(0, fieldStart);
+  const uint32_t code = (field & ~RESERVED_BITS) + 1;
+  writeBits(code, 2 * std::bit_width(code) - 1);
+  copyBits(fieldEnd, headerEnd);
+  fixed.insert(fixed.end(), rpu.begin() + blocksStart, rpu.begin() + size - TRAILER_SIZE);
+
+  Crc32 crc;
+  crc.Compute(reinterpret_cast<const char*>(fixed.data()) + 1, fixed.size() - 1);
+  bitCount = 0;
+  writeBits(crc, 32);
+  fixed.push_back(0x80);
+  rpu = std::move(fixed);
+}
 
 #ifdef HAVE_LIBDOVI
 constexpr uint8_t RPU_PREFIX = 0x19;
@@ -64,6 +201,7 @@ std::vector<uint8_t> HevcRpuToNal(const uint8_t* data, size_t size)
   // The RPU FFmpeg gives still has its emulation prevention bytes
   std::vector<uint8_t> rpu;
   KODI::UTILS::BITSTREAM::RemoveEmulationPrevention({data, size}, 0, rpu);
+  ClearReservedExtMappingBits(rpu);
 
   std::vector<uint8_t> nal(std::begin(NAL_HEADER), std::end(NAL_HEADER));
   nal.insert(nal.end(), rpu.begin(), rpu.end());
