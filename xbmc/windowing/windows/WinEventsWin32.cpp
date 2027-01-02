@@ -33,6 +33,7 @@
 #include "network/Zeroconf.h"
 #include "network/ZeroconfBrowser.h"
 #include "peripherals/Peripherals.h"
+#include "powermanagement/WinIdleTimer.h"
 #include "rendering/dx/RenderContext.h"
 #include "settings/DisplaySettings.h"
 #include "storage/MediaManager.h"
@@ -241,6 +242,7 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
 
   XBMC_Event newEvent = {};
   static HDEVNOTIFY hDeviceNotify;
+  static HPOWERNOTIFY hConsoleDisplayStateNotify = nullptr;
 
   if (uMsg == WM_CREATE)
   {
@@ -256,11 +258,17 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
     long fEvents = SHCNE_DRIVEADD | SHCNE_DRIVEREMOVED | SHCNE_MEDIAREMOVED | SHCNE_MEDIAINSERTED;
     SHChangeNotifyRegister(hWnd, SHCNRF_ShellLevel | SHCNRF_NewDelivery, fEvents, WM_MEDIA_CHANGE, 1, &shcne);
     RegisterDeviceInterfaceToHwnd(USB_HID_GUID, hWnd, &hDeviceNotify);
+    hConsoleDisplayStateNotify = RegisterPowerSettingNotification(hWnd, &GUID_CONSOLE_DISPLAY_STATE,
+                                                                  DEVICE_NOTIFY_WINDOW_HANDLE);
     return 0;
   }
 
   if (uMsg == WM_DESTROY)
+  {
     g_hWnd = nullptr;
+    if (hConsoleDisplayStateNotify)
+      UnregisterPowerSettingNotification(hConsoleDisplayStateNotify);
+  }
 
   if(g_uQueryCancelAutoPlay != 0 && uMsg == g_uQueryCancelAutoPlay)
     return S_FALSE;
@@ -781,14 +789,45 @@ LRESULT CALLBACK CWinEventsWin32::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
         break;
       }
     case WM_POWERBROADCAST:
+      if (wParam == PBT_POWERSETTINGCHANGE && lParam)
+      {
+        const auto* setting = reinterpret_cast<const POWERBROADCAST_SETTING*>(lParam);
+        if (IsEqualGUID(setting->PowerSetting, GUID_CONSOLE_DISPLAY_STATE) &&
+            setting->DataLength == sizeof(DWORD))
+        {
+          const DWORD displayState = *reinterpret_cast<const DWORD*>(setting->Data);
+          const auto& components = CServiceBroker::GetAppComponents();
+          const auto appPower = components.GetComponent<CApplicationPowerHandling>();
+          // Kodi's own display-off is not a suspend; only ignore screen-off
+          // notifications caused by Kodi's DPMS state.
+          if (displayState == 1)
+          {
+            if (CWin32PowerSyscall::IsSuspendReported())
+              CWin32PowerSyscall::SetOnResume();
+            else
+              CWin32PowerSyscall::HandleModernStandbyDisplayState(true);
+          }
+          else if (displayState == 0 && !appPower->IsDPMSActive())
+          {
+            CWin32PowerSyscall::HandleModernStandbyDisplayState(false);
+          }
+        }
+        return TRUE;
+      }
       if (wParam==PBT_APMSUSPEND)
       {
         CLog::Log(LOGDEBUG,"WM_POWERBROADCAST: PBT_APMSUSPEND event was sent");
+        // A remote's Sleep button goes straight to Windows, so Kodi may never
+        // see a Suspend action. Save and stop playback here as a fallback.
+        CWin32PowerSyscall::HandleModernStandbyDisplayState(false);
         CWin32PowerSyscall::SetOnSuspend();
       }
       else if(wParam==PBT_APMRESUMEAUTOMATIC)
       {
         CLog::Log(LOGDEBUG,"WM_POWERBROADCAST: PBT_APMRESUMEAUTOMATIC event was sent");
+        CWinIdleTimer::ResetKeepAwake();
+        if (!CWin32PowerSyscall::IsSuspendReported())
+          CWin32PowerSyscall::HandleModernStandbyDisplayState(true);
         CWin32PowerSyscall::SetOnResume();
       }
       break;

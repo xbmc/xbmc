@@ -8,6 +8,10 @@
 
 #include "Win32PowerSyscall.h"
 
+#include "ServiceBroker.h"
+#include "application/Application.h"
+#include "powermanagement/PowerManager.h"
+#include "powermanagement/WinIdleTimer.h"
 #include "utils/SystemInfo.h"
 #include "utils/log.h"
 
@@ -15,8 +19,12 @@
 
 #include <PowrProf.h>
 
+extern HWND g_hWnd;
+
 bool CWin32PowerSyscall::m_OnResume = false;
 bool CWin32PowerSyscall::m_OnSuspend = false;
+bool CWin32PowerSyscall::m_suspendReported = false;
+bool CWin32PowerSyscall::m_modernStandbyDisplayOff = false;
 
 IPowerSyscall* CWin32PowerSyscall::CreateInstance()
 {
@@ -87,8 +95,21 @@ bool CWin32PowerStateWorker::PowerManagement(PowerState State)
     CLog::Log(LOGINFO, "Asking Windows to hibernate...");
     return SetSuspendState(true, true, false) == TRUE;
   case POWERSTATE_SUSPEND:
+  {
+    // SetSuspendState does not enter S0 low power idle (Modern Standby).
+    // Turning the display off starts the same Screen Off phase as the
+    // Start menu's Sleep action on those systems.
+    SYSTEM_POWER_CAPABILITIES capabilities = {};
+    if (GetPwrCapabilities(&capabilities) == TRUE && capabilities.AoAc == TRUE)
+    {
+      CLog::Log(LOGINFO, "Asking Windows to enter Modern Standby...");
+      if (!g_hWnd)
+        return false;
+      return SendMessage(g_hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, static_cast<LPARAM>(2)) == 0;
+    }
     CLog::Log(LOGINFO, "Asking Windows to suspend...");
     return SetSuspendState(false, true, false) == TRUE;
+  }
   case POWERSTATE_SHUTDOWN:
     CLog::Log(LOGINFO, "Shutdown Windows...");
     return InitiateShutdownW(NULL, NULL, 0,
@@ -125,7 +146,33 @@ bool CWin32PowerSyscall::Powerdown()
 }
 bool CWin32PowerSyscall::Suspend()
 {
+  if (m_hascapabilities && m_capabilities.AoAc == TRUE)
+    HandleModernStandbyDisplayState(false);
   return m_worker.QueryStateChange(POWERSTATE_SUSPEND);
+}
+
+void CWin32PowerSyscall::HandleModernStandbyDisplayState(bool displayOn)
+{
+  SYSTEM_POWER_CAPABILITIES capabilities = {};
+  if (GetPwrCapabilities(&capabilities) != TRUE || capabilities.AoAc != TRUE)
+    return;
+
+  if (displayOn)
+  {
+    m_modernStandbyDisplayOff = false;
+    // Same as the regular wake path. RestorePlayerState() consumes the saved
+    // item, so a later OnWake() cannot start playback a second time.
+    CServiceBroker::GetPowerManager().RestorePlayerState();
+  }
+  else
+  {
+    // Same as the regular sleep path: remember the playback position and stop
+    // before Windows enters the Screen Off phase.
+    m_modernStandbyDisplayOff = true;
+    CServiceBroker::GetPowerManager().StorePlayerState();
+    g_application.StopPlaying();
+    CWinIdleTimer::ResetKeepAwake();
+  }
 }
 bool CWin32PowerSyscall::Hibernate()
 {
@@ -143,7 +190,8 @@ bool CWin32PowerSyscall::CanPowerdown()
 bool CWin32PowerSyscall::CanSuspend()
 {
   if (m_hascapabilities)
-    return (m_capabilities.SystemS1 == TRUE || m_capabilities.SystemS2 == TRUE || m_capabilities.SystemS3 == TRUE);
+    return (m_capabilities.SystemS1 == TRUE || m_capabilities.SystemS2 == TRUE ||
+            m_capabilities.SystemS3 == TRUE || m_capabilities.AoAc == TRUE);
   return true;
 }
 bool CWin32PowerSyscall::CanHibernate()
@@ -177,6 +225,8 @@ bool CWin32PowerSyscall::PumpPowerEvents(IPowerEventsCallback *callback)
   {
     callback->OnWake();
     m_OnResume = false;
+    m_suspendReported = false;
+    m_modernStandbyDisplayOff = false;
     return true;
   }
   else
