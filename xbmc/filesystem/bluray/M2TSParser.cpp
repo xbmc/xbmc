@@ -2114,6 +2114,10 @@ bool CM2TSParser::GetStreamsFromFile(const std::string& path,
     std::string clipFile{URIUtils::AddFileToFolder(
         path, "BDMV", "STREAM",
         fmt::format("{:05}.{}", clip, ::StringUtils::ToLower(clipExtension)))};
+    // An AACS 2.1 clip is NNNNN.fmts on the disc, but backups can hold it as NNNNN.m2ts and keep
+    // the playlist that names it FMTS
+    if (URIUtils::HasExtension(clipFile, ".fmts") && !CFile::Exists(clipFile))
+      clipFile = URIUtils::ReplaceExtension(clipFile, ".m2ts");
     CFile file;
     if (!file.Open(clipFile))
     {
