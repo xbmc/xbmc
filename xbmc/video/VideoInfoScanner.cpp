@@ -2926,9 +2926,15 @@ CVideoInfoScanner::~CVideoInfoScanner()
           (movieDetails.IsPlayCountSet() || movieDetails.m_lastPlayed.IsValid()))
         m_database.SetPlayCount(*pItem, movieDetails.GetPlayCount(), movieDetails.m_lastPlayed);
 
-      if ((libraryImport || m_advancedSettings->m_bVideoLibraryImportResumePoint) &&
-          movieDetails.GetResumePoint().IsSet())
-        m_database.AddBookMarkToFile(path, movieDetails.GetResumePoint(), CBookmark::RESUME);
+      if (libraryImport || m_advancedSettings->m_bVideoLibraryImportResumePoint)
+      {
+        // A resume point at the start replaces the file's resume point with none
+        const CBookmark& resume{movieDetails.GetResumePoint()};
+        if (resume.IsPartWay())
+          m_database.AddBookMarkToFile(path, resume, CBookmark::RESUME);
+        else if (resume.IsSet())
+          m_database.ClearBookMarksOfFile(path, CBookmark::RESUME);
+      }
     }
 
     if (unread && lResult > -1)

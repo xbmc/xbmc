@@ -1028,6 +1028,38 @@ TEST_F(TestVideoInfoScanner, AMovieIsAddedFromItsNfo)
   EXPECT_EQ("Film (2010)", m_db.GetSingleValue("SELECT c00 FROM movie"));
 }
 
+// An nfo may have a resume point at the start, with the video's length as its total, for a
+// video that has none
+TEST_F(TestVideoInfoScanner, AnNfoResumePointAtTheStartLeavesTheVideoWithNone)
+{
+  const auto nfo{[](const std::string& position)
+                 {
+                   return "<movie><title>Film</title><resume><position>" + position +
+                          "</position><total>6797.856</total></resume></movie>";
+                 }};
+  const std::string atStart{Folder(m_root, "At start (2010)")};
+  File(atStart, "movie.nfo", nfo("0"));
+  const std::string movieAtStart{File(atStart, "At start (2010).mkv")};
+  CBookmark played;
+  played.timeInSeconds = 600.0;
+  played.totalTimeInSeconds = 6797.856;
+  m_db.AddBookMarkToFile(movieAtStart, played, CBookmark::RESUME);
+  const std::string partWay{Folder(m_root, "Part way (2010)")};
+  File(partWay, "movie.nfo", nfo("1200"));
+  const std::string moviePartWay{File(partWay, "Part way (2010).mkv")};
+  const auto advancedSettings{CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
+  const bool importResumePoint{advancedSettings->m_bVideoLibraryImportResumePoint};
+  advancedSettings->m_bVideoLibraryImportResumePoint = true;
+
+  Scan();
+  advancedSettings->m_bVideoLibraryImportResumePoint = importResumePoint;
+
+  CBookmark bookmark;
+  EXPECT_FALSE(m_db.GetResumeBookMark(movieAtStart, bookmark));
+  ASSERT_TRUE(m_db.GetResumeBookMark(moviePartWay, bookmark));
+  EXPECT_EQ(1200.0, bookmark.timeInSeconds);
+}
+
 // UPnP refreshes its containers from an update's type and id, not from its item
 TEST_F(TestVideoInfoScanner, AnAddedMovieIsAnnouncedByTypeAndId)
 {
