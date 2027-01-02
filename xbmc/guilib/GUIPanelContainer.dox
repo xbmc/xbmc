@@ -109,10 +109,20 @@ important, as `xml` tags are case-sensitive.
 | pagecontrol   | Used to set the <b>`<id>`</b> of the page control used to control this panel.
 | scrolltime    | The time (in ms) to scroll from one item to another. By default, this is 200ms. The panel will scroll smoothly from one item to another as needed. Set it to zero to disable the smooth scrolling. The scroll movement can be further adjusted by selecting one of the available [tween](http://kodi.wiki/view/Tweeners) methods.
 | itemlayout    | Specifies the layout of items in the list. Requires both width and height attributes set. The <b>`<itemlayout>`</b> then contains as many label and image controls as required. [See here for more information](http://kodi.wiki/view/Container_Item_Layout).
+| hitoffsetx    | Horizontal offset of the item mouse hit area from the top-left corner of the item slot. Used only from the unfocused `<itemlayout>`. Defaults to 0.
+| hitoffsety    | Vertical offset of the item mouse hit area from the top-left corner of the item slot. Used only from the unfocused `<itemlayout>`. Defaults to 0.
+| hitwidth      | Width of the item mouse hit area. Used only from the unfocused `<itemlayout>`. Defaults to the layout width.
+| hitheight     | Height of the item mouse hit area. Used only from the unfocused `<itemlayout>`. Defaults to the layout height.
 | focusedlayout | Specifies the layout of items in the list that have focus. Requires both width and height attributes set. The <b>`<focusedlayout>`</b> then contains as many label and image controls as required. [See here for more information](http://kodi.wiki/view/Container_Item_Layout).
 | content       | Used to set the item content that this panel will contain. Allows the skinner to setup a panel anywhere they want with a static set of content, as a useful alternative to the grouplist control. [See here for more information](http://kodi.wiki/view/Static_List_Content)
 | preloaditems  | Used in association with the background image loader. [See here for more information](http://kodi.wiki/view/Background_Image_Loader)
 | autoscroll    | Used to make the container scroll automatically
+
+
+Mouse hit testing uses only the unfocused item layout. Clicks and hover movement outside
+the item hit areas do not reach the panel. Wheel and touch gesture scrolling still work
+anywhere inside the panel bounds, except when the panel is in a group list: there, they
+go to the list when the pointer is outside the item hit areas.
 
 
 --------------------------------------------------------------------------------

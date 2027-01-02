@@ -12,6 +12,7 @@
 #include "GUIControlProfiler.h"
 #include "GUIFont.h" // for XBFONT_* definitions
 #include "GUIMessage.h"
+#include "GUIPanelContainer.h"
 #include "ServiceBroker.h"
 #include "guilib/guiinfo/GUIInfoLabels.h"
 #include "input/actions/Action.h"
@@ -477,6 +478,11 @@ void CGUIControlGroupList::SetScrollOffset(float offset)
 
 bool CGUIControlGroupList::HitTest(const CPoint& point) const
 {
+  return HitTest(point, false);
+}
+
+bool CGUIControlGroupList::HitTest(const CPoint& point, bool rightClick) const
+{
   if (CGUIControl::HitTest(point))
     return true;
 
@@ -486,7 +492,7 @@ bool CGUIControlGroupList::HitTest(const CPoint& point) const
       !CRect(m_posX, m_posY, m_posX + m_width, m_posY + m_height).PtInRect(point))
     return false;
   CPoint pointInControl;
-  return GetTopmostChild(point, pointInControl) != nullptr;
+  return GetTopmostChild(point, pointInControl, rightClick) != nullptr;
 }
 
 EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
@@ -497,8 +503,13 @@ EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
   m_transform.InverseTransformPosition(childPoint.x, childPoint.y);
   if (CGUIControl::CanFocus())
   {
+    const bool emptyExtent = m_hitRect.IsEmpty();
     const bool inHitRect = CGUIControl::HitTest(childPoint);
     const bool wheel = event.m_id == ACTION_MOUSE_WHEEL_UP || event.m_id == ACTION_MOUSE_WHEEL_DOWN;
+    const bool gesture = event.m_id == ACTION_GESTURE_NOTIFY ||
+                         event.m_id == ACTION_GESTURE_BEGIN || event.m_id == ACTION_GESTURE_PAN ||
+                         event.m_id == ACTION_GESTURE_END || event.m_id == ACTION_GESTURE_ABORT;
+    const bool rightClick = event.m_id == ACTION_MOUSE_RIGHT_CLICK;
     if (event.m_id == ACTION_MOUSE_MOVE)
     {
       // The pointer is at a new place, so the wheel can go to the control under it again.
@@ -510,9 +521,15 @@ EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
       // wheel ownership from an older pointer position.
       m_wheelScrollPoint.reset();
     }
-
     const bool ownsWheel = wheel && m_wheelScrollPoint && *m_wheelScrollPoint == childPoint;
-    if (HitTest(childPoint) || ownsWheel)
+    const bool emptyExtentScroll =
+        emptyExtent &&
+        (((wheel || gesture) && IsInVisibleChildPanelBounds(childPoint)) || ownsWheel);
+
+    // A child can take the mouse inside the list bounds outside a custom hit rectangle.
+    // A group list without an extent still routes right clicks to panels in item slots
+    // and lets wheel or gesture events through inside its child panels.
+    if (HitTest(childPoint) || emptyExtentScroll || (rightClick && emptyExtent))
     {
       CPoint childPointInControl;
       CGUIControl* topmost = nullptr;
@@ -521,7 +538,7 @@ EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
         // The wheel stays with the list while the pointer stays in the same place. The list
         // can move a control of another row under the pointer, and that control must not scroll
         // in the middle of the list scroll.
-        topmost = GetTopmostChild(childPoint, childPointInControl);
+        topmost = GetTopmostChild(childPoint, childPointInControl, rightClick);
       }
 
       if (topmost)
@@ -532,7 +549,7 @@ EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
       }
       // A title, a separator or empty space scrolls the list itself.
       EVENT_RESULT ret;
-      if ((m_hitRect.IsEmpty() || inHitRect) && (ret = OnMouseEvent(childPoint, event)))
+      if ((emptyExtent || inHitRect) && (ret = OnMouseEvent(childPoint, event)))
       {
         if (wheel)
           m_wheelScrollPoint = childPoint;
@@ -544,7 +561,9 @@ EVENT_RESULT CGUIControlGroupList::SendMouseEvent(const CPoint& point,
   return EVENT_RESULT_UNHANDLED;
 }
 
-bool CGUIControlGroupList::HitTestChild(const CGUIControl* child, const CPoint& point) const
+bool CGUIControlGroupList::HitTestChild(const CGUIControl* child,
+                                        const CPoint& point,
+                                        bool rightClick) const
 {
   const CPoint controlPoint = child->InverseTransformPoint(point);
   if (child->CanFocus())
@@ -561,10 +580,18 @@ bool CGUIControlGroupList::HitTestChild(const CGUIControl* child, const CPoint& 
         const CGUIControl* groupChild = *it;
         if (!groupChild->IsVisible() || !groupChild->CanFocus())
           continue;
-        if (HitTestChild(groupChild, groupPoint))
+        if (HitTestChild(groupChild, groupPoint, rightClick))
           return true;
       }
       return false;
+    }
+    if (child->GetControlType() == GUICONTROL_GROUPLIST)
+      return static_cast<const CGUIControlGroupList*>(child)->HitTest(controlPoint, rightClick);
+    if (rightClick && child->GetControlType() == GUICONTAINER_PANEL)
+    {
+      const auto* panel = static_cast<const CGUIPanelContainer*>(child);
+      if (panel->IsInItemSlot(controlPoint))
+        return true;
     }
     return child->HitTest(controlPoint);
   }
@@ -581,7 +608,8 @@ bool CGUIControlGroupList::HitTestChild(const CGUIControl* child, const CPoint& 
 }
 
 CGUIControl* CGUIControlGroupList::GetTopmostChild(const CPoint& point,
-                                                   CPoint& pointInControl) const
+                                                   CPoint& pointInControl,
+                                                   bool rightClick) const
 {
   // Children are drawn in the order they are stored. The last child that hits the point
   // is on top, except that a focused child is drawn last when m_renderFocusedLast is set.
@@ -599,7 +627,7 @@ CGUIControl* CGUIControlGroupList::GetTopmostChild(const CPoint& point,
       const float offsetY =
           (m_orientation == VERTICAL) ? m_posY + alignOffset + pos - m_scroller.GetValue() : m_posY;
       const CPoint childPoint = point - CPoint(offsetX, offsetY);
-      if (HitTestChild(child, childPoint))
+      if (HitTestChild(child, childPoint, rightClick))
       {
         topmost = child;
         pointInControl = childPoint;
@@ -610,6 +638,31 @@ CGUIControl* CGUIControlGroupList::GetTopmostChild(const CPoint& point,
     pos += Size(child) + m_itemGap;
   }
   return topmost;
+}
+
+bool CGUIControlGroupList::IsInVisibleChildPanelBounds(const CPoint& point) const
+{
+  float pos = 0;
+  const float alignOffset = GetAlignOffset();
+  for (CGUIControl* child : m_children)
+  {
+    if (!child->IsVisible())
+      continue;
+    if (IsControlPartlyOnScreen(pos + alignOffset, child) &&
+        child->GetControlType() == GUICONTAINER_PANEL)
+    {
+      const float offsetX =
+          (m_orientation == VERTICAL) ? m_posX : m_posX + alignOffset + pos - m_scroller.GetValue();
+      const float offsetY =
+          (m_orientation == VERTICAL) ? m_posY + alignOffset + pos - m_scroller.GetValue() : m_posY;
+      const CPoint childPoint = point - CPoint(offsetX, offsetY);
+      const CPoint controlPoint = child->InverseTransformPoint(childPoint);
+      if (child->CGUIControl::HitTest(controlPoint))
+        return true;
+    }
+    pos += Size(child) + m_itemGap;
+  }
+  return false;
 }
 
 void CGUIControlGroupList::UnfocusFromPoint(const CPoint &point)
