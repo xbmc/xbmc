@@ -9,7 +9,7 @@
 #include "WinSystemTVOS.h"
 
 #include "ServiceBroker.h"
-#import "cores/AudioEngine/Sinks/AESinkDARWINTVOS.h"
+#import "cores/AudioEngine/Sinks/AESinkDarwinEmbedded.h"
 #include "cores/RetroPlayer/process/ios/RPProcessInfoIOS.h"
 #include "cores/RetroPlayer/rendering/VideoRenderers/RPRendererOpenGLES.h"
 #include "cores/VideoPlayer/DVDCodecs/DVDFactoryCodec.h"
@@ -146,7 +146,7 @@ CWinSystemTVOS::CWinSystemTVOS() : CWinSystemBase(), m_lostDeviceTimer(this)
 
   m_winEvents = std::make_unique<CWinEventsTVOS>();
 
-  CAESinkDARWINTVOS::Register();
+  CAESinkDarwinEmbedded::Register();
 }
 
 CWinSystemTVOS::~CWinSystemTVOS()
