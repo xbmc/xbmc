@@ -154,6 +154,8 @@ bool CApplicationMessenger::Enqueue(ThreadMessage* msg)
     return false;
   }
 
+  msg->sender = std::this_thread::get_id();
+
   if (msg->dwMessage == TMSG_GUI_MESSAGE)
     m_vecWindowMessages.push(msg);
   else
@@ -301,22 +303,58 @@ void CApplicationMessenger::ProcessMessages()
 
     //Leave here as the message might make another
     //thread call processmessages or sendmessage
-
-    std::shared_ptr<CEvent> waitEvent = pMsg->waitEvent;
     lock.unlock(); // <- see the large comment in SendMessage ^
 
-    ProcessMessage(pMsg);
-
-    if (waitEvent)
-    {
-      if (m_messageHandled)
-        m_messageHandled();
-      waitEvent->Set();
-    }
-    delete pMsg;
+    Dispatch(pMsg);
 
     lock.lock();
   }
+}
+
+bool CApplicationMessenger::ProcessMessagesFrom(std::thread::id sender)
+{
+  bool processed{false};
+  while (true)
+  {
+    ThreadMessage* found{nullptr};
+    {
+      std::unique_lock lock(m_critSection);
+      // a sender loading a window waits in the window queue, one opening a dialog in the other
+      for (auto* queue : {&m_vecWindowMessages, &m_vecMessages})
+      {
+        // rotate through the whole queue, which keeps the order of the messages left in it
+        for (size_t i = queue->size(); i > 0; --i)
+        {
+          ThreadMessage* msg{queue->front()};
+          queue->pop();
+          if (!found && msg->sender == sender)
+            found = msg;
+          else
+            queue->push(msg);
+        }
+      }
+    }
+    if (!found)
+      return processed;
+
+    Dispatch(found);
+    processed = true;
+  }
+}
+
+void CApplicationMessenger::Dispatch(ThreadMessage* msg)
+{
+  std::shared_ptr<CEvent> waitEvent = msg->waitEvent;
+
+  ProcessMessage(msg);
+
+  if (waitEvent)
+  {
+    if (m_messageHandled)
+      m_messageHandled();
+    waitEvent->Set();
+  }
+  delete msg;
 }
 
 void CApplicationMessenger::ProcessMessage(ThreadMessage *pMsg)

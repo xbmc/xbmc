@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -149,6 +150,8 @@ protected:
   std::shared_ptr<std::atomic<bool>> claimed;
   //! keeps lpVoid alive for a sender that stopped waiting
   std::shared_ptr<void> payloadOwner;
+  //! the thread that queued the message, none for one that was processed at once
+  std::thread::id sender;
 };
 }
 }

@@ -9,11 +9,14 @@
 #pragma once
 
 #include "IProgressCallback.h"
+#include "threads/CancellationScope.h"
 #include "threads/Condition.h"
 #include "threads/CriticalSection.h"
 #include "threads/IRunnable.h"
 
+#include <chrono>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class CFileItem; typedef std::shared_ptr<CFileItem> CFileItemPtr;
@@ -43,13 +46,19 @@ public:
   virtual bool LoadItemLookup(CFileItem* pItem) { return false; }
 
   void StopThread(); // will actually stop the loader thread.
-  void StopAsync();  // will ask loader to stop as soon as possible, but not block
+  /*!
+   \brief Asks the loader to stop as soon as possible, without blocking. The item it is loading
+   is asked to give up too (see CCancellationScope), as that load may be blocked in I/O.
+   */
+  void StopAsync();
 
   /*!
    \brief Keeps the loader thread away from an item for as long as it lives, so that another thread
    can read or change the item meanwhile. Waits only while the loader thread is working on that
-   very item. The loader thread puts a held item aside and goes on with the other items, and loads
-   it between them once it is released, at the latest after them.
+   very item. A file probe (CDVDFileInfo) is asked to give up (see CCancellationScope) and is
+   abandoned after a moment; any other I/O, such as the look-up of local art, is waited for. The
+   loader thread puts a held item aside and goes on with the other items, and loads it between them
+   once it is released, at the latest after them. So is an item whose load was given up for a hold.
    \note The item has to outlive the hold. A null item is not held.
    \note While the loader thread waits for a held item after the others, only stopping the loader
    wakes it; an abort of the progress callback does not.
@@ -76,7 +85,13 @@ protected:
   std::vector<CFileItemPtr> m_vecItems; // FileItemList would delete the items and we only want to keep a reference.
   CCriticalSection m_lock;
   CCriticalSection m_itemLock;
-  std::vector<const CFileItem*> m_heldItems; //!< items the loader thread has to leave alone
+  struct HeldItem
+  {
+    const CFileItem* item;
+    std::chrono::steady_clock::time_point since;
+  };
+  std::vector<HeldItem> m_heldItems; //!< items the loader thread has to leave alone
+  std::optional<std::chrono::steady_clock::time_point> m_stopRequested;
 
   volatile bool m_bIsLoading{false};
   volatile bool m_bStop{true};
@@ -106,6 +121,8 @@ private:
   ItemState ProcessItem(Stage stage, CFileItem* item, bool waitWhileHeld);
   ItemState BeginItem(const CFileItem* item, bool waitWhileHeld);
   void EndItem();
+  //! \return the request to give up the load of \p item, running on the loader thread, if any
+  std::optional<CCancellationScope::Request> GetCancelRequest(const CFileItem* item);
 
   XbmcThreads::ConditionVariable m_itemChanged;
   const CFileItem* m_currentItem{nullptr}; //!< item the loader thread is working on

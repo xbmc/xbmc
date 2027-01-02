@@ -60,33 +60,21 @@ void CApplicationStackHelper::OnPlayBackStarted()
 
 bool CApplicationStackHelper::InitializeStack(const CFileItem& item)
 {
-  std::unique_lock stackLock(m_critSection);
-
-  Clear();
+  // Opening the parts may show a dialog, from which another playback may be started or stopped, so
+  // everything is read into locals, and the members are set once that is done
+  {
+    std::unique_lock stackLock(m_critSection);
+    Clear();
+  }
 
   // Get a FileItem for each part of the stack
   // (note this just populates m_strPath of the FileItem)
   // Assumes item.GetDynPath() is the stack:// path
   CStackDirectory dir;
+  CFileItemList items;
   CURL stackPath{item.GetDynPath()};
-  if (!dir.GetDirectory(stackPath, m_originalStackItems) || m_originalStackItems.IsEmpty())
+  if (!dir.GetDirectory(stackPath, items) || items.IsEmpty())
     return false;
-
-  // Populate stack map
-  // Key is the path of each part (derived from stack:// above)
-  const auto stack{std::make_shared<CFileItem>(item)};
-  for (int i = 0; const auto& file : m_originalStackItems)
-  {
-    // This adds a blank VideoInfoTag, if none exists, to avoid mis-identification as a game
-    file->GetVideoInfoTag();
-
-    const std::string& path{file->GetPath()};
-    const auto& part{GetOrCreateStackPartInformation(path)};
-    part->stackItem = stack;
-    part->partNumber = i++;
-    m_stackPaths.emplace_back(path);
-    CLog::LogF(LOGDEBUG, "Populating stack with {} (part number {})", path, part->partNumber);
-  }
 
   // Now see what times we have for each part
   CVideoDatabase db;
@@ -102,12 +90,19 @@ bool CApplicationStackHelper::InitializeStack(const CFileItem& item)
 
   // If no times and is a regular (file) stack then get times from files
   // Not possible for BD/DVD (folder) stacks due as the playlist/title not known yet
-  if (!haveTimes && !IsPlayingDiscStack())
+  const bool discStack{std::ranges::any_of(items,
+                                           [](const auto& part)
+                                           {
+                                             const std::string& path{part->GetPath()};
+                                             return URIUtils::IsDiscImage(path) ||
+                                                    URIUtils::IsDVDFile(path) ||
+                                                    URIUtils::IsBDFile(path);
+                                           })};
+  if (!haveTimes && !discStack)
   {
     std::chrono::milliseconds totalTime{0ms};
-    for (int i = 0; i < m_originalStackItems.Size(); ++i)
+    for (const auto& part : items)
     {
-      const auto& part{m_originalStackItems.Get(i)};
       const std::string& partPath{part->GetDynPath()};
 
       std::chrono::milliseconds partTime{0ms};
@@ -123,7 +118,6 @@ bool CApplicationStackHelper::InitializeStack(const CFileItem& item)
 
       if (partTime <= 0ms)
       {
-        Clear();
         CLog::LogF(LOGERROR, "Unable to get file duration from {}", partPath);
         return false;
       }
@@ -136,6 +130,28 @@ bool CApplicationStackHelper::InitializeStack(const CFileItem& item)
   }
 
   db.Close();
+
+  std::unique_lock stackLock(m_critSection);
+
+  // drop a stack set up while the parts were being opened
+  Clear();
+  m_originalStackItems.Assign(items);
+
+  // Populate stack map
+  // Key is the path of each part (derived from stack:// above)
+  const auto stack{std::make_shared<CFileItem>(item)};
+  for (int i = 0; const auto& file : items)
+  {
+    // This adds a blank VideoInfoTag, if none exists, to avoid mis-identification as a game
+    file->GetVideoInfoTag();
+
+    const std::string& path{file->GetPath()};
+    const auto& part{GetOrCreateStackPartInformation(path)};
+    part->stackItem = stack;
+    part->partNumber = i++;
+    m_stackPaths.emplace_back(path);
+    CLog::LogF(LOGDEBUG, "Populating stack with {} (part number {})", path, part->partNumber);
+  }
 
   // If now have times (saved or found above) then update stack items in stackmap
   if (haveTimes)
