@@ -1,0 +1,31 @@
+From: 78andyp <99039295+78andyp@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:03:05 +0000
+Subject: [PATCH] Keep the start of a clip that continues the previous one
+
+With connection condition 6 two clips are one transport stream cut in two. The
+video is multiplexed ahead of the audio, so the second clip starts with audio
+from before its IN time. m2ts_filter wiped it, dropping up to 0.7 seconds of
+sound at each join.
+
+--- a/src/libbluray/bluray.c
++++ b/src/libbluray/bluray.c
+@@ -680,13 +680,17 @@ static int _open_m2ts(BLURAY *bd, BD_STREAM *st)
+ 
+             if (st == &bd->st0) {
+                 const MPLS_PL *pl = st->clip->title->pl;
+-                const MPLS_STN *stn = &pl->play_item[st->clip->ref].stn;
++                const MPLS_PI *pi = &pl->play_item[st->clip->ref];
++                const MPLS_STN *stn = &pi->stn;
++                /* With connection condition 6 the clip continues the stream of the previous one,
++                 * so units from before IN time at its start still have to be played. */
++                const int64_t in_pts = pi->connection_condition == 6 ? -1 : (int64_t)st->clip->in_time << 1;
+ 
+                 st->uo_mask = uo_mask_combine(pl->app_info.uo_mask,
+                                               pl->play_item[st->clip->ref].uo_mask);
+                 _update_uo_mask(bd);
+ 
+-                st->m2ts_filter = m2ts_filter_init((int64_t)st->clip->in_time << 1,
++                st->m2ts_filter = m2ts_filter_init(in_pts,
+                                                    (int64_t)st->clip->out_time << 1,
+                                                    stn->num_video, stn->num_audio,
+                                                    stn->num_ig, stn->num_pg);
