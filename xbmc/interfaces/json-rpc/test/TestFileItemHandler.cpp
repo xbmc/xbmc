@@ -7,12 +7,14 @@
  */
 
 #include "FileItem.h"
+#include "FileItemList.h"
 #include "ThumbLoader.h"
 #include "interfaces/json-rpc/FileItemHandler.h"
 #include "media/MediaType.h"
 #include "utils/Variant.h"
 #include "video/VideoInfoTag.h"
 
+#include <initializer_list>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -34,6 +36,8 @@ public:
   {
     return HandleWith(item, fields);
   }
+
+  using CFileItemHandler::FillFileItemList;
 
 private:
   template<typename Fields>
@@ -75,4 +79,19 @@ TEST(TestFileItemHandler, FieldsComeFromTheListGivenRatherThanFromTheParameters)
 
   EXPECT_EQ("file", object["filetype"].asString());
   EXPECT_EQ(DEFAULT_VERSION, object["file"].asString());
+}
+
+TEST(TestFileItemHandler, FilesAddedOneAfterAnotherKeepTheirKind)
+{
+  CFileItemList list;
+  for (const char* file : {"http://127.0.0.1/one.mkv", "http://127.0.0.1/two.mkv"})
+  {
+    CVariant params{CVariant::VariantTypeObject};
+    params["file"] = file;
+    CTestFileItemHandler::FillFileItemList(params, list);
+  }
+
+  ASSERT_EQ(2, list.Size());
+  EXPECT_FALSE(list[0]->HasVideoInfoTag());
+  EXPECT_FALSE(list[0]->HasMusicInfoTag());
 }
