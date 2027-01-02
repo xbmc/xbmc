@@ -52,13 +52,9 @@ static const CGFloat INPUT_BOX_HEIGHT = 30;
                                  initWithTarget:m_inputTextField
                                          action:@selector(resignFirstResponder)]];
 
-  auto textBackgroundColor = UIColor.whiteColor;
-  if (@available(iOS 13.0, *))
-    textBackgroundColor = UIColor.systemBackgroundColor;
-
   auto textFieldContainer = [UIView new];
   textFieldContainer.translatesAutoresizingMaskIntoConstraints = NO;
-  textFieldContainer.backgroundColor = textBackgroundColor;
+  textFieldContainer.backgroundColor = UIColor.systemBackgroundColor;
   [textFieldContainer addSubview:m_inputTextField];
   [self addSubview:textFieldContainer];
   m_textFieldContainer = textFieldContainer;

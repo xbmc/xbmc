@@ -16,8 +16,13 @@
   NSTimer       *_sleepTimer;
 }
 - (id)init;
+// the device screen got a new scene
+- (void)moveToWindowScene:(UIWindowScene*)scene;
 - (void)createGestureRecognizers;
 - (void)fadeToBlack;
 - (void)fadeFromBlack;
 - (void)startSleepTimer;
+// stops timers and observers and gives the device screen back, called before the
+// controller is released
+- (void)deactivate;
 @end
