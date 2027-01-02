@@ -34,6 +34,8 @@ inline constexpr char CHECK_AUTOPLAY_NEXT_ITEM[] = "CheckAutoPlayNextItem";
 inline constexpr char EPG_PLAYLIST_ITEM[] = "epg_playlist_item";
 inline constexpr char AUDIOBOOK_BOOKMARK[] = "audiobook_bookmark";
 inline constexpr char CUE_LOAD_INFORMATION[] = "cueloadinformation";
+//! A moving photo's clip that the slideshow plays as part of the photo
+inline constexpr char SLIDESHOW_CLIP[] = "slideshow_clip";
 
 // Listings
 inline constexpr char SET_VIDEODB_DETAILS[] = "set_videodb_details";
