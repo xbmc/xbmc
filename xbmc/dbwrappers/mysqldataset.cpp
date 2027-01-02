@@ -8,8 +8,10 @@
 
 #include "mysqldataset.h"
 
+#include "DatabaseManager.h"
 #include "ServiceBroker.h"
 #include "Util.h"
+#include "messaging/ApplicationMessenger.h"
 #include "network/DNSNameCache.h"
 #include "network/WakeOnAccess.h"
 #include "utils/Set.h"
@@ -22,6 +24,8 @@
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
+#include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -35,10 +39,96 @@
 #include "platform/posix/ConvUtils.h"
 #endif
 
+#ifdef TARGET_LINUX
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#endif
+
 namespace
 {
 constexpr int MYSQL_OK = 0;
 constexpr int ER_BAD_DB_ERROR = 1049;
+
+/*!
+ \brief Whether waiting for the server blocks the user interface.
+
+ Other threads can wait. A scan, for example, has to get through a short network failure, as it
+ would lose what it is about to write.
+ */
+bool BlocksUserInterface()
+{
+  const auto messenger = CServiceBroker::GetAppMessenger();
+  return messenger && messenger->IsProcessThread();
+}
+
+/*!
+ \brief Remembers the servers that stopped answering.
+
+ Each database object opens its own connection. Without this, one action in the user interface waits
+ for the connect timeout several times in a row.
+ */
+class CUnreachableServers
+{
+public:
+  bool IsPaused(const std::string& server)
+  {
+    std::unique_lock lock(m_mutex);
+    const auto it = m_servers.find(server);
+    return it != m_servers.end() && std::chrono::steady_clock::now() < it->second;
+  }
+
+  void Connected(const std::string& server)
+  {
+    std::unique_lock lock(m_mutex);
+    m_servers[server] = {};
+  }
+
+  //! \brief Only pauses a server that was connected before: at startup it may still be starting.
+  void TimedOut(const std::string& server)
+  {
+    std::unique_lock lock(m_mutex);
+    const auto it = m_servers.find(server);
+    if (it != m_servers.end())
+      it->second = std::chrono::steady_clock::now() + PAUSE;
+  }
+
+private:
+  static constexpr std::chrono::seconds PAUSE{10};
+
+  std::mutex m_mutex;
+  std::map<std::string, std::chrono::steady_clock::time_point> m_servers;
+};
+
+CUnreachableServers unreachableServers;
+
+/*!
+ \brief Have the system end a connection whose server can't be reached any more.
+
+ Without this, a query can wait for minutes after the server was switched off or the network failed.
+ A server that is busy with a long query still acknowledges, so this doesn't limit a query's time.
+ Only for connections that are opened on the main thread, see BlocksUserInterface().
+ */
+void DetectUnreachableServer([[maybe_unused]] MYSQL* conn)
+{
+#if defined(TARGET_LINUX) && defined(TCP_USER_TIMEOUT)
+#ifdef HAS_MARIADB
+  const auto fd = mysql_get_socket(conn);
+#else
+  const auto fd = conn->net.fd;
+#endif
+  constexpr int on{1};
+  constexpr int probeSecs{2}; // also notice it while waiting for a result
+  constexpr unsigned int timeoutMs{10000}; // without any acknowledgement
+  // A connection through a local socket doesn't have these options and doesn't need them
+  if (setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &timeoutMs, sizeof(timeoutMs)) == 0)
+  {
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &probeSecs, sizeof(probeSecs));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &probeSecs, sizeof(probeSecs));
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on));
+  }
+#endif
+}
 
 #define DEF_CHARSET "utf8mb4"
 #define DEF_COLLATION "utf8mb4_general_ci"
@@ -222,6 +312,8 @@ int MysqlDatabase::connect(bool create_new)
     }
   }
 
+  const std::string server{host + ":" + port};
+
   try
   {
     disconnect();
@@ -239,14 +331,28 @@ int MysqlDatabase::connect(bool create_new)
       mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &connect_timeout);
     }
 
+    // The database manager asks only once, at startup and when the profile is switched
+    if (unreachableServers.IsPaused(server) && BlocksUserInterface() &&
+        !CServiceBroker::GetDatabaseManager().IsConnecting())
+    {
+      CLog::LogF(LOGDEBUG, "{} didn't answer a moment ago, not connecting to it yet", server);
+      return DB_CONNECTION_NONE;
+    }
+
     if (!CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db))
       return DB_CONNECTION_NONE;
+
+    const auto start = std::chrono::steady_clock::now();
 
     // establish connection with just user credentials
     if (mysql_real_connect(conn, host.c_str(), login.c_str(), passwd.c_str(), nullptr,
                            std::atoi(port.c_str()), nullptr,
                            compression ? CLIENT_COMPRESS : 0) != nullptr)
     {
+      unreachableServers.Connected(server);
+      if (BlocksUserInterface())
+        DetectUnreachableServer(conn);
+
       static bool showed_ver_info = false;
       if (!showed_ver_info)
       {
@@ -310,6 +416,13 @@ int MysqlDatabase::connect(bool create_new)
         return DB_CONNECTION_OK;
       }
     }
+
+    // A server that refuses the connection does so at once, and can be asked again right away
+    const unsigned int connectError = mysql_errno(conn);
+    if ((connectError == CR_CONNECTION_ERROR || connectError == CR_CONN_HOST_ERROR ||
+         connectError == CR_SERVER_LOST) &&
+        std::chrono::steady_clock::now() - start > std::chrono::seconds(1))
+      unreachableServers.TimedOut(server);
 
     // if we failed above, either credentials were incorrect or the database didn't exist
     if (mysql_errno(conn) == ER_BAD_DB_ERROR)
@@ -641,7 +754,10 @@ int MysqlDatabase::query_with_reconnect(std::string_view query)
     CLog::Log(LOGINFO, "MYSQL server has gone. Will try {} more attempt(s) to reconnect.",
               attempts);
     active = false;
-    connect(true);
+    // Each attempt can take the whole connect timeout. If the first gets no connection, the query
+    // runs once more only to fail as it does without one.
+    if (connect(true) == DB_CONNECTION_NONE && BlocksUserInterface())
+      attempts = 0;
   }
 
   // The server rolls back the whole transaction of a statement that would have deadlocked. Of one
