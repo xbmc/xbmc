@@ -13,6 +13,7 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "application/ApplicationVolumeHandling.h"
+#include "cores/AudioEngine/Engines/ActiveAE/ActiveAESettings.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "cores/IPlayer.h"
 #include "guilib/GUIComponent.h"
@@ -32,6 +33,7 @@
 #include "video/VideoStreamSelect.h"
 #include "video/guilib/VideoGUIUtils.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
@@ -42,6 +44,7 @@
 #define SETTING_AUDIO_CENTERMIXLEVEL           "audio.centermixlevel"
 #define SETTING_AUDIO_DELAY                    "audio.delay"
 #define SETTING_AUDIO_STREAM                   "audio.stream"
+#define SETTING_AUDIO_DEVICE "audio.device"
 #define SETTING_AUDIO_PASSTHROUGH              "audio.digitalanalog"
 #define SETTING_AUDIO_MAKE_DEFAULT             "audio.makedefault"
 
@@ -142,6 +145,12 @@ void CGUIDialogAudioSettings::OnSettingChanged(const std::shared_ptr<const CSett
     {
       appPlayer->SetAudioStream(m_audioStream); // Set the audio stream to the one selected
     }
+  }
+  else if (settingId == SETTING_AUDIO_DEVICE)
+  {
+    CServiceBroker::GetSettingsComponent()->GetSettings()->SetString(
+        CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE,
+        std::static_pointer_cast<const CSettingString>(setting)->GetValue());
   }
   else if (settingId == SETTING_AUDIO_PASSTHROUGH)
   {
@@ -276,6 +285,18 @@ void CGUIDialogAudioSettings::InitializeSettings()
   if (SupportsAudioFeature(IPlayerAudioCaps::SELECT_STREAM))
     AddAudioStreams(groupAudio, SETTING_AUDIO_STREAM);
 
+  // audio output device setting
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto audioDevice = settings->GetSetting(CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE);
+  if (audioDevice && audioDevice->IsVisible())
+  {
+    const auto settingAudioDevice =
+        AddList(groupAudio, SETTING_AUDIO_DEVICE, 545, SettingLevel::Basic,
+                settings->GetString(CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE),
+                AudioDevicesOptionFiller, 545);
+    settingAudioDevice->SetDependencies(depsAudioOutputPassthroughDisabled);
+  }
+
   // audio digital/analog setting
   if (SupportsAudioFeature(IPlayerAudioCaps::SELECT_OUTPUT))
   {
@@ -388,6 +409,28 @@ void CGUIDialogAudioSettings::AudioStreamsOptionFiller(const SettingConstPtr& se
   {
     list.emplace_back(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(231), -1);
     current = -1;
+  }
+}
+
+void CGUIDialogAudioSettings::AudioDevicesOptionFiller(const SettingConstPtr& setting,
+                                                       std::vector<StringSettingOption>& list,
+                                                       std::string& current)
+{
+  const std::string device = current;
+  ActiveAE::CActiveAESettings::SettingOptionsAudioDevicesFiller(setting, list, current);
+
+  // without devices the filler only returns an error, which is no device to choose
+  std::erase_if(list, [](const StringSettingOption& option) { return option.value == "error"; });
+
+  // the filler selects the first device when the configured one isn't in the list
+  if (current != device)
+  {
+    const auto first = std::ranges::find(list, current, &StringSettingOption::value);
+    if (first != list.end() && device.find(':') == std::string::npos)
+      first->value = device; // none was ever chosen, keep the filler's selection
+    else
+      list.emplace_back(device.substr(device.find_last_of('|') + 1), device);
+    current = device;
   }
 }
 

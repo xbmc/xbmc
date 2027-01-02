@@ -18,6 +18,7 @@
 enum class IPlayerAudioCaps;
 class CVariant;
 struct IntegerSettingOption;
+struct StringSettingOption;
 
 class CGUIDialogAudioSettings : public CGUIDialogSettingsManualBase
 {
@@ -56,6 +57,9 @@ protected:
   static void AudioStreamsOptionFiller(const std::shared_ptr<const CSetting>& setting,
                                        std::vector<IntegerSettingOption>& list,
                                        int& current);
+  static void AudioDevicesOptionFiller(const std::shared_ptr<const CSetting>& setting,
+                                       std::vector<StringSettingOption>& list,
+                                       std::string& current);
 
   static std::string SettingFormatterDelay(
       const std::shared_ptr<const CSettingControlSlider>& control,

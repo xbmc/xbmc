@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <limits.h>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <stdint.h>
@@ -78,10 +79,19 @@ struct SndConfigDeleter
   void operator()(snd_config_t* p) { snd_config_delete(p); }
 };
 
-inline std::unique_ptr<snd_config_t, SndConfigDeleter> SndConfigCopy(snd_config_t* original)
+// several threads load and copy the global configuration, so only use it here
+std::unique_ptr<snd_config_t, SndConfigDeleter> SndConfigCopy(bool reload)
 {
+  static std::mutex mutex;
+  std::lock_guard lock(mutex);
+
+  if (reload)
+    snd_config_update_free_global();
+  if (reload || !snd_config)
+    snd_config_update();
+
   snd_config_t* config;
-  snd_config_copy(&config, original);
+  snd_config_copy(&config, snd_config);
   return std::unique_ptr<snd_config_t, SndConfigDeleter>(config, SndConfigDeleter());
 }
 } // namespace
@@ -89,9 +99,6 @@ inline std::unique_ptr<snd_config_t, SndConfigDeleter> SndConfigCopy(snd_config_
 CAESinkALSA::CAESinkALSA() :
   m_pcm(NULL)
 {
-  /* ensure that ALSA has been initialized */
-  if (!snd_config)
-    snd_config_update();
 }
 
 CAESinkALSA::~CAESinkALSA()
@@ -537,7 +544,7 @@ bool CAESinkALSA::Initialize(AEAudioFormat &format, std::string &device)
   CLog::Log(LOGINFO, "CAESinkALSA::Initialize - Attempting to open device \"{}\"", device);
 
   /* get the sound config */
-  std::unique_ptr<snd_config_t, SndConfigDeleter> config = SndConfigCopy(snd_config);
+  std::unique_ptr<snd_config_t, SndConfigDeleter> config = SndConfigCopy(false);
 
   if (!OpenPCMDevice(device, AESParams, inconfig.channels, &m_pcm, config.get()))
   {
@@ -1116,15 +1123,7 @@ void CAESinkALSA::EnumerateDevicesEx(AEDeviceInfoList &list, bool force)
 
   /* ensure that ALSA has been initialized */
   snd_lib_error_set_handler(sndLibErrorHandler);
-  if(!snd_config || force)
-  {
-    if(force)
-      snd_config_update_free_global();
-
-    snd_config_update();
-  }
-
-  std::unique_ptr<snd_config_t, SndConfigDeleter> config = SndConfigCopy(snd_config);
+  std::unique_ptr<snd_config_t, SndConfigDeleter> config = SndConfigCopy(force);
 
 #if !defined(HAVE_X11)
   const auto controlMonitor = CServiceBroker::GetPlatform().GetService<CALSAHControlMonitor>();
