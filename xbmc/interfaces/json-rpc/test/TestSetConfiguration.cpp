@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "JSONRPCTestUtils.h"
 #include "interfaces/IAnnouncer.h"
 #include "interfaces/json-rpc/IClient.h"
 #include "interfaces/json-rpc/JSONRPC.h"
@@ -90,4 +91,23 @@ TEST(TestSetConfiguration, ApplicationIsKeptByItsOwnBit)
 
   CFlagsClient other(ANNOUNCEMENT::Other);
   EXPECT_EQ(ANNOUNCEMENT::Other | ANNOUNCEMENT::Player, Configure(other, notifications));
+}
+
+//! \brief GetConfiguration emits every announcement flag, so the schema must declare each one
+TEST(TestSetConfiguration, NotificationsSchemaDeclaresEveryAnnouncementFlag)
+{
+  const CVariant notifications = ShippedType("Configuration.Notifications");
+  ASSERT_TRUE(notifications.isMember("properties")) << ToJson(notifications);
+
+  for (int flag = 1; flag <= ANNOUNCEMENT::ANNOUNCE_ALL; flag *= 2)
+  {
+    const std::string name = Name(flag);
+    EXPECT_TRUE(notifications["properties"].isMember(name)) << name;
+
+    bool required = false;
+    for (auto it = notifications["required"].begin_array();
+         it != notifications["required"].end_array(); ++it)
+      required |= it->asString() == name;
+    EXPECT_TRUE(required) << name;
+  }
 }

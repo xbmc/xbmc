@@ -10,6 +10,7 @@ set(SOURCES TestAddonsExecuteAddon.cpp
             TestPlayerOpenDirectory.cpp
             TestSetConfiguration.cpp
             TestSettingsLevel.cpp
+            TestSettingsOperations.cpp
             TestStreamObjects.cpp
             TestVideoLibraryPlaybackState.cpp
             TestVideoLibrarySetSourceContent.cpp)

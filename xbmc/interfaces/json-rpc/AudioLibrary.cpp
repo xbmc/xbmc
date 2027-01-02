@@ -51,8 +51,8 @@ JSONRPC_STATUS CAudioLibrary::GetProperties(const CVariant& parameterObject, CVa
     if (propertyName == "librarylastupdated" || propertyName == "librarylastcleaned" ||
         propertyName == "artistlinksupdated" || propertyName == "songslastadded" ||
         propertyName == "albumslastadded" || propertyName == "artistslastadded" ||
-        propertyName == "songsmodified" || propertyName == "albumsmodified" ||
-        propertyName == "artistsmodified")
+        propertyName == "genreslastadded" || propertyName == "songsmodified" ||
+        propertyName == "albumsmodified" || propertyName == "artistsmodified")
     {
       if (!musicdatabase.Open())
         return InternalError;

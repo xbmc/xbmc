@@ -256,3 +256,22 @@ TEST_F(TestAudioLibraryFillFileItemList, AlbumsAddedTogetherKeepTheirTracksToget
 
   EXPECT_EQ((std::vector<std::string>{"First 1", "First 2", "Second 1", "Second 2"}), titles);
 }
+
+TEST_F(TestAudioLibraryFillFileItemList, GetPropertiesGenresLastAddedReadsTheDatabase)
+{
+  const std::string previous =
+      m_db.GetSingleValue("SELECT genresupdated FROM versiontagscan LIMIT 1");
+  ASSERT_TRUE(m_db.ExecuteQuery("UPDATE versiontagscan SET genresupdated = '2024-05-06 07:08:09'"));
+
+  CVariant params(CVariant::VariantTypeObject);
+  params["properties"] = CVariant(CVariant::VariantTypeArray);
+  params["properties"].append("genreslastadded");
+  CVariant result;
+  const JSONRPC::JSONRPC_STATUS status = JSONRPC::CAudioLibrary::GetProperties(params, result);
+
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("UPDATE versiontagscan SET genresupdated = '%s'", previous.c_str())));
+
+  ASSERT_EQ(JSONRPC::OK, status);
+  EXPECT_EQ("2024-05-06 07:08:09", result["genreslastadded"].asString());
+}
