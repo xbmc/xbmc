@@ -31,6 +31,8 @@ using namespace KODI::WINDOWING::GBM;
 
 void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer)
 {
+  m_videoPlaneRefused = false;
+
   // Declared at function scope so the blob outlives drmModeAtomicCommit.
   // DRM requires the blob to remain alive for the duration of the commit;
   // destroying it before the commit returns leaves the atomic request
@@ -141,6 +143,9 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
                "test commit failed: ({}) - falling back to last successful atomic "
                "request",
                strerror(errno));
+
+    if (videoLayer && m_video_plane)
+      m_videoPlaneRefused = PassesWithout(m_video_plane, flags);
 
     auto oldRequest = m_atomicRequestQueue.front().get();
     CDRMAtomicRequest::LogAtomicDiff(m_req, oldRequest);
@@ -375,6 +380,32 @@ bool CDRMAtomic::CommitProperty(CDRMObject* object, const char* name, uint64_t v
   return true;
 }
 
+bool CDRMAtomic::TestProperties(CDRMObject* object,
+                                const std::vector<std::pair<const char*, uint64_t>>& properties)
+{
+  CDRMAtomicRequest request;
+  for (const auto& [name, value] : properties)
+    if (!request.AddProperty(object, name, value))
+      return false;
+
+  return drmModeAtomicCommit(m_fd, request.Get(), DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0;
+}
+
+bool CDRMAtomic::PassesWithout(CDRMObject* object, int flags)
+{
+  CDRMAtomicRequest request;
+  if (!request.CopyWithout(*m_req, object))
+    return false;
+
+  if (drmModeAtomicCommit(m_fd, request.Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0)
+    return true;
+
+  if (!request.AddProperty(object, "FB_ID", 0) || !request.AddProperty(object, "CRTC_ID", 0))
+    return false;
+
+  return drmModeAtomicCommit(m_fd, request.Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0;
+}
+
 CDRMAtomic::CDRMAtomicRequest::CDRMAtomicRequest() : m_atomicRequest(drmModeAtomicAlloc())
 {
 }
@@ -387,11 +418,34 @@ bool CDRMAtomic::CDRMAtomicRequest::AddProperty(CDRMObject* object,
   if (propertyId == 0)
     return false;
 
+  return AddItem(object, propertyId, value);
+}
+
+bool CDRMAtomic::CDRMAtomicRequest::AddItem(CDRMObject* object, uint32_t propertyId, uint64_t value)
+{
   int ret = drmModeAtomicAddProperty(m_atomicRequest.get(), object->GetId(), propertyId, value);
   if (ret < 0)
     return false;
 
   m_atomicRequestItems[object][propertyId] = value;
+  return true;
+}
+
+bool CDRMAtomic::CDRMAtomicRequest::CopyWithout(const CDRMAtomicRequest& source, CDRMObject* object)
+{
+  if (!source.m_atomicRequestItems.contains(object))
+    return false;
+
+  for (const auto& [other, properties] : source.m_atomicRequestItems)
+  {
+    if (other == object)
+      continue;
+
+    for (const auto& [propertyId, value] : properties)
+      if (!AddItem(other, propertyId, value))
+        return false;
+  }
+
   return true;
 }
 

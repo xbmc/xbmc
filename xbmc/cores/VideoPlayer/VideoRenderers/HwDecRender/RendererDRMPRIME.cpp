@@ -92,6 +92,11 @@ CBaseRenderer* CRendererDRMPRIME::Create(CVideoBuffer* buffer)
     if (!gui)
       return nullptr;
 
+    auto bridge =
+        std::dynamic_pointer_cast<CVideoLayerBridgeDRMPRIME>(winSystem->GetVideoLayerBridge());
+    if (bridge && bridge->Refuses(width, height))
+      return nullptr;
+
     if (!drm->FindVideoAndGuiPlane(format, modifier, width, height))
       return nullptr;
 
@@ -260,6 +265,7 @@ void CRendererDRMPRIME::RenderUpdate(
       m_planeDestRect == m_shownDestRect)
   {
     m_videoLayerBridge->UpdateVideoPlane();
+    m_planeRefused = m_videoLayerBridge->Refuses(m_sourceWidth, m_sourceHeight);
     return;
   }
 
@@ -290,6 +296,7 @@ void CRendererDRMPRIME::RenderUpdate(
                      m_sourceRect.y2 * scaleY);
 
   m_videoLayerBridge->SetVideoPlane(buffer, source, m_planeDestRect);
+  m_planeRefused = m_videoLayerBridge->Refuses(m_sourceWidth, m_sourceHeight);
 
   m_iLastRenderBuffer = index;
   m_shownSourceRect = m_sourceRect;
@@ -299,6 +306,9 @@ void CRendererDRMPRIME::RenderUpdate(
 bool CRendererDRMPRIME::ConfigChanged(const VideoPicture& picture)
 {
   if (picture.videoBuffer->GetFormat() != m_format)
+    return true;
+
+  if (m_planeRefused)
     return true;
 
   return false;
