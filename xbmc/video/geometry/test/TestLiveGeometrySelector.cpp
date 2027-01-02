@@ -255,11 +255,147 @@ TEST_F(TestLiveGeometrySelector, AReadingThatLosesElsewhereIsWiderBeyondToleranc
   Served({125, 258, WIDTH - 125, HEIGHT - 258});
 }
 
-TEST_F(TestLiveGeometrySelector, AReadingThatGainsLittleAndLosesNothingIsServedAtOnce)
+TEST_F(TestLiveGeometrySelector, AGainToANeighbouringRatioHasToLast)
 {
   m_selector.SetParams({});
   EXPECT_EQ(SCOPE, Served(SCOPE).rect);
+  for (int i = 0; i < 4; ++i)
+    Quiet(CINEMASCOPE);
   EXPECT_EQ(CINEMASCOPE, Served(CINEMASCOPE).rect);
+}
+
+//! 817 lines are 2.35 and 816 are 2.40 in a scope room, so a 2.35 film reads as both.
+TEST_F(TestLiveGeometrySelector, APictureReadingAsEitherNeighbourIsServedAsTheWider)
+{
+  const CRectInt frame{0, 0, 1920, 1080};
+
+  m_selector.SetParams({});
+  m_selector.Configure(frame, 1.0f, AT_REST);
+  Served({0, 132, 1920, 948});
+
+  for (int i = 0; i < 4; ++i)
+  {
+    Quiet({0, 131, 1920, 948});
+    Quiet({0, 132, 1920, 948});
+  }
+  EXPECT_EQ((CRectInt{0, 131, 1920, 949}), Served({0, 131, 1920, 948}).rect);
+}
+
+/*!
+ * Measured on a 1.85 film broadcast in a 1080 line frame: the bars are 21 lines, and a reading
+ * now and then came without them. Each one was served as 1.78 for a second or more.
+ */
+TEST_F(TestLiveGeometrySelector, AThinBarMissingFromSingleReadingsDoesNotWiden)
+{
+  const CRectInt frame{0, 0, 1920, 1080};
+  const CRectInt flat{0, 21, 1920, 1059};
+
+  m_selector.SetParams({});
+  m_selector.Configure(frame, 1.0f, AT_REST);
+  EXPECT_EQ(flat, Served(flat).rect);
+
+  for (int i = 0; i < 20; ++i)
+  {
+    SCOPED_TRACE(i);
+
+    // Both bars missing, then only the top one.
+    Quiet(i % 2 == 0 ? frame : CRectInt{0, 0, 1920, 1059});
+    for (int j = 0; j < 2; ++j)
+      Quiet(flat);
+  }
+
+  for (int i = 0; i < 5; ++i)
+    Quiet(flat);
+
+  // The bars really went.
+  for (int i = 0; i < 4; ++i)
+    Quiet(frame);
+  EXPECT_EQ(frame, Served(frame).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, ADarkFrameDoesNotStartAGainToANeighbouringRatioOver)
+{
+  const CRectInt frame{0, 0, 1920, 1080};
+  const CRectInt flat{0, 21, 1920, 1059};
+
+  m_selector.SetParams({});
+  m_selector.Configure(frame, 1.0f, AT_REST);
+  Served(flat);
+
+  // The picture is the whole frame now, and every third frame of it reads as scope.
+  for (int i = 0; i < 2; ++i)
+  {
+    Quiet(frame);
+    Quiet(frame);
+    Quiet({0, 140, 1920, 940});
+  }
+  EXPECT_EQ(frame, Served(frame).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, AGainBeingCountedDoesNotHoldUpANarrowerPicture)
+{
+  const CRectInt frame{0, 0, 1920, 1080};
+  const CRectInt flat{0, 21, 1920, 1059};
+  const CRectInt scope{0, 140, 1920, 940};
+
+  m_selector.SetParams({});
+  m_selector.Configure(frame, 1.0f, AT_REST);
+  Served(flat);
+
+  Quiet(frame);
+  for (int i = 0; i < 4; ++i)
+    Quiet(scope);
+  EXPECT_EQ(scope, Served(scope).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, ADarkColumnDoesNotTakeAReadingOutOfTheGainItResolvesTo)
+{
+  const CRectInt frame{0, 0, 1920, 1080};
+  const CRectInt wider{0, 131, 1920, 948};
+  const CRectInt column{9, 131, 1920, 948};
+
+  m_selector.SetParams({});
+  m_selector.Configure(frame, 1.0f, AT_REST);
+  Served({0, 140, 1920, 940});
+
+  Quiet(wider);
+  Quiet(column);
+  Quiet(column);
+  Quiet(wider);
+  EXPECT_EQ((CRectInt{0, 131, 1920, 949}), Served(column).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, DarkColumnsBeforeTheFirstCleanFrameCountForTheGain)
+{
+  const CRectInt frame{0, 0, 1920, 1080};
+  const CRectInt column{9, 131, 1920, 948};
+
+  m_selector.SetParams({});
+  m_selector.Configure(frame, 1.0f, AT_REST);
+  Served({0, 140, 1920, 940});
+
+  for (int i = 0; i < 4; ++i)
+    Quiet(column);
+  EXPECT_EQ((CRectInt{0, 131, 1920, 949}), Served({0, 131, 1920, 948}).rect);
+}
+
+TEST_F(TestLiveGeometrySelector, AGainFromUnivisiumToItsNeighbourHasToLast)
+{
+  const CRectInt frame{0, 0, 1920, 1080};
+  const CRectInt univisium{0, 60, 1920, 1020};
+  const CRectInt topBarMissing{0, 0, 1920, 1020};
+
+  m_selector.SetParams({});
+  m_selector.Configure(frame, 1.0f, 2.40f);
+  Served(univisium);
+
+  Quiet(topBarMissing);
+  for (int i = 0; i < 5; ++i)
+    Quiet(univisium);
+
+  for (int i = 0; i < 4; ++i)
+    Quiet(topBarMissing);
+  EXPECT_EQ((CRectInt{0, 35, 1920, 1045}), Served(topBarMissing).rect);
 }
 
 //! Dark rows pass for bars, so a dark frame reads narrower than the picture is.

@@ -27,7 +27,8 @@ struct LiveSelectorParams
 
   //! \brief Frames a reading must persist before it is served. One that gains picture is served
   //! at once, unless it also loses some or is in the other SD shape. Then it has to gain more
-  //! than the matching tolerance and the jitter floor.
+  //! than the matching tolerance and the jitter floor. A gain to a neighbouring ratio is served
+  //! after this many frames, unless as many frames of another shape come first.
   unsigned int narrowFrames{5};
 };
 
@@ -93,6 +94,7 @@ private:
     CRectInt rect;
     unsigned int frames{0};
     Snapped widest; //!< the reading that loses least picture, which is the one to serve
+    unsigned int against{0}; //!< frames of another shape since a gain began to be counted
   };
 
   //! \brief The rectangle of \p displayRatio inside the coded frame, whose pixels are \p par
@@ -107,6 +109,10 @@ private:
   //! tolerance and the jitter floor where it also loses some.
   bool Widens(const CRectInt& reading) const;
   std::optional<Snapped> Snap(const CRectInt& rect);
+
+  //! \brief Count a frame of another shape against the gain, which is given up after as many
+  //! frames as it needs itself.
+  void CountAgainstGain();
 
   //! \brief Serve \p snapped, which is always a reading.
   LiveGeometryReading Publish(const Snapped& snapped);
@@ -124,6 +130,7 @@ private:
   std::optional<CRectInt> m_published;
   float m_publishedCorrection{1.0f};
   std::optional<Run> m_run;
+  std::optional<Run> m_gain; //!< a gain to a neighbouring ratio
   std::vector<CRectInt> m_shapes; //!< distinct shapes served this playback
 
   //! \brief Playback jumped; the next reading is authoritative rather than a change to justify.
