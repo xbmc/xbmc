@@ -668,25 +668,43 @@ bool CGUIWindow::OnMessage(CGUIMessage& message)
 
   case GUI_MSG_FOCUSED:
     { // a control has been focused
-      if (HasID(message.GetSenderId()))
+      const int previousFocusID = m_focusedControl;
+      const int newFocusID = message.GetControlId();
+      m_focusedControl = newFocusID;
+      // Overlapping controls can be focused through the mouse in turn. Clear the focus flag of
+      // the control that had it before and of its parent groups that don't hold the new control.
+      if (newFocusID != 0 && previousFocusID != 0 && previousFocusID != newFocusID)
       {
-        m_focusedControl = message.GetControlId();
-        // We ensure that all others childrens have focus disabled,
-        // this can happen when one control overlap the other one in the same
-        // coordinates with similar sizes and the mouse pointer is over them
-        // in this case only the control in the highest layer will have the focus
-        const CGUIControl* focusedChild = GetFocusedControl();
-        while (focusedChild && focusedChild->GetParentControl() != this)
-          focusedChild = focusedChild->GetParentControl();
-        for (CGUIControl* control : m_children)
+        if (CGUIControl* previousControl = GetControl(previousFocusID))
         {
-          // the group containing the focused control keeps its focus
-          if (control->GetID() != m_focusedControl && control != focusedChild)
-            control->SetFocus(false);
+          previousControl->SetFocus(false);
+          // Check the focused control's actual parents, since an old group can hold a hidden
+          // control with the same id as the new focused control.
+          CGUIControl* newControl = GetFocusedControl();
+          for (CGUIControl* parent = previousControl->GetParentControl(); parent && parent != this;
+               parent = parent->GetParentControl())
+          {
+            bool holdsNewControl = false;
+            for (CGUIControl* control = newControl; control; control = control->GetParentControl())
+            {
+              if (control == parent)
+              {
+                holdsNewControl = true;
+                break;
+              }
+            }
+            if (!holdsNewControl)
+              parent->SetFocus(false);
+          }
         }
-        return true;
       }
-      break;
+      if (!HasID(message.GetSenderId()))
+      {
+        SetFocus(true);
+        if (m_parentControl)
+          m_parentControl->OnMessage(message);
+      }
+      return true;
     }
   case GUI_MSG_LOSTFOCUS:
     {
