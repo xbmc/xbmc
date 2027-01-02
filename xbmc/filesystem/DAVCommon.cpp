@@ -9,17 +9,20 @@
 #include "DAVCommon.h"
 
 #include "FileItem.h"
+#include "URL.h"
 #include "filesystem/IDirectory.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <iomanip>
 #include <locale>
 #include <sstream>
+#include <string_view>
 
 #include <tinyxml2.h>
 
@@ -46,6 +49,86 @@ time_t UtcTmToTimeT(const struct tm& tmDate)
   const int64_t ticks = (static_cast<int64_t>(fileTime.highDateTime) << 32) | fileTime.lowDateTime;
   // FILETIME counts 100ns intervals since 1601-01-01 UTC, time_t seconds since 1970-01-01 UTC.
   return static_cast<time_t>((ticks - 116444736000000000LL) / 10000000LL);
+}
+
+bool IsValidQueryKeyChar(char ch) noexcept
+{
+  return StringUtils::isasciialphanum(ch) || ch == '_' || ch == '-' || ch == '.';
+}
+
+bool IsValidProtocolOptionKeyChar(char ch) noexcept
+{
+  return StringUtils::isasciialphanum(ch) || ch == '_' || ch == '-';
+}
+
+bool IsValidQueryString(std::string_view query)
+{
+  if (query.empty())
+    return false;
+
+  while (true)
+  {
+    const size_t amp = query.find('&');
+    const std::string_view part = query.substr(0, amp);
+    const size_t eq = part.find('=');
+    if (eq == std::string_view::npos || eq == 0)
+      return false;
+
+    const std::string_view key = part.substr(0, eq);
+    if (!std::ranges::all_of(key, IsValidQueryKeyChar))
+      return false;
+
+    const std::string_view value = part.substr(eq + 1);
+    for (const char ch : value)
+    {
+      const unsigned char u = static_cast<unsigned char>(ch);
+      if (u <= 0x20 || u >= 0x7F || ch == '/' || ch == '\\' || ch == '?' || ch == '#' || ch == '|')
+        return false;
+    }
+
+    if (amp == std::string_view::npos)
+      break;
+    query.remove_prefix(amp + 1);
+  }
+  return true;
+}
+
+bool IsValidProtocolOptions(std::string_view protocolOptions)
+{
+  if (protocolOptions.empty())
+    return true;
+  if (protocolOptions.find_first_of("|\r\n") != std::string_view::npos)
+    return false;
+
+  while (true)
+  {
+    const size_t amp = protocolOptions.find('&');
+    const std::string_view part = protocolOptions.substr(0, amp);
+    if (part.empty())
+      return false;
+
+    if (!StringUtils::EqualsNoCase(part, "auth"))
+    {
+      const size_t eq = part.find('=');
+      if (eq == std::string_view::npos || eq == 0)
+        return false;
+
+      std::string_view key = part.substr(0, eq);
+      if (key.starts_with('!'))
+      {
+        key.remove_prefix(1);
+        if (key.empty())
+          return false;
+      }
+      if (!std::ranges::all_of(key, IsValidProtocolOptionKeyChar))
+        return false;
+    }
+
+    if (amp == std::string_view::npos)
+      break;
+    protocolOptions.remove_prefix(amp + 1);
+  }
+  return true;
 }
 } // namespace
 
@@ -297,4 +380,27 @@ std::string CDAVCommon::ParseDavDirectoryResponse(const tinyxml2::XMLElement* el
     item.SetProperty(DIR_PROPERTY_STAT_MTIME, static_cast<int64_t>(mtime));
 
   return href;
+}
+
+bool CDAVCommon::HasValidUrlOptions(const CURL& url)
+{
+  const std::string& options = url.GetOptions();
+  if (!options.empty())
+  {
+    if (options.find('#') != std::string::npos)
+      return false;
+
+    if (options.starts_with('?'))
+    {
+      if (!IsValidQueryString(std::string_view(options).substr(1)))
+        return false;
+    }
+    else if (const size_t q = options.find('?'); q != std::string::npos)
+    {
+      if (!IsValidQueryString(std::string_view(options).substr(q + 1)))
+        return false;
+    }
+  }
+
+  return IsValidProtocolOptions(url.GetProtocolOptions());
 }
