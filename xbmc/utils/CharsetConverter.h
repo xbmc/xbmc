@@ -112,6 +112,11 @@ public:
   static bool utf8ToStringCharset(const std::string& utf8StringSrc, std::string& stringDst);
 
   static bool utf8ToStringCharset(std::string& stringSrcDst);
+
+  //! Convert using the configured string charset without guessing UTF-8.
+  static bool stringCharsetToUtf8(const std::string& stringSrc,
+                                  std::string& utf8StringDst,
+                                  bool failOnBadChar = false);
   static bool systemToUtf8(const std::string& sysStringSrc, std::string& utf8StringDst, bool failOnBadChar = false);
 
   static bool utf8To(const std::string& strDestCharset, const std::string& utf8StringSrc, std::string& stringDst);

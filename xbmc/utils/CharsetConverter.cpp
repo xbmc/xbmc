@@ -804,6 +804,13 @@ bool CCharsetConverter::utf8ToStringCharset(const std::string& utf8StringSrc, st
   return CInnerConverter::stdConvert(Utf8ToUserCharset, utf8StringSrc, stringDst);
 }
 
+bool CCharsetConverter::stringCharsetToUtf8(const std::string& stringSrc,
+                                            std::string& utf8StringDst,
+                                            bool failOnBadChar)
+{
+  return CInnerConverter::stdConvert(UserCharsetToUtf8, stringSrc, utf8StringDst, failOnBadChar);
+}
+
 bool CCharsetConverter::utf8ToStringCharset(std::string& stringSrcDst)
 {
   std::string strSrc(stringSrcDst);
@@ -856,7 +863,7 @@ bool CCharsetConverter::unknownToUTF8(const std::string& stringSrc, std::string&
     utf8StringDst = stringSrc;
     return true;
   }
-  return CInnerConverter::stdConvert(UserCharsetToUtf8, stringSrc, utf8StringDst, failOnBadChar);
+  return stringCharsetToUtf8(stringSrc, utf8StringDst, failOnBadChar);
 }
 
 bool CCharsetConverter::wToUTF8(const std::wstring& wStringSrc, std::string& utf8StringDst, bool failOnBadChar /*= false*/)
