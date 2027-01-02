@@ -42,6 +42,7 @@ struct SPlayerState
   {
     timestamp = 0;
     time = 0;
+    timeInFile = 0;
     startTime = 0;
     timeMin = 0;
     timeMax = 0;
@@ -71,6 +72,8 @@ struct SPlayerState
   double time_offset;       // difference between time and pts
 
   double time;              // current playback time
+  // current playback time, EDL cuts included
+  double timeInFile;
   double timeMax;
   double timeMin;
   time_t startTime;
