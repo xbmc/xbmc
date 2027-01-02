@@ -283,6 +283,24 @@ TEST_F(TestGUIIncludes, NestedInsideAControl)
                       R"(<control type="after"/></control></window>)"));
 }
 
+TEST_F(TestGUIIncludes, NestedInsideMultipleControls)
+{
+  LoadIncludes(R"(<includes>)"
+               R"(<include name="Wrapper"><definition>)"
+               R"(<control type="group"><control type="group"><control type="label">)"
+               R"(<label>before</label><nested/><label>after</label>)"
+               R"(</control></control></control>)"
+               R"(</definition></include></includes>)");
+
+  EXPECT_EQ(Resolve(R"(<window><include content="Wrapper">)"
+                    R"(<param name="p" value="1"/><label>one</label><label>two</label>)"
+                    R"(</include></window>)"),
+            Normalize(R"(<window><control type="group"><control type="group">)"
+                      R"(<control type="label"><label>before</label><label>one</label>)"
+                      R"(<label>two</label><label>after</label></control>)"
+                      R"(</control></control></window>)"));
+}
+
 TEST_F(TestGUIIncludes, NestedAtTopLevel)
 {
   LoadIncludes(R"(<includes>)"

@@ -73,6 +73,26 @@ tinyxml2::XMLNode* InsertBeforeChild(tinyxml2::XMLNode* parent,
   return previous ? parent->InsertAfterChild(previous, addThis) : parent->InsertFirstChild(addThis);
 }
 
+// Keep direct placeholders preferred, then search child controls only. An
+// unrelated nested include call owns its own <nested/> placeholders.
+tinyxml2::XMLElement* FindNestedInControls(tinyxml2::XMLElement* node)
+{
+  if (auto* nested = node->FirstChildElement("nested"))
+    return nested;
+
+  if (std::string_view{node->Value()} != "control")
+    return nullptr;
+
+  for (auto* control = node->FirstChildElement("control"); control;
+       control = control->NextSiblingElement("control"))
+  {
+    if (auto* nested = FindNestedInControls(control))
+      return nested;
+  }
+
+  return nullptr;
+}
+
 tinyxml2::XMLElement* CopyTo(CXBMCTinyXML2& doc, const tinyxml2::XMLElement& element)
 {
   return doc.InsertEndChild(element.DeepClone(&doc))->ToElement();
@@ -560,8 +580,8 @@ void CGUIIncludes::InsertNested(tinyxml2::XMLElement* controls,
   }
   else
   {
-    nested = node->FirstChildElement("nested");
-    target = node;
+    nested = FindNestedInControls(node);
+    target = nested ? nested->Parent()->ToElement() : node;
   }
 
   if (nested)
