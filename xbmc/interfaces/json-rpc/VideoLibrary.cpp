@@ -655,7 +655,8 @@ JSONRPC_STATUS CVideoLibrary::SetMovieDetails(const CVariant& parameterObject, C
   if (ClearsLastPlayed(parameterObject) && infos.GetPlayCount() > 0)
     return InvalidParams;
 
-  if (videodatabase.UpdateDetailsForMovie(id, infos, artwork, updatedDetails) <= 0)
+  const bool updateRuntime{ParameterNotNull(parameterObject, "runtime")};
+  if (videodatabase.UpdateDetailsForMovie(id, infos, artwork, updatedDetails, updateRuntime) <= 0)
     return InternalError;
 
   if (!videodatabase.RemoveArtForItem(infos.m_iDbId, KODI::MEDIA::TYPE::MOVIE, removedArtwork))
