@@ -14,11 +14,14 @@
 #include "platform/linux/SysfsPath.h"
 
 #include <array>
+#include <cstdlib>
 #include <exception>
 #include <fstream>
+#include <mutex>
 #include <regex>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #if (defined(__arm__) && defined(HAS_NEON)) || defined(__aarch64__)
@@ -296,6 +299,8 @@ CCPUInfoLinux::CCPUInfoLinux()
 
 int CCPUInfoLinux::GetUsedPercentage()
 {
+  std::unique_lock lock(m_coresSection);
+
   if (!m_nextUsedReadTime.IsTimePast())
     return m_lastUsedPercentage;
 
@@ -334,18 +339,29 @@ int CCPUInfoLinux::GetUsedPercentage()
 
   cpuData.erase(cpuData.begin());
 
-  for (std::size_t core = 0; core < cpuData.size(); core++)
+  // Only online cores have a row, so their number can change at any time
+  std::vector<CoreInfo> cores;
+  for (const auto& data : cpuData)
   {
-    auto activeTime = cpuData[core].GetActiveTime() - m_cores[core].m_activeTime;
-    auto idleTime = cpuData[core].GetIdleTime() - m_cores[core].m_idleTime;
-    auto totalTime = cpuData[core].GetTotalTime() - m_cores[core].m_totalTime;
+    const int id = std::atoi(data.cpu.c_str() + 3); // after "cpu"
+    CoreInfo& core = m_knownCores[id];
+    core.m_id = id;
 
-    m_cores[core].m_usagePercent = activeTime * 100.0 / totalTime;
+    auto activeTime = data.GetActiveTime() - core.m_activeTime;
+    auto idleTime = data.GetIdleTime() - core.m_idleTime;
+    auto totalTime = data.GetTotalTime() - core.m_totalTime;
 
-    m_cores[core].m_activeTime += activeTime;
-    m_cores[core].m_idleTime += idleTime;
-    m_cores[core].m_totalTime += totalTime;
+    // A core that comes back can have the times it left with, or lower ones
+    if (data.GetTotalTime() > core.m_totalTime)
+      core.m_usagePercent = activeTime * 100.0 / totalTime;
+
+    core.m_activeTime += activeTime;
+    core.m_idleTime += idleTime;
+    core.m_totalTime += totalTime;
+
+    cores.emplace_back(core);
   }
+  m_cores = std::move(cores);
 
   return static_cast<int>(m_lastUsedPercentage);
 }
