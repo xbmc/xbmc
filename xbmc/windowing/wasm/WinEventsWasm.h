@@ -10,10 +10,12 @@
 #include "windowing/XBMC_events.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 
@@ -56,6 +58,7 @@ private:
   void ProcessProxyCallbacks();
   void DispatchQueuedTouches();
   bool DispatchQueuedEvents();
+  bool RepeatHeldOk();
 
   std::mutex m_mutex;
   std::deque<XBMC_Event> m_events;
@@ -65,6 +68,10 @@ private:
   //! Android's pointer indices, which CGenericTouchInputHandler expects, the
   //! numbers stay packed from 0.
   std::map<int, int32_t> m_touchPointers;
+
+  // The last press of OK while it is held. RepeatHeldOk() repeats it.
+  std::optional<XBMC_Event> m_heldOk;
+  std::chrono::steady_clock::time_point m_heldOkTime;
 
   std::atomic<double> m_pointerScale{1.0};
 
