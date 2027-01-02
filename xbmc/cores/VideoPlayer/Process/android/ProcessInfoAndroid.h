@@ -22,6 +22,9 @@ public:
   static void Register();
   EINTERLACEMETHOD GetFallbackDeintMethod() override;
   bool WantsRawPassthrough() override;
+  bool SupportsAudioTunneling(AVCodecID codecId) override;
+  bool TunnelOutputLost() const override;
+  void ResetTunnelOutputLost() override;
 };
 
 } // namespace VIDEOPLAYER

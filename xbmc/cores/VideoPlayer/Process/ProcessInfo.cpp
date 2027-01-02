@@ -675,6 +675,48 @@ bool CProcessInfo::IsRealtimeAudioPassthroughAllowed()
   return m_realtimeAudioPassthrough;
 }
 
+void CProcessInfo::SetTunnelingAllowed(bool allowed)
+{
+  std::unique_lock lock(m_stateSection);
+
+  m_tunnelingAllowed = allowed;
+}
+
+bool CProcessInfo::IsTunnelingAllowed()
+{
+  std::unique_lock lock(m_stateSection);
+
+  return m_tunnelingAllowed;
+}
+
+void CProcessInfo::SetVideoTunneled(bool tunneled)
+{
+  std::unique_lock lock(m_stateSection);
+
+  m_videoTunneled = tunneled;
+}
+
+bool CProcessInfo::IsVideoTunneled()
+{
+  std::unique_lock lock(m_stateSection);
+
+  return m_videoTunneled;
+}
+
+void CProcessInfo::SetVideoSeekToKeyFrame(bool keyFrame)
+{
+  std::unique_lock lock(m_stateSection);
+
+  m_videoSeekToKeyFrame = keyFrame;
+}
+
+bool CProcessInfo::VideoSeekToKeyFrame()
+{
+  std::unique_lock lock(m_stateSection);
+
+  return m_videoSeekToKeyFrame;
+}
+
 void CProcessInfo::SetStateStreaming(bool isStreaming)
 {
   std::unique_lock lock(m_stateSection);

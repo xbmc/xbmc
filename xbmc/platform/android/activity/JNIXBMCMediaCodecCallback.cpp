@@ -106,3 +106,9 @@ void CJNIXBMCMediaCodecCallback::_onStartError(JNIEnv* env, jobject thiz)
   if (inst)
     inst->onStartError();
 }
+
+void CJNIXBMCMediaCodecCallback::Reregister()
+{
+  remove_instance(this);
+  add_instance(m_object, this);
+}

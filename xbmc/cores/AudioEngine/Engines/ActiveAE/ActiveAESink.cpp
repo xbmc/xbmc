@@ -354,7 +354,8 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           return;
 
         case CSinkControlProtocol::ARMFILLER:
-          m_fillerArmed = m_silenceFiller;
+          // the stream is held (also without the filler: the hold pauses a sink holding its output)
+          m_fillerArmed = true;
           return;
 
         case CSinkControlProtocol::SETSILENCETIMEOUT:
@@ -587,6 +588,13 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
         switch (signal)
         {
         case CSinkControlProtocol::TIMEOUT:
+          // a sink holding its output while paused plays out what it has while the stream goes
+          // on (e.g. at its end, not in a hold), the silence would pause it
+          if (m_extStreaming && !m_fillerArmed && m_sink->HoldsPausedOutput())
+          {
+            m_extTimeout = 100ms;
+            return;
+          }
           if (!m_extSilenceTimer.IsTimePast())
           {
             m_state = S_TOP_CONFIGURED_SILENCE;
@@ -1224,10 +1232,26 @@ unsigned int CActiveAESink::OutputSamples(CSampleBuffer* samples)
 
   int framesOrPackets;
 
+  // packets dropped for a/v sync (no frames) are never written, so they have no presentation time
+  const bool hasPts = frames > 0 && samples->timestamp && samples->pkt->config.sample_rate > 0;
+  const double basePts = hasPts ? samples->timestamp - (samples->pkt_start_offset * 1000.0 /
+                                                        samples->pkt->config.sample_rate) *
+                                                           samples->mediaSpeed
+                                : 0.0;
+
   while (frames > 0)
   {
     maxFrames = std::min(frames, m_sinkFormat.m_frames);
-    written = m_sink->AddPackets(buffer, maxFrames, totalFrames - frames);
+    const unsigned int offset = totalFrames - frames;
+    if (hasPts)
+    {
+      if (m_requestedFormat.m_dataFormat != AE_FMT_RAW)
+        m_sink->SetPresentationTime(basePts + (offset * 1000.0 / samples->pkt->config.sample_rate) *
+                                                  samples->mediaSpeed);
+      else if (offset == 0)
+        m_sink->SetPresentationTime(basePts);
+    }
+    written = m_sink->AddPackets(buffer, maxFrames, offset);
     if (written == 0)
     {
       CThread::Sleep(
@@ -1350,6 +1374,9 @@ void CActiveAESink::GenerateNoise()
 void CActiveAESink::SetSilenceTimer()
 {
   if (m_extStreaming)
+    m_extSilenceTimeout = XbmcThreads::EndTime<decltype(m_extSilenceTimeout)>::Max();
+  // a sink holding its output while paused stays open until the stream goes on
+  else if (m_extAppFocused && m_sink && m_sink->HoldsPausedOutput())
     m_extSilenceTimeout = XbmcThreads::EndTime<decltype(m_extSilenceTimeout)>::Max();
   else if (m_extAppFocused) // handles no playback/GUI and playback in pause and seek
   {

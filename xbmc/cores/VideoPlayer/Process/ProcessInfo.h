@@ -18,6 +18,11 @@
 #include <map>
 #include <string>
 
+extern "C"
+{
+#include <libavcodec/codec_id.h>
+}
+
 class CProcessInfo;
 class CDataCacheCore;
 
@@ -84,6 +89,13 @@ public:
   int GetAudioQueueDataLevel();
   virtual bool AllowDTSHDDecode();
   virtual bool WantsRawPassthrough() { return false; }
+  /*!
+   * @brief Whether the platform can present video tunneled against the given audio stream.
+   */
+  virtual bool SupportsAudioTunneling(AVCodecID codecId) { return false; }
+  //! Tunneled playback: whether output held while paused was lost, cleared when a pause starts
+  virtual bool TunnelOutputLost() const { return false; }
+  virtual void ResetTunnelOutputLost() {}
 
   // subtitle info
   void ResetSubtitleCodecInfo();
@@ -112,6 +124,23 @@ public:
   bool IsRealtimeStream();
   void SetRealtimeAudioPassthrough(bool allowed);
   bool IsRealtimeAudioPassthroughAllowed();
+  /*!
+   * @brief Whether the video decoder may present the video itself, synchronized by the platform
+   * to the audio output (tunneled playback). Set by the player before it opens the video.
+   */
+  void SetTunnelingAllowed(bool allowed);
+  bool IsTunnelingAllowed();
+  /*!
+   * @brief Set by a video decoder while it presents the video itself (tunneled playback)
+   */
+  void SetVideoTunneled(bool tunneled);
+  bool IsVideoTunneled();
+  /*!
+   * @brief Set by a video decoder that cannot drop pre-target frames on accurate seeks
+   * (e.g. tunneled MediaCodec on Android < 14 without BUFFER_FLAG_DECODE_ONLY).
+   */
+  void SetVideoSeekToKeyFrame(bool keyFrame);
+  bool VideoSeekToKeyFrame();
   void SetStateStreaming(bool isStreaming);
   bool IsStreaming();
   void SetSpeed(float speed);
@@ -207,6 +236,9 @@ protected:
   int64_t m_timeMin;
   bool m_realTimeStream;
   bool m_realtimeAudioPassthrough{false};
+  bool m_tunnelingAllowed{false};
+  bool m_videoTunneled{false};
+  bool m_videoSeekToKeyFrame{false};
   bool m_isStreaming{false};
 
   // settings

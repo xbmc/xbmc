@@ -215,6 +215,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     std::string m_videoDefaultPlayer;
     float m_videoPlayCountMinimumPercent;
     bool m_videoBypassCodecProfile = false; // Android only to bypass reported codec capabilities
+    bool m_videoMediaCodecTunneling = false; // Android only: tunneled playback with HW A/V sync
 
     float m_slideshowBlackBarCompensation;
     float m_slideshowZoomAmount;
