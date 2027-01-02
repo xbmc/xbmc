@@ -5188,9 +5188,17 @@ void CVideoPlayer::FlushBuffers(const double pts,
       m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL))
   {
     // make sure players are properly flushed, should put them in stalled state
-    auto msg = std::make_shared<CDVDMsgGeneralSynchronize>(1s, SYNCSOURCE_AUDIO | SYNCSOURCE_VIDEO);
-    m_VideoPlayerAudio->SendMessage(msg, 1);
-    m_VideoPlayerVideo->SendMessage(msg, 1);
+    unsigned int sources{};
+    if (m_VideoPlayerAudio->IsInited())
+      sources |= SYNCSOURCE_AUDIO;
+    if (m_VideoPlayerVideo->IsInited())
+      sources |= SYNCSOURCE_VIDEO;
+
+    auto msg = std::make_shared<CDVDMsgGeneralSynchronize>(1s, sources);
+    if (sources & SYNCSOURCE_AUDIO)
+      m_VideoPlayerAudio->SendMessage(msg, 1);
+    if (sources & SYNCSOURCE_VIDEO)
+      m_VideoPlayerVideo->SendMessage(msg, 1);
     msg->Wait(m_bStop, 0);
 
     // purge any pending PLAYER_STARTED messages
