@@ -38,7 +38,8 @@ void main ()
 {
   mat4 mvp = m_proj * m_model;
   gl_Position = mvp * (m_quad * m_attrpos);
-  gl_Position.z = -1. * gl_Position.w;
+  // Same depth as m_depth = -1 in gles_shader.vert
+  gl_Position.z = -0.99 * gl_Position.w;
   m_cordY = m_texRectY.xy + m_attrcordY * m_texRectY.zw;
   m_cordU = m_texRectU.xy + m_attrcordU * m_texRectU.zw;
   m_cordV = m_texRectV.xy + m_attrcordV * m_texRectV.zw;

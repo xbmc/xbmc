@@ -33,7 +33,8 @@ void main()
   gl_Position = m_matrix * position;
 
   // set rendering depth
-  gl_Position.z = m_depth * gl_Position.w;
+  // Scaled to keep m_depth = +/-1 off the clip planes (dropped by Mali Utgard)
+  gl_Position.z = m_depth * 0.99 * gl_Position.w;
 
   // correct texture coordinates for clipped vertices
   vec2 clipDist = m_attrpos.xy - position.xy;

@@ -18,6 +18,7 @@ void main()
 {
   vec4 corner = vec4(a_pos, 0.0, 1.0);
   gl_Position = u_matrix * (u_quad * corner);
-  gl_Position.z = -gl_Position.w;
+  // Same depth as m_depth = -1 in gles_shader.vert
+  gl_Position.z = -0.99 * gl_Position.w;
   v_tex = (u_texQuad * corner).xy;
 }
