@@ -63,6 +63,11 @@ void CWinEventsOSX::signalMouseExited()
   return [m_eventsImplWrapper->callbackClass signalMouseExited];
 }
 
+void CWinEventsOSX::signalMouseInactive()
+{
+  return [m_eventsImplWrapper->callbackClass signalMouseInactive];
+}
+
 void CWinEventsOSX::SendInputEvent(NSEvent* nsEvent)
 {
   [m_eventsImplWrapper->callbackClass ProcessInputEvent:nsEvent];

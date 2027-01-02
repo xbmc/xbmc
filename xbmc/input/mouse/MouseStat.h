@@ -114,6 +114,7 @@ public:
   void SetActive(bool active = true);
   void SetState(MOUSE_STATE state) { m_pointerState = state; }
   void SetEnabled(bool enabled = true);
+  bool IsButtonDown() const;
   MOUSE_STATE GetState() const { return m_pointerState; }
   uint32_t GetKey() const;
 

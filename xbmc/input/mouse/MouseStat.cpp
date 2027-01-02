@@ -257,6 +257,11 @@ bool CMouseStat::IsActive()
   return (m_mouseState.active && IsEnabled());
 }
 
+bool CMouseStat::IsButtonDown() const
+{
+  return std::ranges::any_of(m_mouseState.button, [](bool down) { return down; });
+}
+
 void CMouseStat::SetEnabled(bool enabled)
 {
   m_mouseEnabled = enabled;

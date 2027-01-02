@@ -340,6 +340,15 @@ EM_BOOL OnMouseMove(int /*eventType*/, const EmscriptenMouseEvent* e, void* user
   return EM_FALSE;
 }
 
+EM_BOOL OnMouseLeave(int /*eventType*/, const EmscriptenMouseEvent* /*e*/, void* userData)
+{
+  auto& events = *static_cast<CWinEventsWasm*>(userData);
+  XBMC_Event ev{};
+  ev.type = XBMC_MOUSEAWAY;
+  events.MessagePush(ev);
+  return EM_FALSE;
+}
+
 EM_BOOL OnMouseButtonDown(int /*eventType*/, const EmscriptenMouseEvent* e, void* userData)
 {
   auto& events = *static_cast<CWinEventsWasm*>(userData);
@@ -440,6 +449,15 @@ EM_BOOL OnTouch(int eventType, const EmscriptenTouchEvent* e, void* userData)
   return EM_TRUE;
 }
 
+EM_BOOL OnFocusLost(int /*eventType*/, const EmscriptenFocusEvent* /*e*/, void* userData)
+{
+  auto& events = *static_cast<CWinEventsWasm*>(userData);
+  XBMC_Event ev{};
+  ev.type = XBMC_MOUSEAWAY;
+  events.MessagePush(ev);
+  return EM_FALSE;
+}
+
 EM_BOOL OnResize(int /*eventType*/, const EmscriptenUiEvent* e, void* userData)
 {
   auto& events = *static_cast<CWinEventsWasm*>(userData);
@@ -481,7 +499,10 @@ void SetCallbacks(CWinEventsWasm* events)
   emscripten_set_touchcancel_callback_on_thread(CANVAS_TARGET, events, EM_TRUE,
                                                 events ? OnTouch : nullptr,
                                                 EM_CALLBACK_THREAD_CONTEXT_MAIN_RUNTIME_THREAD);
+  // The rest use the registering thread, so they run on Kodi's thread.
   emscripten_set_mousemove_callback(CANVAS_TARGET, events, EM_TRUE, events ? OnMouseMove : nullptr);
+  emscripten_set_mouseleave_callback(CANVAS_TARGET, events, EM_TRUE,
+                                     events ? OnMouseLeave : nullptr);
   emscripten_set_mousedown_callback(CANVAS_TARGET, events, EM_TRUE,
                                     events ? OnMouseButtonDown : nullptr);
   emscripten_set_mouseup_callback(CANVAS_TARGET, events, EM_TRUE,
@@ -489,6 +510,8 @@ void SetCallbacks(CWinEventsWasm* events)
   emscripten_set_wheel_callback(CANVAS_TARGET, events, EM_TRUE, events ? OnWheel : nullptr);
   emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, events, EM_TRUE,
                                  events ? OnResize : nullptr);
+  emscripten_set_blur_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, events, EM_TRUE,
+                               events ? OnFocusLost : nullptr);
 }
 } // namespace
 

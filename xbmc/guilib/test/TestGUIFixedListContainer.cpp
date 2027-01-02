@@ -13,6 +13,7 @@
 #include "guilib/GUIMessageIDs.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "input/mouse/MouseEvent.h"
 
 #include <gtest/gtest.h>
 
@@ -25,7 +26,9 @@ public:
                             float screenEnd,
                             float itemWidth,
                             float focusedItemWidth,
-                            int focusPosition)
+                            int focusPosition,
+                            int startCursorRange = 0,
+                            int endCursorRange = 0)
     : CGUIFixedListContainer(0,
                              1,
                              left,
@@ -36,8 +39,8 @@ public:
                              CScroller(0),
                              0,
                              focusPosition,
-                             0,
-                             0,
+                             startCursorRange,
+                             endCursorRange,
                              FixedListAlignY::CENTER),
       m_screenStart(screenStart),
       m_screenEnd(screenEnd)
@@ -68,6 +71,8 @@ public:
   int GetPageSizeForTest() const { return GetPageSize(); }
   int GetOffsetForTest() const { return GetOffset(); }
   int GetCursorForTest() const { return GetCursor(); }
+  int GetSelectedItemForTest() const { return GetSelectedItem(); }
+  int GetItemsPerPageForTest() const { return m_itemsPerPage; }
 
   void SetScreenRangeForTest(float screenStart, float screenEnd)
   {
@@ -109,6 +114,30 @@ public:
   {
     CGUIMessage message(GUI_MSG_PAGE_CHANGE, m_pageControl, GetID(), offset);
     return OnMessage(message);
+  }
+
+  void PrepareForSelectionForTest()
+  {
+    m_wasReset = true;
+    CalculateLayout();
+  }
+
+  bool SelectItemFromClickForTest(const CPoint& point) { return SelectItemFromClick(point); }
+
+  void SetScrollStateForTest(int cursor, int offset, float scrollValue)
+  {
+    SetCursor(cursor);
+    SetOffset(offset);
+    m_scroller.SetValue(scrollValue);
+  }
+
+  void SetOffsetForTest(int offset) { SetOffset(offset); }
+
+  float GetHoverScrollSpeedForTest(const CPoint& point) const { return GetHoverScrollSpeed(point); }
+
+  EVENT_RESULT OnMouseEventForTest(const CPoint& point, const KODI::MOUSE::CMouseEvent& event)
+  {
+    return OnMouseEvent(point, event);
   }
 
 private:
@@ -281,4 +310,141 @@ TEST(TestGUIFixedListContainer, PageControlUsesPreviousControlOffsetForRepeatedP
 
   EXPECT_TRUE(container.SendPageChangeForTest(20));
   EXPECT_EQ(container.GetSelectedItem(), 20);
+}
+
+TEST(TestGUIFixedListContainer, ClickSelectsItemInsideCursorRange)
+{
+  TestGUIFixedListContainer container(0, 400, 0, 400, 100, 100, 1, 1, 1);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+
+  ASSERT_EQ(container.GetItemsPerPageForTest(), 4);
+  ASSERT_EQ(container.GetSelectedItemForTest(), 1);
+
+  EXPECT_TRUE(container.SelectItemFromClickForTest(CPoint(250, 50)));
+  EXPECT_EQ(container.GetSelectedItemForTest(), 2);
+  EXPECT_EQ(container.GetCursorForTest(), 2);
+  EXPECT_EQ(container.GetOffsetForTest(), 0);
+
+  EXPECT_TRUE(container.SelectItemFromClickForTest(CPoint(50, 50)));
+  EXPECT_EQ(container.GetSelectedItemForTest(), 0);
+  EXPECT_EQ(container.GetCursorForTest(), 0);
+  EXPECT_EQ(container.GetOffsetForTest(), 0);
+}
+
+TEST(TestGUIFixedListContainer, ClickScrollsItemsOutsideCursorRangeIntoRange)
+{
+  TestGUIFixedListContainer above(0, 400, 0, 400, 100, 100, 1, 1, 1);
+  above.AddItems(20);
+  above.PrepareForSelectionForTest();
+
+  EXPECT_TRUE(above.SelectItemFromClickForTest(CPoint(350, 50)));
+  EXPECT_EQ(above.GetSelectedItemForTest(), 3);
+  EXPECT_EQ(above.GetCursorForTest(), 2);
+  EXPECT_EQ(above.GetOffsetForTest(), 1);
+
+  TestGUIFixedListContainer below(0, 400, 0, 400, 100, 100, 2, 1, 1);
+  below.AddItems(20);
+  below.PrepareForSelectionForTest();
+
+  EXPECT_TRUE(below.SelectItemFromClickForTest(CPoint(50, 50)));
+  EXPECT_EQ(below.GetSelectedItemForTest(), 0);
+  EXPECT_EQ(below.GetCursorForTest(), 1);
+  EXPECT_EQ(below.GetOffsetForTest(), -1);
+}
+
+TEST(TestGUIFixedListContainer, ClickSelectsPartlyVisibleLastRow)
+{
+  TestGUIFixedListContainer container(0, 350, 0, 350, 100, 100, 1, 1, 1);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+
+  ASSERT_EQ(container.GetItemsPerPageForTest(), 3);
+
+  EXPECT_TRUE(container.SelectItemFromClickForTest(CPoint(325, 50)));
+  EXPECT_EQ(container.GetSelectedItemForTest(), 3);
+  EXPECT_EQ(container.GetCursorForTest(), 2);
+  EXPECT_EQ(container.GetOffsetForTest(), 1);
+}
+
+TEST(TestGUIFixedListContainer, ClickSelectsItemDrawnWhileScrollingDown)
+{
+  TestGUIFixedListContainer container(0, 400, 0, 400, 100, 100, 1, 1, 1);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+  container.SetScrollStateForTest(1, 2, 150.0f);
+
+  EXPECT_TRUE(container.SelectItemFromClickForTest(CPoint(100, 50)));
+  EXPECT_EQ(container.GetSelectedItemForTest(), 2);
+  EXPECT_EQ(container.GetCursorForTest(), 1);
+  EXPECT_EQ(container.GetOffsetForTest(), 1);
+}
+
+TEST(TestGUIFixedListContainer, ClickSelectsItemDrawnWhileScrollingUp)
+{
+  TestGUIFixedListContainer container(0, 400, 0, 400, 100, 100, 1, 1, 1);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+  container.SetScrollStateForTest(1, 1, 150.0f);
+
+  EXPECT_TRUE(container.SelectItemFromClickForTest(CPoint(150, 50)));
+  EXPECT_EQ(container.GetSelectedItemForTest(), 3);
+  EXPECT_EQ(container.GetCursorForTest(), 1);
+  EXPECT_EQ(container.GetOffsetForTest(), 2);
+}
+
+TEST(TestGUIFixedListContainer, WheelSelectsItemUnderPointer)
+{
+  TestGUIFixedListContainer container(0, 400, 0, 400, 100, 100, 1, 1, 1);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+
+  const CPoint point(250, 50);
+  EXPECT_EQ(container.OnMouseEventForTest(point, KODI::MOUSE::CMouseEvent(ACTION_MOUSE_WHEEL_DOWN)),
+            EVENT_RESULT_HANDLED);
+  EXPECT_EQ(container.GetOffsetForTest(), 1);
+  EXPECT_EQ(container.GetCursorForTest(), 2);
+  EXPECT_EQ(container.GetSelectedItemForTest(), 3);
+
+  EXPECT_EQ(container.OnMouseEventForTest(point, KODI::MOUSE::CMouseEvent(ACTION_MOUSE_WHEEL_UP)),
+            EVENT_RESULT_HANDLED);
+  EXPECT_EQ(container.GetOffsetForTest(), 0);
+  EXPECT_EQ(container.GetCursorForTest(), 2);
+  EXPECT_EQ(container.GetSelectedItemForTest(), 2);
+}
+
+TEST(TestGUIFixedListContainer, CursorRangeEndsAtLastFullyVisibleRow)
+{
+  TestGUIFixedListContainer container(0, 350, 0, 350, 100, 100, 1, 1, 10);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+
+  ASSERT_EQ(container.GetItemsPerPageForTest(), 3);
+
+  EXPECT_TRUE(container.SelectItemFromClickForTest(CPoint(325, 50)));
+  EXPECT_EQ(container.GetSelectedItemForTest(), 3);
+  EXPECT_EQ(container.GetCursorForTest(), 2);
+  EXPECT_EQ(container.GetOffsetForTest(), 1);
+}
+
+TEST(TestGUIFixedListContainer, HoverScrollSpeedAtEdgesAndEnds)
+{
+  TestGUIFixedListContainer container(0, 400, 0, 400, 100, 100, 1, 1, 2);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+
+  ASSERT_EQ(container.GetItemsPerPageForTest(), 4);
+
+  container.SetOffsetForTest(5);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(200, 50)), 0.0f);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(0, 50)), -10.0f);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(400, 50)), 10.0f);
+
+  container.SetOffsetForTest(0);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(50, 50)), 0.0f);
+  EXPECT_GT(container.GetHoverScrollSpeedForTest(CPoint(350, 50)), 0.0f);
+
+  container.SetOffsetForTest(16);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(350, 50)), 0.0f);
+  EXPECT_LT(container.GetHoverScrollSpeedForTest(CPoint(50, 50)), 0.0f);
 }

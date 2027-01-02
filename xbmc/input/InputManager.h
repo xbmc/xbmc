@@ -146,6 +146,12 @@ public:
    */
   bool IsMouseActive();
 
+  /*! \brief Check if a mouse button is held down.
+   *
+   * \return \c true if any button is down, false otherwise.
+   */
+  bool IsMouseButtonDown() const;
+
   /*! \brief Get the current state of the mouse, such as click or drag operation
    *
    * \return the current state of the mouse as a value from MOUSE_STATE
