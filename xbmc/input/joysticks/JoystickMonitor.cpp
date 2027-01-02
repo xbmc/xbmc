@@ -13,6 +13,8 @@
 #include "application/ApplicationPowerHandling.h"
 #include "games/controllers/ControllerIDs.h"
 #include "input/InputManager.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 
 #include <cmath>
 
@@ -28,10 +30,13 @@ std::string CJoystickMonitor::ControllerID() const
 
 bool CJoystickMonitor::AcceptsInput(const FeatureName& feature) const
 {
-  // Only accept input when screen saver is active
+  // Only accept input when the screen saver or a manual blank is active
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-  return appPower->IsInScreenSaver();
+  return appPower->IsInScreenSaver() ||
+         (appPower->IsDPMSManual() &&
+          CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+              CSettings::SETTING_POWERMANAGEMENT_WAKEMANUALDPMS));
 }
 
 bool CJoystickMonitor::OnButtonPress(const FeatureName& feature, bool bPressed)
@@ -105,7 +110,7 @@ bool CJoystickMonitor::ResetTimers(void)
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
   appPower->ResetSystemIdleTimer();
   appPower->ResetScreenSaver();
-  return appPower->WakeUpScreenSaverAndDPMS();
+  return appPower->WakeUpOnInput();
 
   return true;
 }
