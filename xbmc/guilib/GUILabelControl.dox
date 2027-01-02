@@ -80,7 +80,7 @@ important, as `xml` tags are case-sensitive.
 
 | Tag           | Description                                                   |
 |--------------:|:--------------------------------------------------------------|
-| align         | Can be left, right, or center. Aligns the text within the given label <b>`<width>`</b>. Defaults to left
+| align         | Can be left, right, center or start. Aligns the text within the given label <b>`<width>`</b>. With start, text that reads from right to left (e.g. Arabic or Hebrew) is aligned to the right and all other text to the left. Defaults to left
 | aligny        | Can be top or center. Aligns the text within its given label <b>`<height>`</b>. Defaults to top
 | scroll        | When true, the text will scroll if longer than the label's <b>`<width>`</b>. If false, the text will be truncated. Defaults to false.
 | label         | Specifies the text which should be drawn. You should specify an entry from the strings.po here (either the Kodi strings.po or your skin's strings.po file), however you may also hardcode a piece of text also if you wish, though of course it will not be localisable. You can use the full [label formatting syntax](http://kodi.wiki/view/Label_Formatting) and [you may also specify more than one piece of information here by using the $INFO and $LOCALIZE formats](http://kodi.wiki/view/Label_Parsing).
@@ -98,7 +98,13 @@ important, as `xml` tags are case-sensitive.
 
 
 --------------------------------------------------------------------------------
-\section Label_Control_sect5 See also
+\section Label_Control_sect5 Revision History
+
+@skinning_v23 <b>align</b> New value <b>`start`</b> added.
+
+
+--------------------------------------------------------------------------------
+\section Label_Control_sect6 See also
 
 
 #### Development:

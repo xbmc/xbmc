@@ -108,6 +108,13 @@ public:
    */
   bool SetMaxRect(float x, float y, float w, float h);
 
+  /*! \brief Set the minimum width of a label that takes up only the width of its text
+   Text with the alignment XBFONT_START is aligned within the width of the text and its horizontal
+   offset on both sides, but at most the one given in SetMaxRect and at least this one.
+   \param minWidth the minimum width, 0 if the label always takes up its full width.
+   */
+  void SetMinWidth(float minWidth);
+
   bool SetAlign(uint32_t align);
 
   /*! \brief Set the text to be displayed in the label
@@ -245,6 +252,7 @@ private:
   CScrollInfo    m_scrollInfo;
   CRect          m_renderRect;   ///< actual sizing of text
   CRect          m_maxRect;      ///< maximum sizing of text
+  float m_minWidth = 0; ///< minimum width if the label is as wide as its text, else 0
   bool m_invalid = true; ///< if true, the label needs recomputing
   COLOR m_color = COLOR_TEXT; ///< color to render text \sa SetColor, GetColor
   unsigned int   m_maxScrollLoops = ~0U;

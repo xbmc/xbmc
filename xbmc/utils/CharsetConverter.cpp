@@ -275,6 +275,7 @@ public:
                                   const bool failOnBadString = false,
                                   int* visualToLogicalMap = nullptr);
   static bool isBidiDirectionRTL(const std::string& stringSrc);
+  static bool isBidiDirectionRTL(const std::u32string& stringSrc, bool lookInsideIsolates = false);
 
   template<class INPUT,class OUTPUT>
   static bool stdConvert(StdConversionType convertType, const INPUT& strSource, OUTPUT& strDest, bool failOnInvalidChar = false);
@@ -610,13 +611,26 @@ bool CCharsetConverter::CInnerConverter::isBidiDirectionRTL(const std::string& s
   if (!CInnerConverter::stdConvert(Utf8ToUtf32, str, converted, true))
     return false;
 
-  int lineLen = static_cast<int>(str.size());
-  FriBidiCharType* charTypes = new FriBidiCharType[lineLen];
-  fribidi_get_bidi_types(reinterpret_cast<const FriBidiChar*>(converted.c_str()),
-                         (FriBidiStrIndex)lineLen, charTypes);
-  FriBidiCharType charType = fribidi_get_par_direction(charTypes, (FriBidiStrIndex)lineLen);
-  delete[] charTypes;
-  return charType == FRIBIDI_PAR_RTL;
+  return isBidiDirectionRTL(converted);
+}
+
+bool CCharsetConverter::CInnerConverter::isBidiDirectionRTL(const std::u32string& str,
+                                                            bool lookInsideIsolates)
+{
+  const FriBidiStrIndex length = static_cast<FriBidiStrIndex>(str.size());
+  std::vector<FriBidiCharType> charTypes(str.size());
+  fribidi_get_bidi_types(reinterpret_cast<const FriBidiChar*>(str.c_str()), length,
+                         charTypes.data());
+  FriBidiParType direction = fribidi_get_par_direction(charTypes.data(), length);
+  if (direction == FRIBIDI_PAR_ON && lookInsideIsolates)
+  {
+    // No letter outside the isolates: without these, the letters inside them decide
+    std::replace_if(
+        charTypes.begin(), charTypes.end(), [](FriBidiCharType type)
+        { return FRIBIDI_IS_ISOLATE(type) || type == FRIBIDI_TYPE_PDI; }, FRIBIDI_TYPE_BN);
+    direction = fribidi_get_par_direction(charTypes.data(), length);
+  }
+  return direction == FRIBIDI_PAR_RTL;
 }
 
 static struct SCharsetMapping
@@ -892,6 +906,11 @@ bool CCharsetConverter::MacintoshToUTF8(const std::string& macStringSrc, std::st
 bool CCharsetConverter::utf8IsRTLBidiDirection(const std::string& utf8String)
 {
   return CInnerConverter::isBidiDirectionRTL(utf8String);
+}
+
+bool CCharsetConverter::utf32IsRTLBidiDirection(const std::u32string& utf32String)
+{
+  return CInnerConverter::isBidiDirectionRTL(utf32String, true);
 }
 
 void CCharsetConverter::SettingOptionsCharsetsFiller(const SettingConstPtr& setting,

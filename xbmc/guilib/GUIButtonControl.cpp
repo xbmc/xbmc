@@ -194,10 +194,6 @@ void CGUIButtonControl::ProcessText(unsigned int currentTime)
   changed |= m_label2.SetMaxRect(m_posX, m_posY, renderTextWidth, m_height);
   changed |= m_label2.SetText(m_info2.GetLabel(m_parentID));
 
-  // text changed - images need resizing
-  if (m_minWidth && (m_label.GetRenderRect() != labelRenderRect))
-    SetInvalid();
-
   // auto-width - adjust hitrect
   if (m_minWidth && m_width != renderWidth)
   {
@@ -220,6 +216,11 @@ void CGUIButtonControl::ProcessText(unsigned int currentTime)
     changed |= m_label2.SetColor(GetTextColor());
     m_label2.Process(currentTime, *this);
   }
+
+  // text changed - images need resizing
+  if (m_minWidth && (m_label.GetRenderRect() != labelRenderRect))
+    SetInvalid();
+
   changed |= m_label.SetColor(GetTextColor());
   m_label.Process(currentTime, *this);
   if (changed)

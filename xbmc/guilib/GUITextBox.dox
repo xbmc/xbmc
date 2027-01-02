@@ -50,12 +50,18 @@ important, as xml tags are case-sensitive.
 | pagecontrol   | Specifies the <b>`<id>`</b> of the page control used to control this textbox. The page control can either be a \ref Spin_Control "Spin Control" or a \ref Scroll_Bar_Control "Scroll Bar Control".
 | scrolltime    | The time (in ms) to scroll from one item to another. By default, this is *200ms*. The list will scroll smoothly from one item to another as needed. Set it to zero to disable the smooth scrolling.
 | resetonload   | When `true`, resets the text to the top whenever its window or dialog opens, even if the text is unchanged. Also stops any scrolling in progress and restarts the autoscroll delay and repeat animation. Applies to both manual scrolling and autoscrolling, with or without a page control. Defaults to `false`, preserving existing behaviour. This is a literal boolean, not a condition. This setting has no effect on textboxes inside a container's item layouts: `itemlayout`, `focusedlayout`, and in the EPG grid also `channellayout`, `focusedchannellayout`, `rulerlayout` and `rulerdatelayout`.
-| align	        | possible values for text alignment: left, right, center, justify
+| align	        | possible values for text alignment: left, right, center, justify, start. With start, every paragraph that reads from right to left (e.g. Arabic or Hebrew) is aligned to the right and all other paragraphs to the left
 | autoscroll    | Specifies the timing and conditions of any autoscrolling this textbox should have. Times are in milliseconds. The content is delayed for the given delay, then scrolls at a rate of one line per time interval until the end. If the repeat tag is present, it then delays for the repeat time, fades out over 1 second, and repeats. It does not wrap or reset to the top at the end of the scroll. You can use any [bool condition](http://kodi.wiki/view/List_of_Boolean_Conditions) to specify when autoscrolling should be allowed.
 
 
 --------------------------------------------------------------------------------
-\section Text_Box_sect3 See also
+\section Text_Box_sect3 Revision History
+
+@skinning_v23 <b>align</b> New value <b>`start`</b> added.
+
+
+--------------------------------------------------------------------------------
+\section Text_Box_sect4 See also
 
 #### Development:
 

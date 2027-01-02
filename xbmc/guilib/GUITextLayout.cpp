@@ -24,7 +24,20 @@
 #include <iterator>
 #include <limits>
 
-CGUIString::CGUIString(iString start, iString end, bool carriageReturn)
+namespace
+{
+bool ReadsRightToLeft(CGUIString::iString start, CGUIString::iString end)
+{
+  std::u32string text;
+  text.reserve(end - start);
+  std::transform(start, end, std::back_inserter(text),
+                 [](character_t letter) { return static_cast<char32_t>(letter & 0xffffffff); });
+  return CCharsetConverter::utf32IsRTLBidiDirection(text);
+}
+} // unnamed namespace
+
+CGUIString::CGUIString(iString start, iString end, bool carriageReturn, bool rightToLeft)
+  : m_rightToLeft(rightToLeft)
 {
   m_text.assign(start, end);
   m_carriageReturn = carriageReturn;
@@ -97,7 +110,7 @@ void CGUITextLayout::Render(float x,
   m_font->Begin();
   for (const auto& string : m_lines)
   {
-    uint32_t align = alignment;
+    uint32_t align = ResolveAlignment(alignment, string.m_rightToLeft);
     if (align & XBFONT_JUSTIFIED && string.m_carriageReturn)
       align &= ~XBFONT_JUSTIFIED;
     if (solid)
@@ -291,6 +304,28 @@ void CGUITextLayout::UpdateStyled(const vecText& text,
   CalcTextExtent();
 }
 
+bool CGUITextLayout::HasBothDirections() const
+{
+  return std::ranges::any_of(
+      m_lines, [this](const CGUIString& line)
+      { return !line.m_text.empty() && line.m_rightToLeft != IsRightToLeft(); });
+}
+
+uint32_t CGUITextLayout::ResolveAlignment(uint32_t alignment, bool rightToLeft)
+{
+  if (alignment & XBFONT_START)
+  {
+    alignment &= ~XBFONT_START;
+    if (rightToLeft)
+    {
+      alignment |= XBFONT_RIGHT;
+      if (alignment & XBFONT_TRUNCATED) // the text ends on the left
+        alignment = (alignment & ~XBFONT_TRUNCATED) | XBFONT_TRUNCATED_LEFT;
+    }
+  }
+  return alignment;
+}
+
 // BidiTransform is used to handle RTL text flipping in the string
 void CGUITextLayout::BidiTransform(std::vector<CGUIString>& lines, bool forceLTRReadingOrder)
 {
@@ -337,7 +372,8 @@ void CGUITextLayout::BidiTransform(std::vector<CGUIString>& lines, bool forceLTR
     delete[] visualToLogicalMap;
 
     // replace the original line with the processed one
-    lines[i] = CGUIString(styledVisualText.begin(), styledVisualText.end(), line.m_carriageReturn);
+    lines[i] = CGUIString(styledVisualText.begin(), styledVisualText.end(), line.m_carriageReturn,
+                          line.m_rightToLeft && !forceLTRReadingOrder);
   }
 }
 
@@ -691,7 +727,7 @@ void CGUITextLayout::WrapText(const vecText &text, float maxWidth)
       // Try to include word without trailing space
       if (currentWidth + wordWidth <= maxWidth)
       {
-        m_lines.emplace_back(currentStart, wordEnd, false);
+        m_lines.emplace_back(currentStart, wordEnd, false, line.m_rightToLeft);
         if (m_lines.size() >= nMaxLines)
           return;
 
@@ -708,7 +744,7 @@ void CGUITextLayout::WrapText(const vecText &text, float maxWidth)
       {
         const std::vector<character_t>::const_iterator emitEnd =
             lastNonSpaceInLine > currentStart ? lastNonSpaceInLine : wordEnd;
-        m_lines.emplace_back(currentStart, emitEnd, false);
+        m_lines.emplace_back(currentStart, emitEnd, false, line.m_rightToLeft);
         if (m_lines.size() >= nMaxLines)
           return;
 
@@ -729,7 +765,7 @@ void CGUITextLayout::WrapText(const vecText &text, float maxWidth)
           std::max<size_t>(m_font->GetFittingLength({current, wordEnd}, maxWidth), 1);
 
       const auto cut = current + static_cast<ptrdiff_t>(bestCount);
-      m_lines.emplace_back(current, cut, false);
+      m_lines.emplace_back(current, cut, false, line.m_rightToLeft);
       if (m_lines.size() >= nMaxLines)
         return;
 
@@ -742,7 +778,7 @@ void CGUITextLayout::WrapText(const vecText &text, float maxWidth)
 
     // Add remaining text part of this paragraph line
     if (currentStart < line.m_text.end())
-      m_lines.emplace_back(currentStart, line.m_text.end(), false);
+      m_lines.emplace_back(currentStart, line.m_text.end(), false, line.m_rightToLeft);
 
     // Restore carriage return marker for the end of paragraph
     if (!m_lines.empty())
@@ -763,7 +799,7 @@ void CGUITextLayout::LineBreakText(const vecText &text, std::vector<CGUIString> 
     // Handle the newline character
     if ((letter & 0xffffffff) == L'\n')
     { // push back everything up till now
-      CGUIString string(lineStart, pos, true);
+      CGUIString string(lineStart, pos, true, ReadsRightToLeft(lineStart, pos));
       lines.push_back(string);
       lineStart = pos + 1;
     }
@@ -772,7 +808,7 @@ void CGUITextLayout::LineBreakText(const vecText &text, std::vector<CGUIString> 
   // handle the last line if non-empty
   if (lineStart < text.end() && (nMaxLines <= 0 || lines.size() < (size_t)nMaxLines))
   {
-    CGUIString string(lineStart, text.end(), true);
+    CGUIString string(lineStart, text.end(), true, ReadsRightToLeft(lineStart, text.end()));
     lines.push_back(string);
   }
 }

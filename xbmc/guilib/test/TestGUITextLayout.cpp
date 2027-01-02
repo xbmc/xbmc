@@ -6,6 +6,7 @@
  *  See LICENSES/README.md for more information.
  */
 
+#include "guilib/GUIFont.h"
 #include "guilib/GUITextLayout.h"
 
 #include <string>
@@ -164,4 +165,114 @@ TEST(TestGUITextLayoutFilter, DeeplyNested100Levels_OneMissingClose)
     close += "[/B]";
   const std::string result = Filter(open + "deep" + close);
   EXPECT_NE(result.find("deep"), std::string::npos);
+}
+
+namespace
+{
+class TestTextLayout : public CGUITextLayout
+{
+public:
+  TestTextLayout() : CGUITextLayout(nullptr, false) {}
+
+  std::vector<bool> LinesRightToLeft() const
+  {
+    std::vector<bool> result;
+    for (const CGUIString& line : m_lines)
+      result.push_back(line.m_rightToLeft);
+    return result;
+  }
+};
+} // unnamed namespace
+
+TEST(TestGUITextLayoutDirection, FollowsTheFirstLetter)
+{
+  TestTextLayout layout;
+  EXPECT_FALSE(layout.IsRightToLeft());
+
+  layout.Update("Hello");
+  EXPECT_FALSE(layout.IsRightToLeft());
+  layout.Update("سلام");
+  EXPECT_TRUE(layout.IsRightToLeft());
+  layout.Update("שלום");
+  EXPECT_TRUE(layout.IsRightToLeft());
+
+  // digits, punctuation and style tags have no direction of their own
+  layout.Update("\"2001: שלום\"");
+  EXPECT_TRUE(layout.IsRightToLeft());
+  layout.Update("[B]שלום[/B] Hello");
+  EXPECT_TRUE(layout.IsRightToLeft());
+  layout.Update("Hello שלום");
+  EXPECT_FALSE(layout.IsRightToLeft());
+  layout.Update("12:30");
+  EXPECT_FALSE(layout.IsRightToLeft());
+}
+
+TEST(TestGUITextLayoutDirection, LooksInsideIsolatesIfThereIsNoLetterOutside)
+{
+  // as CListFormatter::Format() puts each item between FSI and PDI
+  TestTextLayout layout;
+  layout.Update("\u2068שלום\u2069");
+  EXPECT_TRUE(layout.IsRightToLeft());
+  layout.Update("\u2068Hello\u2069");
+  EXPECT_FALSE(layout.IsRightToLeft());
+  layout.Update("\u2068שלום\u2069, \u2068Hello\u2069");
+  EXPECT_TRUE(layout.IsRightToLeft());
+  layout.Update("\u206812:30\u2069");
+  EXPECT_FALSE(layout.IsRightToLeft());
+
+  layout.Update("Hello \u2068שלום\u2069");
+  EXPECT_FALSE(layout.IsRightToLeft());
+  layout.Update("\u2068Hello\u2069 שלום");
+  EXPECT_TRUE(layout.IsRightToLeft());
+}
+
+TEST(TestGUITextLayoutDirection, StaysLeftToRightIfForced)
+{
+  TestTextLayout layout;
+  layout.Update("שלום", 0, false, true);
+  EXPECT_FALSE(layout.IsRightToLeft());
+}
+
+TEST(TestGUITextLayoutDirection, IsSetForEachParagraph)
+{
+  TestTextLayout layout;
+  layout.Update("Hello[CR]שלום[CR][CR]Hello");
+  EXPECT_EQ((std::vector<bool>{false, true, false, false}), layout.LinesRightToLeft());
+  EXPECT_TRUE(layout.HasBothDirections());
+
+  layout.Update("שלום[CR][CR]שלום");
+  EXPECT_FALSE(layout.HasBothDirections());
+}
+
+TEST(TestGUITextLayoutAlignment, StartIsTheSideTheTextIsReadFrom)
+{
+  EXPECT_EQ(XBFONT_RIGHT, CGUITextLayout::ResolveAlignment(XBFONT_START, true));
+  EXPECT_EQ(XBFONT_LEFT, CGUITextLayout::ResolveAlignment(XBFONT_START, false));
+  EXPECT_EQ(XBFONT_RIGHT | XBFONT_CENTER_Y,
+            CGUITextLayout::ResolveAlignment(XBFONT_START | XBFONT_CENTER_Y, true));
+}
+
+TEST(TestGUITextLayoutAlignment, StartCutsTheEndOfTheText)
+{
+  EXPECT_EQ(XBFONT_RIGHT | XBFONT_TRUNCATED_LEFT,
+            CGUITextLayout::ResolveAlignment(XBFONT_START | XBFONT_TRUNCATED, true));
+  EXPECT_EQ(XBFONT_LEFT | XBFONT_TRUNCATED,
+            CGUITextLayout::ResolveAlignment(XBFONT_START | XBFONT_TRUNCATED, false));
+  for (const bool rightToLeft : {true, false})
+  {
+    EXPECT_EQ(XBFONT_RIGHT | XBFONT_TRUNCATED,
+              CGUITextLayout::ResolveAlignment(XBFONT_RIGHT | XBFONT_TRUNCATED, rightToLeft));
+    EXPECT_TRUE(
+        CGUITextLayout::ResolveAlignment(XBFONT_START | XBFONT_TRUNCATED_LEFT, rightToLeft) &
+        XBFONT_TRUNCATED_LEFT);
+  }
+}
+
+TEST(TestGUITextLayoutAlignment, OtherAlignmentsAreKept)
+{
+  for (const uint32_t alignment : {XBFONT_LEFT, XBFONT_RIGHT, XBFONT_CENTER_X, XBFONT_JUSTIFIED})
+  {
+    EXPECT_EQ(alignment, CGUITextLayout::ResolveAlignment(alignment, true));
+    EXPECT_EQ(alignment, CGUITextLayout::ResolveAlignment(alignment, false));
+  }
 }
