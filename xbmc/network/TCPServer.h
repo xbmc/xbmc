@@ -16,6 +16,7 @@
 #include "websocket/WebSocket.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -115,6 +116,9 @@ namespace JSONRPC
       virtual bool IsNew() const { return m_new; }
       virtual bool Closing() const { return m_closing; }
 
+      //! \brief When the connection was accepted
+      std::chrono::steady_clock::time_point GetAcceptedAt() const { return m_acceptedAt; }
+
       /*!
        * \brief Whether this connection has more accepted but unparsed input than it should.
        *
@@ -161,7 +165,8 @@ namespace JSONRPC
       //! \brief Wait for room to send; false once the connection is being dropped
       bool WaitUntilWritable();
 
-      bool m_new;
+      std::atomic<bool> m_new{true};
+      std::chrono::steady_clock::time_point m_acceptedAt;
       int m_announcementflags;
       int m_beginBrackets, m_endBrackets;
       char m_beginChar, m_endChar;
