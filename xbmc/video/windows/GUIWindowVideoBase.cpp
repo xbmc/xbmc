@@ -141,6 +141,7 @@ bool CGUIWindowVideoBase::OnMessage(CGUIMessage& message)
   {
   case GUI_MSG_WINDOW_DEINIT:
     m_restartThumbLoader = false;
+    m_waitForPlaybackStart = false;
     if (m_thumbLoader.IsLoading())
       m_thumbLoader.StopThread();
     m_database.Close();
@@ -245,7 +246,10 @@ bool CGUIWindowVideoBase::OnMessage(CGUIMessage& message)
       // queued after the player's switch to fullscreen, which deinitializes the window. External
       // players do not switch, the loader restarts once they stop.
       const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
-      if (m_restartThumbLoader && !appPlayer->IsExternalPlaying())
+      if (appPlayer->IsExternalPlaying())
+        break;
+      m_waitForPlaybackStart = false;
+      if (m_restartThumbLoader)
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1,
                                                    &m_restartThumbLoaderCallback);
       break;
@@ -253,12 +257,8 @@ bool CGUIWindowVideoBase::OnMessage(CGUIMessage& message)
     case GUI_MSG_PLAYBACK_ERROR:
     case GUI_MSG_PLAYBACK_STOPPED:
     case GUI_MSG_PLAYBACK_ENDED:
-    {
-      const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
-      if (!appPlayer->IsPlaying() && !appPlayer->HasNextItem())
-        RestartThumbLoader();
+      RestartThumbLoader();
       break;
-    }
     case GUI_MSG_SEARCH:
       OnSearch();
       break;
@@ -1264,9 +1264,11 @@ bool CGUIWindowVideoBase::OnPlayMedia(const std::shared_ptr<CFileItem>& pItem,
 {
   const bool partyMode{g_partyModeManager.IsEnabled(PartyModeContext::VIDEO)};
   // before the hold, so that the loader stops instead of going on with another item
-  const bool loaderStopped{!partyMode && m_thumbLoader.IsLoading()};
-  if (loaderStopped)
+  if (!partyMode && m_thumbLoader.IsLoading())
+  {
     m_thumbLoader.StopAsync();
+    m_restartThumbLoader = true;
+  }
 
   const CBackgroundInfoLoader::CItemHold itemHold{m_thumbLoader, pItem.get()};
 
@@ -1290,26 +1292,37 @@ bool CGUIWindowVideoBase::OnPlayMedia(const std::shared_ptr<CFileItem>& pItem,
 
   itemCopy->SetProperty("playlist_type_hint", static_cast<int>(m_guiState->GetPlaylist()));
 
-  CServiceBroker::GetPlaylistPlayer().Play(itemCopy, player);
+  m_startingPlayback = true;
+  const bool played{CServiceBroker::GetPlaylistPlayer().Play(itemCopy, player)};
+  m_startingPlayback = false;
   itemCopy->ClearProperty(ITEM::PROPERTY::PLAYLIST_CHOSEN);
 
   // Reset force selection flag
   pItem->ClearProperty(ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION);
 
-  if (loaderStopped)
-  {
-    const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
-    if (appPlayer->IsPlaying() || appPlayer->HasNextItem())
-      m_restartThumbLoader = true;
-    else
-      m_thumbLoader.Load(*m_vecItems);
-  }
+  // a dialog inside Play() can let an earlier start switch to fullscreen, which closes this window
+  if (played && !g_application.WasPlaybackCancelled() && IsActive())
+    m_waitForPlaybackStart = true;
+  RestartThumbLoader();
   return true;
 }
 
 void CGUIWindowVideoBase::RestartThumbLoader()
 {
-  if (!m_restartThumbLoader || !IsActive())
+  if (!m_restartThumbLoader || m_startingPlayback || !IsActive())
+    return;
+
+  const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
+  if (m_waitForPlaybackStart && (appPlayer->IsPlaying() || appPlayer->HasNextItem()))
+    return;
+
+  const auto restartWhenDone{[this]
+                             {
+                               CServiceBroker::GetAppMessenger()->PostMsg(
+                                   TMSG_CALLBACK, -1, -1, &m_restartThumbLoaderCallback);
+                             }};
+  // the loader thread stopped for playback may still be busy with an item, Load() would join it
+  if (m_thumbLoader.CallWhenDone(restartWhenDone))
     return;
 
   m_restartThumbLoader = false;
