@@ -957,10 +957,15 @@ float CGUIFontTTF::GetTextWidthInternal(std::span<const character_t> text,
   return width;
 }
 
-size_t CGUIFontTTF::GetFittingLengthInternal(std::span<const character_t> text, float maxPixelWidth)
+size_t CGUIFontTTF::GetFittingLengthInternal(std::span<const character_t> text,
+                                             float maxPixelWidth,
+                                             std::span<float> prefixWidths)
 {
   const std::vector<Glyph> glyphs = GetHarfBuzzShapedGlyphs(text);
+  std::ranges::fill(prefixWidths, -1.0f);
   size_t length = 0;
+  bool overflow = false;
+  bool hasScript = false;
   float width = 0;
   for (auto it = glyphs.begin(); it != glyphs.end(); ++it)
   {
@@ -970,9 +975,10 @@ size_t CGUIFontTTF::GetFittingLengthInternal(std::span<const character_t> text, 
     float renderWidth = 0;
     if (c)
     {
+      // GetTabSpaceLength() can insert a glyph and invalidate c.
+      renderWidth = std::max(c->m_right - c->m_left + c->m_offsetX, c->m_advance);
       advance =
           (ch & 0xffffffff) == static_cast<character_t>('\t') ? GetTabSpaceLength() : c->m_advance;
-      renderWidth = std::max(c->m_right - c->m_left + c->m_offsetX, c->m_advance);
     }
 
     // Like GetTextWidthInternal(), the last glyph of the prefix counts with its render width
@@ -980,9 +986,33 @@ size_t CGUIFontTTF::GetFittingLengthInternal(std::span<const character_t> text, 
     const size_t clusterEnd = next == glyphs.end() ? text.size() : next->m_glyphInfo.cluster;
     if (clusterEnd != it->m_glyphInfo.cluster)
     {
-      if (width + renderWidth > maxPixelWidth)
-        break;
-      length = clusterEnd;
+      const float prefixWidth = width + renderWidth;
+      if (clusterEnd > 0 && clusterEnd <= prefixWidths.size())
+      {
+        // Leading punctuation and emoji can inherit their script from a later character.
+        if (!hasScript)
+        {
+          const hb_script_t script =
+              hb_unicode_script(hb_unicode_funcs_get_default(), ch & 0xffffffff);
+          hasScript = script != HB_SCRIPT_COMMON && script != HB_SCRIPT_INHERITED;
+        }
+
+        // Recheck multi-code-point clusters and boundaries that can change shaping.
+        if (next == glyphs.end() ||
+            (hasScript && clusterEnd == it->m_glyphInfo.cluster + 1 &&
+             !(hb_glyph_info_get_glyph_flags(&next->m_glyphInfo) & HB_GLYPH_FLAG_UNSAFE_TO_BREAK) &&
+             !KODI::UTILS::ContinuesEmoji(text[clusterEnd] & 0xffffffff)))
+          prefixWidths[clusterEnd - 1] = prefixWidth;
+      }
+
+      if (prefixWidth > maxPixelWidth)
+      {
+        if (clusterEnd >= prefixWidths.size())
+          break;
+        overflow = true;
+      }
+      if (!overflow)
+        length = clusterEnd;
     }
     width += advance;
   }

@@ -10,6 +10,7 @@
 #include "guilib/GUIFont.h"
 #include "guilib/GUIFontTTF.h"
 #include "guilib/GUIListLabel.h"
+#include "guilib/GUITextLayout.h"
 #include "guilib/Texture.h"
 #include "guilib/test/TestGUIStubs.h"
 #include "test/TestUtils.h"
@@ -335,6 +336,275 @@ TEST_F(TestGUIFontTTF, FittingLengthKeepsClustersTogether)
     SCOPED_TRACE(maxWidth);
     EXPECT_EQ(m_font->GetFittingLengthInternal(text, maxWidth) % 2, 0u);
   }
+}
+
+TEST_F(TestGUIFontTTF, FittingLengthMeasuresTabBeforeGlyphCacheInsertion)
+{
+  // Measuring the tab inserts the regular 'X' before the styled tab in the glyph cache.
+  const vecText text{U'\t' | (static_cast<character_t>(FONT_STYLE_BOLD) << 40)};
+  std::array<float, 1> widths{};
+
+  ASSERT_EQ(m_font->GetFittingLengthInternal(text, 500.0f, widths), 1u);
+  EXPECT_FLOAT_EQ(widths[0], m_font->GetTextWidthInternal(text));
+}
+
+TEST_F(TestGUIFontTTF, FittingLengthReusesWidthsOnBothSidesOfWrap)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  const vecText text{U'K', U'o', U'd', U'i', U'电', U'影', U' ', U'T', U'V'};
+  const float width = font.GetTextWidth({text.data(), 4});
+  std::vector<float> widths(text.size());
+
+  EXPECT_EQ(font.GetFittingLength(text, width, widths), 4u);
+  EXPECT_FLOAT_EQ(widths[3], width);
+  EXPECT_GT(widths[4], width);
+  for (size_t i = 0; i < widths.size(); ++i)
+  {
+    if (widths[i] >= 0)
+    {
+      EXPECT_FLOAT_EQ(widths[i], font.GetTextWidth({text.data(), i + 1}));
+    }
+  }
+}
+
+TEST_F(TestGUIFontTTF, FittingLengthRejectsContextDependentPrefixes)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  const vecText text{U'!', U' ', U'e', U'\u0301', U' ', U'影'};
+  std::vector<float> widths(text.size(), 42.0f);
+
+  EXPECT_EQ(font.GetFittingLength(text, 500.0f, widths), text.size());
+  EXPECT_LT(widths[0], 0.0f); // The punctuation inherits the script of the following letter.
+  EXPECT_LT(widths[2], 0.0f); // Inside a combining sequence.
+  EXPECT_LT(widths[3], 0.0f); // The last cluster spans multiple code points.
+  EXPECT_FLOAT_EQ(widths.back(), font.GetTextWidth(text));
+}
+
+namespace
+{
+class CWrapLayout : public CGUITextLayout
+{
+public:
+  using CGUITextLayout::CGUITextLayout;
+  using CGUITextLayout::m_lines;
+  using CGUITextLayout::WrapText;
+};
+} // namespace
+
+TEST_F(TestGUIFontTTF, WrapFitsLaterBreakAfterWideEmojiPrefix)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true, font.GetLineHeight());
+  const vecText first{U'🎬',     U'👨', U'\u200D', U'👩', U'\u200D', U'👧',
+                      U'\u200D', U'👦', U'K',      U'i',  U'd',      U's'};
+  const float width = font.GetTextWidth(first);
+  ASSERT_GT(font.GetTextWidth({first.data(), 8}), width);
+
+  layout.WrapText(first, width);
+  ASSERT_EQ(layout.m_lines.size(), 1u);
+  EXPECT_EQ(layout.m_lines.front().m_text, first);
+
+  vecText text = first;
+  text.insert(text.end(), {U' ', U'T', U'V'});
+  layout.WrapText(text, width);
+  ASSERT_EQ(layout.m_lines.size(), 1u);
+  EXPECT_EQ(layout.m_lines.front().m_text, first);
+}
+
+TEST_F(TestGUIFontTTF, WrapKeepsWordWithSoftHyphenTogether)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText word{U'D', U'o', U'n', U'a', U'u', U'\u00AD', U'd', U'a', U'm', U'p', U'f'};
+  vecText text{U'a', U' '};
+  text.insert(text.end(), word.begin(), word.end());
+
+  layout.WrapText(text, font.GetTextWidth(word));
+  ASSERT_EQ(layout.m_lines.size(), 2u);
+  EXPECT_EQ(layout.m_lines.front().m_text, vecText{U'a'});
+  EXPECT_EQ(layout.m_lines.back().m_text, word);
+}
+
+TEST_F(TestGUIFontTTF, WrapMixedTextAfterIdeographs)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText first{U'T', U'V', U' ', U'电', U'影' | (character_t{1} << 32)};
+  const vecText second{U'简', U'介'};
+  vecText text = first;
+  text.insert(text.end(), second.begin(), second.end());
+
+  layout.WrapText(text, font.GetTextWidth(first));
+  ASSERT_EQ(layout.m_lines.size(), 2u);
+  EXPECT_EQ(layout.m_lines[0].m_text, first);
+  EXPECT_FALSE(layout.m_lines[0].m_carriageReturn);
+  EXPECT_EQ(layout.m_lines[1].m_text, second);
+  EXPECT_TRUE(layout.m_lines[1].m_carriageReturn);
+}
+
+TEST_F(TestGUIFontTTF, WrapKeepsClosingPunctuationWithPrecedingText)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText pair{U'影', U'，'};
+  layout.WrapText({U'电', U'影', U'，', U'好'}, font.GetTextWidth(pair));
+
+  ASSERT_EQ(layout.m_lines.size(), 3u);
+  EXPECT_EQ(layout.m_lines[0].m_text, vecText{U'电'});
+  EXPECT_EQ(layout.m_lines[1].m_text, pair);
+  EXPECT_EQ(layout.m_lines[2].m_text, vecText{U'好'});
+}
+
+TEST_F(TestGUIFontTTF, WrapPreservesGraphemesEvenWhenNoneFit)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  layout.WrapText({U'e', 0x0301, U'x'}, 0.5f);
+
+  ASSERT_EQ(layout.m_lines.size(), 2u);
+  EXPECT_EQ(layout.m_lines[0].m_text, (vecText{U'e', 0x0301}));
+  EXPECT_EQ(layout.m_lines[1].m_text, vecText{U'x'});
+}
+
+TEST_F(TestGUIFontTTF, WrapRespectsWordBoundariesAndLineLimit)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true, 2 * font.GetLineHeight());
+  const vecText word{U'o', U'n', U'e'};
+  layout.WrapText({U'o', U'n', U'e', U' ', U' ', U'i', U't', U'\n', U'x'}, font.GetTextWidth(word));
+
+  ASSERT_EQ(layout.m_lines.size(), 2u);
+  EXPECT_EQ(layout.m_lines[0].m_text, word);
+  EXPECT_EQ(layout.m_lines[1].m_text, (vecText{U'i', U't'}));
+}
+
+TEST_F(TestGUIFontTTF, WrapHonorsMandatoryBreaksAndBlankLines)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  for (float width : {0.0f, 500.0f})
+  {
+    SCOPED_TRACE(width);
+    layout.WrapText({U'a', U'\u2028', U'b', U'\r', U'\n', U'\n', U'c', U'\u2029', U'd'}, width);
+
+    ASSERT_EQ(layout.m_lines.size(), 5u);
+    EXPECT_EQ(layout.m_lines[0].m_text, vecText{U'a'});
+    EXPECT_EQ(layout.m_lines[1].m_text, vecText{U'b'});
+    EXPECT_TRUE(layout.m_lines[2].m_text.empty());
+    EXPECT_EQ(layout.m_lines[3].m_text, vecText{U'c'});
+    EXPECT_EQ(layout.m_lines[4].m_text, vecText{U'd'});
+    for (const auto& line : layout.m_lines)
+      EXPECT_TRUE(line.m_carriageReturn);
+  }
+}
+
+TEST_F(TestGUIFontTTF, WrapPreservesSpaceOnlyLines)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText text{U'a', U'\n', U' ', U' ', U'\u2028', U'b'};
+
+  for (float width : {0.0f, 500.0f})
+  {
+    SCOPED_TRACE(width);
+    layout.WrapText(text, width);
+    ASSERT_EQ(layout.m_lines.size(), 3u);
+    EXPECT_EQ(layout.m_lines[0].m_text, vecText{U'a'});
+    EXPECT_EQ(layout.m_lines[1].m_text, width == 0 ? vecText(2, U' ') : vecText{});
+    EXPECT_TRUE(layout.m_lines[1].m_carriageReturn);
+    EXPECT_EQ(layout.m_lines[2].m_text, vecText{U'b'});
+  }
+}
+
+TEST_F(TestGUIFontTTF, WrapUnlimitedWidthPreservesSpacesAndLineLimit)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true, 2 * font.GetLineHeight());
+  const vecText first{U' ', U'a', U' '};
+  vecText text = first;
+  text.insert(text.end(), {U'\u0085', U'\u2028', U'b'});
+
+  layout.WrapText(text, 0.0f);
+  ASSERT_EQ(layout.m_lines.size(), 2u);
+  EXPECT_EQ(layout.m_lines[0].m_text, first);
+  EXPECT_TRUE(layout.m_lines[1].m_text.empty());
+}
+
+TEST_F(TestGUIFontTTF, WrapKeepsMandatoryBreaksAfterSoftWrap)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText row(120, U'影');
+  vecText text{U'A', U'\u2028'};
+  text.insert(text.end(), row.begin(), row.end());
+  text.insert(text.end(), {U'尾', U' ', U'\u2028', U'\n', U'B'});
+
+  layout.WrapText(text, font.GetTextWidth(row));
+  ASSERT_EQ(layout.m_lines.size(), 5u);
+  EXPECT_EQ(layout.m_lines[0].m_text, vecText{U'A'});
+  EXPECT_EQ(layout.m_lines[1].m_text, row);
+  EXPECT_FALSE(layout.m_lines[1].m_carriageReturn);
+  EXPECT_EQ(layout.m_lines[2].m_text, vecText{U'尾'});
+  EXPECT_TRUE(layout.m_lines[2].m_carriageReturn);
+  EXPECT_TRUE(layout.m_lines[3].m_text.empty());
+  EXPECT_EQ(layout.m_lines[4].m_text, vecText{U'B'});
+}
+
+TEST_F(TestGUIFontTTF, WrapKeepsNonBreakingSpaceInsideWord)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText word{U'1', U'\u00A0', U'2'};
+  layout.WrapText({U'0', U' ', U'1', U'\u00A0', U'2'}, font.GetTextWidth(word));
+
+  ASSERT_EQ(layout.m_lines.size(), 2u);
+  EXPECT_EQ(layout.m_lines[0].m_text, vecText{U'0'});
+  EXPECT_EQ(layout.m_lines[1].m_text, word);
+}
+
+TEST_F(TestGUIFontTTF, WrapPreservesIdeographicSpaces)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText indented{U'\u3000', U'\u3000', U'电', U'影'};
+  vecText text = indented;
+  text.insert(text.end(), {U'\n', U'\u3000', U'\u3000', U'\n', U'简', U'介', U'\u3000'});
+
+  layout.WrapText(text, font.GetTextWidth(indented));
+  ASSERT_EQ(layout.m_lines.size(), 3u);
+  EXPECT_EQ(layout.m_lines[0].m_text, indented);
+  EXPECT_EQ(layout.m_lines[1].m_text, (vecText{U'\u3000', U'\u3000'}));
+  EXPECT_EQ(layout.m_lines[2].m_text, (vecText{U'简', U'介', U'\u3000'}));
+}
+
+TEST_F(TestGUIFontTTF, WrapDenseBreaksAtExactWidth)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText row(80, U'电');
+  vecText text(row.size() * 12, U'电');
+
+  layout.WrapText(text, font.GetTextWidth(row));
+  ASSERT_EQ(layout.m_lines.size(), 12u);
+  for (const auto& line : layout.m_lines)
+    EXPECT_EQ(line.m_text, row);
+}
+
+TEST_F(TestGUIFontTTF, WrapFitsExactLineBeforeSpaces)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText first(70, U'影');
+  const vecText word{U'K', U'o', U'd', U'i'};
+  vecText text = first;
+  text.insert(text.end(), {U' ', U' ', U'K', U'o', U'd', U'i', U'\u2028', U'尾'});
+
+  layout.WrapText(text, font.GetTextWidth(first));
+  ASSERT_EQ(layout.m_lines.size(), 3u);
+  EXPECT_EQ(layout.m_lines[0].m_text, first);
+  EXPECT_EQ(layout.m_lines[1].m_text, word);
+  EXPECT_TRUE(layout.m_lines[1].m_carriageReturn);
+  EXPECT_EQ(layout.m_lines[2].m_text, vecText{U'尾'});
 }
 
 TEST_F(TestGUIFontTTF, ScrollingListLabelWaitsWithoutRedrawing)

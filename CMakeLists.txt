@@ -117,6 +117,7 @@ option(ENABLE_PCH         "Enable precompiled headers (non-Windows)?" ON)
 
 # These are required enabled for all CI platforms, and recommended for all builds
 option(ENABLE_INTERNAL_CROSSGUID "Enable internal crossguid?" ON)
+option(ENABLE_INTERNAL_UNIBREAK "Build libunibreak if needed?" ON)
 
 # use ffmpeg from depends or system
 option(ENABLE_INTERNAL_FFMPEG "Enable internal ffmpeg?" OFF)
@@ -274,6 +275,7 @@ set(required_deps ASS>=0.15.0
                   TagLib>=1.9.0
                   TinyXML
                   TinyXML2
+                  Unibreak>=6.1
                   ZLIB
                   ${PLATFORM_REQUIRED_DEPS})
 

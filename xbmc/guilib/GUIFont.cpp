@@ -17,6 +17,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <array>
 #include <mutex>
 
@@ -301,16 +302,25 @@ float CGUIFont::GetTextWidth(std::span<const character_t> text)
   return m_font->GetTextWidthInternal(text) * context.GetGUIScaleX();
 }
 
-size_t CGUIFont::GetFittingLength(std::span<const character_t> text, float maxWidth)
+size_t CGUIFont::GetFittingLength(std::span<const character_t> text,
+                                  float maxWidth,
+                                  std::span<float> prefixWidths)
 {
   CWinSystemBase* const winSystem = CServiceBroker::GetWinSystem();
   if (!m_font || !winSystem)
+  {
+    std::ranges::fill(prefixWidths, -1.0f);
     return 0;
+  }
 
   CGraphicContext& context = winSystem->GetGfxContext();
 
   std::unique_lock lock(context);
-  return m_font->GetFittingLengthInternal(text, maxWidth / context.GetGUIScaleX());
+  const float scale = context.GetGUIScaleX();
+  const size_t length = m_font->GetFittingLengthInternal(text, maxWidth / scale, prefixWidths);
+  for (auto& width : prefixWidths)
+    width *= scale;
+  return length;
 }
 
 float CGUIFont::GetCharWidth(character_t ch)

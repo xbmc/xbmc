@@ -14,13 +14,6 @@
 #include <string>
 #include <vector>
 
-#ifdef __GNUC__
-// under gcc, inline will only take place if optimizations are applied (-O). this will force inline even without optimizations.
-#define XBMC_FORCE_INLINE __attribute__((always_inline))
-#else
-#define XBMC_FORCE_INLINE
-#endif
-
 class CGUIFont;
 class CScrollInfo;
 
@@ -187,16 +180,6 @@ protected:
   float m_textWidth;
   float m_textHeight;
 private:
-  inline bool IsSpace(character_t letter) const XBMC_FORCE_INLINE
-  {
-    return (letter & 0xffffffff) == L' ';
-  };
-  inline bool CanWrapAtLetter(character_t letter) const XBMC_FORCE_INLINE
-  {
-    character_t ch = letter & 0xffffffff;
-    //! @todo: unicode spaces are not handled, to check also all other GUI parts
-    return ch == L' ';
-  };
   static void AppendToUTF32(const std::string &utf8, character_t colStyle, vecText &utf32);
   static void AppendToUTF32(const std::wstring &utf16, character_t colStyle, vecText &utf32);
   static void ParseText(const std::wstring& text,
