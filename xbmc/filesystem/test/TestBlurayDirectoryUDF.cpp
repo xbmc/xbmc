@@ -37,7 +37,7 @@ std::string Image()
 // listing, but once read from it stays mounted for as long as the disc is in use
 TEST(TestBlurayDirectoryUDF, AnImagesVolumeIsMountedOnceReadFromAndKeptWhileTheDiscIsInUse)
 {
-  const std::string root{CURL{URIUtils::GetBlurayAllEpisodesPath(Image())}.GetHostName()};
+  const std::string root{CURL{URIUtils::GetDiscAllEpisodesPath(Image())}.GetHostName()};
   const std::string index{URIUtils::AddFileToFolder(root, "BDMV", "index.bdmv")};
   const size_t before{CUDFContext::Mounts()};
   {
@@ -70,7 +70,7 @@ TEST(TestBlurayDirectoryUDF, AnImageWhosePlaylistsAreCachedIsABlurayWithoutBeing
 
   // Cached as a listing of the disc caches its playlists, by its bluray:// path's host (the image
   // has none of its own to list), after checking which image it is
-  const std::string disc{CURL{URIUtils::GetBlurayTitlesPath(image)}.GetHostName()};
+  const std::string disc{CURL{URIUtils::GetDiscTitlesPath(image)}.GetHostName()};
   cache->CheckDisc(disc, CBlurayDiscCache::GetFingerprint(image));
   cache->SetMaps(disc, {}, {}, {});
   g_directoryCache.Clear();

@@ -53,8 +53,6 @@ public:
    */
   void SetRealPath(const std::string& root);
 
-  static std::string GetBasePath(const CURL& url);
-
   /*!
    \brief Get the disc title, opening the disc only if it is not already known
    \return the title, empty when blank; null at all if the disc could not be opened

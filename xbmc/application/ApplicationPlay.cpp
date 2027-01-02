@@ -45,8 +45,8 @@ using namespace XFILE;
 
 bool CApplicationPlay::ResolvePath()
 {
-  // Get bluray:// path for resolution if present
-  if (m_item.HasVideoInfoTag() && m_item.GetVideoInfoTag()->GetPath().starts_with("bluray://"))
+  // Get the disc url for resolution if present
+  if (m_item.HasVideoInfoTag() && URIUtils::IsDiscUrl(m_item.GetVideoInfoTag()->GetPath()))
     m_item.SetDynPath(m_item.GetVideoInfoTag()->m_strFileNameAndPath);
 
   // Translate/Resolve the url if needed - recursively, but only limited times.
@@ -264,7 +264,7 @@ bool CApplicationPlay::GetPlaylistIfDisc()
         m_player = CServiceBroker::GetPlayerCoreFactory().GetDefaultPlayer(m_item);
 
       // Generate a bluray:// menu path
-      m_item.SetDynPath(URIUtils::GetBlurayMenuPath(m_item.GetDynPath()));
+      m_item.SetDynPath(URIUtils::GetDiscMenuPath(m_item.GetDynPath()));
       break;
     }
     case SHOW_SIMPLE_MENU:

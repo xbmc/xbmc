@@ -125,7 +125,7 @@ bool IsVideo(const CFileItem& item)
     return true;
 
   // IsDVD() above asks whether the path is on optical media, not whether it names a disc.
-  if (URIUtils::IsBlurayPath(item.GetPath()) || URIUtils::IsProtocol(item.GetPath(), "dvd"))
+  if (URIUtils::IsDiscUrl(item.GetPath()) || URIUtils::IsProtocol(item.GetPath(), "dvd"))
     return true;
 
   std::string extension;

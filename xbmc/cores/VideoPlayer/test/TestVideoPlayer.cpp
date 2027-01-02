@@ -1012,7 +1012,7 @@ TEST_F(TestVideoPlayer, ADiscClosedByOpeningAnotherFileIsSavedAsTheTitleItPlayed
   CClosedFileCallback callback;
   CTestVideoPlayer player(callback);
   CFileItem item{disc, false};
-  item.SetDynPath(URIUtils::GetBlurayMenuPath(disc));
+  item.SetDynPath(URIUtils::GetDiscMenuPath(disc));
   player.SetItem(item);
   player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, title));
 
@@ -1049,7 +1049,7 @@ TEST_F(TestVideoPlayer, NoSettingsAreSavedForADiscClosedBeforeATitlePlayed)
   CClosedFileCallback callback;
   CTestVideoPlayer player(callback);
   CFileItem item{disc, false};
-  item.SetDynPath(URIUtils::GetBlurayMenuPath(disc));
+  item.SetDynPath(URIUtils::GetDiscMenuPath(disc));
   player.SetItem(item);
   player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, ""));
 

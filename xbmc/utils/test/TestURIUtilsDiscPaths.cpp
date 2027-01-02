@@ -139,7 +139,7 @@ struct BlurayTitlesCase
 using Titles = URIUtils::GetAllTitles;
 using Options = URIUtils::AllTitlesOptions;
 
-const BlurayTitlesCase GetBlurayTitlesPathCases[] = {
+const BlurayTitlesCase GetDiscTitlesPathCases[] = {
     {"/somepath/path/BDMV/index.bdmv", "bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls",
      Titles::LONG, Options::MOVIES, "bluray://%2fsomepath%2fpath%2f/root/titles"},
     {"/somepath/path/movie.iso",
@@ -255,7 +255,7 @@ const BlurayTitlesCase GetBlurayTitlesPathCases[] = {
      "episodes/all"},
 };
 
-const DiscCase GetBlurayEpisodePathCases[] = {
+const DiscCase GetDiscEpisodePathCases[] = {
     {"/somepath/path/BDMV/index.bdmv", "bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls",
      "bluray://%2fsomepath%2fpath%2f/root/episode/3/4"},
     {"/somepath/path/movie.iso",
@@ -281,12 +281,12 @@ const DiscCase GetBlurayEpisodePathCases[] = {
      "bluray://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fpath%252fmovie.iso%2f/root/episode/3/4"},
 };
 
-const DiscCase GetBlurayExtraTitlesPathCases[] = {
+const DiscCase GetDiscExtraTitlesPathCases[] = {
     {"/somepath/path/BDMV/index.bdmv", "bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls",
      "bluray://%2fsomepath%2fpath%2f/root/extras/titles"},
 };
 
-const DiscCase GetBlurayExtrasPathCases[] = {
+const DiscCase GetDiscExtrasPathCases[] = {
     {"/somepath/path/BDMV/index.bdmv", "bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls",
      "bluray://%2fsomepath%2fpath%2f/root/extras"},
     {"D:\\Movies\\BDMV\\index.bdmv", nullptr, "bluray://D%3a%5cMovies%5c/root/extras"},
@@ -342,6 +342,26 @@ const PartNumberCase PartNumberCases[] = {
 
 } // namespace
 
+TEST(TestURIUtilsDiscPaths, IsDiscMenuPath)
+{
+  EXPECT_TRUE(URIUtils::IsDiscMenuPath("bluray://%2fsomepath%2fpath%2f/menu"));
+  EXPECT_TRUE(URIUtils::IsDiscMenuPath(
+      "bluray://udf%3a%2f%2f%252fsomepath%252fpath%252fmovie.iso%2f/menu"));
+  EXPECT_FALSE(URIUtils::IsDiscMenuPath("bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls"));
+  EXPECT_FALSE(URIUtils::IsDiscMenuPath("/somepath/path/menu"));
+}
+
+TEST(TestURIUtilsDiscPaths, IsRemovableDiscPath)
+{
+  EXPECT_TRUE(
+      URIUtils::IsRemovableDiscPath("bluray://removable%3a%2f%2fFILM_1234/BDMV/index.bdmv"));
+  EXPECT_TRUE(URIUtils::IsRemovableDiscPath(
+      "bluray://removable%3a%2f%2fFILM_1234/BDMV/PLAYLIST/00800.mpls"));
+  EXPECT_FALSE(
+      URIUtils::IsRemovableDiscPath("bluray://%2fsomepath%2fpath%2f/BDMV/PLAYLIST/00800.mpls"));
+  EXPECT_FALSE(URIUtils::IsRemovableDiscPath("removable://FILM_1234"));
+}
+
 TEST(TestURIUtilsDiscPaths, RemoveDiscPath)
 {
   for (const auto& [path, expected] : RemoveDiscPathCases)
@@ -387,41 +407,41 @@ TEST(TestURIUtilsDiscPaths, GetDiscUnderlyingFile)
   }
 }
 
-TEST(TestURIUtilsDiscPaths, GetBlurayTitlesPath)
+TEST(TestURIUtilsDiscPaths, GetDiscTitlesPath)
 {
-  for (const auto& [file, playlist, titles, options, expected] : GetBlurayTitlesPathCases)
+  for (const auto& [file, playlist, titles, options, expected] : GetDiscTitlesPathCases)
   {
-    EXPECT_EQ(expected, URIUtils::GetBlurayTitlesPath(file, titles, options)) << file;
-    EXPECT_EQ(expected, URIUtils::GetBlurayTitlesPath(playlist, titles, options)) << playlist;
+    EXPECT_EQ(expected, URIUtils::GetDiscTitlesPath(file, titles, options)) << file;
+    EXPECT_EQ(expected, URIUtils::GetDiscTitlesPath(playlist, titles, options)) << playlist;
   }
 }
 
-TEST(TestURIUtilsDiscPaths, GetBlurayEpisodePath)
+TEST(TestURIUtilsDiscPaths, GetDiscEpisodePath)
 {
-  for (const auto& [file, playlist, expected] : GetBlurayEpisodePathCases)
+  for (const auto& [file, playlist, expected] : GetDiscEpisodePathCases)
   {
-    EXPECT_EQ(expected, URIUtils::GetBlurayEpisodePath(file, 3, 4)) << file;
-    EXPECT_EQ(expected, URIUtils::GetBlurayEpisodePath(playlist, 3, 4)) << playlist;
+    EXPECT_EQ(expected, URIUtils::GetDiscEpisodePath(file, 3, 4)) << file;
+    EXPECT_EQ(expected, URIUtils::GetDiscEpisodePath(playlist, 3, 4)) << playlist;
   }
 }
 
-TEST(TestURIUtilsDiscPaths, GetBlurayExtraTitlesPath)
+TEST(TestURIUtilsDiscPaths, GetDiscExtraTitlesPath)
 {
-  for (const auto& [file, playlist, expected] : GetBlurayExtraTitlesPathCases)
+  for (const auto& [file, playlist, expected] : GetDiscExtraTitlesPathCases)
   {
-    EXPECT_EQ(expected, URIUtils::GetBlurayExtraTitlesPath(file)) << file;
-    EXPECT_EQ(expected, URIUtils::GetBlurayExtraTitlesPath(playlist)) << playlist;
+    EXPECT_EQ(expected, URIUtils::GetDiscExtraTitlesPath(file)) << file;
+    EXPECT_EQ(expected, URIUtils::GetDiscExtraTitlesPath(playlist)) << playlist;
   }
 }
 
-TEST(TestURIUtilsDiscPaths, GetBlurayExtrasPath)
+TEST(TestURIUtilsDiscPaths, GetDiscExtrasPath)
 {
-  for (const auto& [file, playlist, expected] : GetBlurayExtrasPathCases)
+  for (const auto& [file, playlist, expected] : GetDiscExtrasPathCases)
   {
-    EXPECT_EQ(expected, URIUtils::GetBlurayExtrasPath(file)) << file;
+    EXPECT_EQ(expected, URIUtils::GetDiscExtrasPath(file)) << file;
     if (playlist)
     {
-      EXPECT_EQ(expected, URIUtils::GetBlurayExtrasPath(playlist)) << playlist;
+      EXPECT_EQ(expected, URIUtils::GetDiscExtrasPath(playlist)) << playlist;
     }
   }
 }
@@ -433,6 +453,26 @@ TEST(TestURIUtilsDiscPaths, GetBlurayPlaylistPath)
     EXPECT_EQ(playlistFolder, URIUtils::GetBlurayPlaylistPath(file)) << file;
     EXPECT_EQ(playlist, URIUtils::GetBlurayPlaylistPath(file, 800)) << file;
   }
+}
+
+TEST(TestURIUtilsDiscPaths, GetDiscTitlePath)
+{
+  for (const auto& [file, titleFolder, title] : GetBlurayPlaylistPathCases)
+  {
+    EXPECT_EQ(titleFolder, URIUtils::GetDiscTitlePath(file)) << file;
+    EXPECT_EQ(title, URIUtils::GetDiscTitlePath(file, 800)) << file;
+    EXPECT_EQ(title, URIUtils::GetDiscTitlePath(title, 800)) << title;
+  }
+}
+
+TEST(TestURIUtilsDiscPaths, GetDiscTitleFromPath)
+{
+  for (const auto& [file, title, expected] : GetDiscBaseCases)
+  {
+    EXPECT_EQ(800, URIUtils::GetDiscTitleFromPath(title)) << title;
+    EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath(file)) << file;
+  }
+  EXPECT_EQ(-1, URIUtils::GetDiscTitleFromPath("bluray://%2fsomepath%2fpath%2f/menu"));
 }
 
 TEST(TestURIUtilsDiscPaths, GetBlurayPlaylistFromPath)

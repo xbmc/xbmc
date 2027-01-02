@@ -377,7 +377,7 @@ public:
   int GetEpisodeId(const std::string& strFilenameAndPath, int episode = -1, int season = -1);
   int GetSeasonId(int idShow, int season) const;
 
-  void GetEpisodesByBlurayPath(const std::string& path, std::vector<CVideoInfoTag>& episodes);
+  void GetEpisodesByDiscPath(const std::string& path, std::vector<CVideoInfoTag>& episodes);
   void GetEpisodesByBasePath(const std::string& path,
                              std::vector<CVideoInfoTag>& episodes,
                              int idShow = -1);

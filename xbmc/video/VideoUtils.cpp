@@ -82,7 +82,7 @@ std::string FindTrailer(const CFileItem& item,
     strFile = URIUtils::AddFileToFolder(strParent, URIUtils::GetFileName(item.GetPath()));
   }
 
-  if (URIUtils::IsBlurayPath(strFile))
+  if (URIUtils::IsDiscUrl(strFile))
     strFile = URIUtils::GetDiscFile(strFile);
 
   // A disc folder rip's trailer is beside BDMV/VIDEO_TS, named after the movie as its subtitles
@@ -762,7 +762,7 @@ bool IsDiscMenuPlayable(const CFileItem& item, const std::string& player)
   {
     // The rules that choose the player can go by the path and the stream details
     CFileItem menuItem{item};
-    menuItem.SetDynPath(URIUtils::GetBlurayMenuPath(item.GetDynPath()));
+    menuItem.SetDynPath(URIUtils::GetDiscMenuPath(item.GetDynPath()));
     DropStreamDetailsForDiscMenu(menuItem);
     menuPlayer = players.GetDefaultPlayer(menuItem);
   }

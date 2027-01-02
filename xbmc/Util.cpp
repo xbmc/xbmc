@@ -447,9 +447,8 @@ std::string GetPartAndRemoveDiscFromPath(std::string& path,
     return {};
 
   path = URIUtils::GetDirectory(path);
-  path = URIUtils::IsDiscPath(path) || URIUtils::IsBlurayPath(path)
-             ? URIUtils::GetDiscBasePath(path)
-             : path;
+  path = URIUtils::IsDiscPath(path) || URIUtils::IsDiscUrl(path) ? URIUtils::GetDiscBasePath(path)
+                                                                 : path;
   std::string basePath{path};
   URIUtils::RemoveSlashAtEnd(basePath);
 
@@ -1235,8 +1234,8 @@ int CUtil::GetMatchingSource(const std::string& strPath1,
   if (checkURL.IsProtocol("stack"))
     strPath = CStackDirectory::GetBasePath(checkURL.Get());
 
-  // bluray://
-  if (checkURL.IsProtocol("bluray"))
+  // A disc url
+  if (checkURL.IsDiscUrl())
     strPath = URIUtils::GetDiscBase(checkURL.Get()); // get the actual path on disc
 
   if (checkURL.IsProtocol("shout"))
@@ -1983,10 +1982,10 @@ void CUtil::GetVideoBasePathAndFileName(const std::string& videoPath,
     return;
   }
 
-  if (URIUtils::IsOpticalMediaFile(videoPath) || URIUtils::IsBlurayPath(videoPath))
+  if (URIUtils::IsOpticalMediaFile(videoPath) || URIUtils::IsDiscUrl(videoPath))
   {
-    const std::string path{URIUtils::IsBlurayPath(videoPath) ? URIUtils::GetDiscFile(videoPath)
-                                                             : videoPath};
+    const std::string path{URIUtils::IsDiscUrl(videoPath) ? URIUtils::GetDiscFile(videoPath)
+                                                          : videoPath};
     CFileItem item(path, false);
     videoFileName = item.GetMovieName();
     basePath = item.GetLocalMetadataPath();
@@ -2211,7 +2210,7 @@ std::optional<std::pair<int, int>> GetEpisodeOfName(std::string_view name)
 std::string GetDiscName(const std::string& videoPath)
 {
   std::string disc{URIUtils::GetFileName(
-      URIUtils::IsBlurayPath(videoPath) ? URIUtils::GetDiscFile(videoPath) : videoPath)};
+      URIUtils::IsDiscUrl(videoPath) ? URIUtils::GetDiscFile(videoPath) : videoPath)};
   URIUtils::RemoveExtension(disc);
   return disc;
 }
@@ -2229,7 +2228,7 @@ bool IsDiscExtrasOwnFile(const std::string& file,
 
   std::vector<std::string> ownNames{CUtil::GetVersionFileNames(videoPath, tag)};
   ownNames.emplace_back(
-      StringUtils::Format("{}-{:05}", videoName, URIUtils::GetBlurayPlaylistFromPath(videoPath)));
+      StringUtils::Format("{}-{:05}", videoName, URIUtils::GetDiscTitleFromPath(videoPath)));
   const std::string name{URIUtils::GetFileName(file)};
   return std::ranges::any_of(ownNames, [&name](const std::string& own)
                              { return StringUtils::StartsWithNoCase(name, own); });
@@ -2239,7 +2238,7 @@ bool IsDiscExtrasOwnFile(const std::string& file,
 std::vector<std::string> CUtil::GetVersionFileNames(const std::string& videoPath,
                                                     const CVideoInfoTag* tag /* = nullptr */)
 {
-  const int playlist{URIUtils::GetBlurayPlaylistFromPath(videoPath)};
+  const int playlist{URIUtils::GetDiscTitleFromPath(videoPath)};
   const std::string episode{GetEpisodeName(tag)};
   if (playlist < 0 && episode.empty())
     return {};
@@ -2248,7 +2247,7 @@ std::vector<std::string> CUtil::GetVersionFileNames(const std::string& videoPath
   // Several ISOs or video files can share a folder, so only a folder rip's are named by the
   // episode or playlist alone too
   const bool discFolder{URIUtils::IsOpticalMediaFile(
-      URIUtils::IsBlurayPath(videoPath) ? URIUtils::GetDiscFile(videoPath) : videoPath)};
+      URIUtils::IsDiscUrl(videoPath) ? URIUtils::GetDiscFile(videoPath) : videoPath)};
   std::vector<std::string> names;
   for (const std::string& own :
        {episode, playlist > -1 ? StringUtils::Format("{:05}", playlist) : std::string{}})
@@ -2267,7 +2266,7 @@ bool CUtil::IsAnotherVersionsFile(const std::string& file,
                                   const std::string& videoPath,
                                   const CVideoInfoTag* tag /* = nullptr */)
 {
-  const int playlist{URIUtils::GetBlurayPlaylistFromPath(videoPath)};
+  const int playlist{URIUtils::GetDiscTitleFromPath(videoPath)};
   const bool episode{!GetEpisodeName(tag).empty()};
   if (playlist < 0 && !episode)
     return false;
@@ -2303,14 +2302,14 @@ bool CUtil::IsAnotherVersionsFile(const std::string& file,
 bool CUtil::IsDiscPlaylistExtra(const std::string& videoPath, const CVideoInfoTag* tag)
 {
   if (!tag || tag->GetAssetInfo().GetType() != VideoAssetType::EXTRA || tag->m_iFileId <= 0 ||
-      URIUtils::GetBlurayPlaylistFromPath(videoPath) < 0)
+      URIUtils::GetDiscTitleFromPath(videoPath) < 0)
     return false;
 
   // A whole disc played from one of its playlists has the playlist's path in its tag, but the
   // library still holds the disc under the same file id
   CVideoInfoTag stored;
   return VIDEO::LIBRARY::GetFileInfo("", stored, tag->m_iFileId) &&
-         URIUtils::IsBlurayPath(stored.m_strFileNameAndPath);
+         URIUtils::IsDiscUrl(stored.m_strFileNameAndPath);
 }
 
 void CUtil::ScanForExternalSubtitles(const std::string& strMovie,
@@ -2697,7 +2696,7 @@ void CUtil::ScanForExternalAudio(const std::string& videoPath,
 
   // The setting is a source's, found by the start of the video's path, which for a disc is its file
   bool useAllExternalAudio = VIDEO::LIBRARY::GetUseAllExternalAudioForVideo(
-      URIUtils::IsBlurayPath(videoPath) ? URIUtils::GetDiscFile(videoPath) : videoPath);
+      URIUtils::IsDiscUrl(videoPath) ? URIUtils::GetDiscFile(videoPath) : videoPath);
 
   if (useAllExternalAudio)
   {
@@ -2823,7 +2822,7 @@ bool CUtil::UseDynPathForAddOrUpdate(const CFileItem& item)
   if (item.IsStack())
     return true;
 
-  if (URIUtils::IsBlurayPath(item.GetDynPath()))
+  if (URIUtils::IsDiscUrl(item.GetDynPath()))
   {
     // A disc image played from outside the library keeps its state against the image, as the
     // image is what is looked up when it is played or listed again

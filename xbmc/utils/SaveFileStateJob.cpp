@@ -56,8 +56,7 @@ std::string CSaveFileState::ProgressTrackingFileOf(const CFileItem& item)
         item.GetVideoInfoTag()
             ->m_strFileNameAndPath; // we need the file url of the video db item to create the bookmark
   }
-  else if (item.HasProperty(ITEM::PROPERTY::UNRESOLVED_PATH) &&
-           URIUtils::IsBlurayPath(item.GetPath()))
+  else if (item.HasProperty(ITEM::PROPERTY::UNRESOLVED_PATH) && URIUtils::IsDiscUrl(item.GetPath()))
   {
     progressTrackingFile = item.GetProperty(ITEM::PROPERTY::UNRESOLVED_PATH).asString();
   }

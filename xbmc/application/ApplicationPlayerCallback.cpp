@@ -69,7 +69,7 @@ bool ShouldUpdateStreamDetails(const CFileItem& file)
 {
   // If a title/playlist hasn't been selected for a bluray/dvds then the stream details may not be known
   const bool isDiscOrStream{VIDEO::IsBDFile(file) || VIDEO::IsDVDFile(file) || file.IsDiscImage() ||
-                            URIUtils::IsBlurayMenuPath(file.GetDynPath()) ||
+                            URIUtils::IsDiscMenuPath(file.GetDynPath()) ||
                             NETWORK::IsInternetStream(file)};
 
   // A library item from an add-on can't be probed when scanned, as its file is the add-on's url
@@ -140,7 +140,7 @@ void UpdateRemovableBlurayPath(CFileItem& fileItem, bool updateStreamDetails)
     {
       const CURL fileUrl{dynPath};
       CURL url;
-      if (fileItem.GetVideoInfoTag()->m_strFileNameAndPath.starts_with("bluray://removable"))
+      if (URIUtils::IsRemovableDiscPath(fileItem.GetVideoInfoTag()->m_strFileNameAndPath))
       {
         // Played through Disc node
         url.Parse(fileItem.GetVideoInfoTag()->m_strFileNameAndPath);

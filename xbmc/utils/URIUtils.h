@@ -127,7 +127,7 @@ public:
 
   static bool IsDiscPath(const std::string& path);
 
-  /*! \brief Given a bluray:// path or disc file path (index.bdmv/video_ts.ifo), return the base .ISO or folder
+  /*! \brief Given a disc url or disc file path (index.bdmv/video_ts.ifo), return the base .ISO or folder
    containing the disc file structure.
    \param file source path.
    \return the base .ISO or folder containing the disc file structure.
@@ -135,7 +135,7 @@ public:
    */
   static std::string GetDiscBase(const std::string& file);
 
-  /*! \brief Given a bluray:// path or disc file path (index.bdmv/video_ts.ifo), return the folder
+  /*! \brief Given a disc url or disc file path (index.bdmv/video_ts.ifo), return the folder
    containing the disc file structure or ISO.
    \param file source path.
    \return the folder containing the .ISO or disc file structure.
@@ -155,17 +155,17 @@ public:
    */
   static std::string GetDiscFile(const std::string& path);
 
-  /*! \brief Given a bluray:// path, return the underlying file path (eg. smb://, udf:// etc..)
-   \param url CURL containing bluray:// path.
+  /*! \brief Given a disc url, return the underlying file path (eg. smb://, udf:// etc..)
+   \param url the disc url.
    \return return the underlying file path.
    */
   static std::string GetDiscUnderlyingFile(const CURL& url);
 
-  /*! \brief Given a path to an .ISO or index.BDMV, returns a bluray:// path to menu.
-   \param path the ISO/index.BDMV path.
-   \return the bluray:// menu path.
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV), returns the disc url of its menu.
+   \param path the disc's file.
+   \return the disc url of the menu.
    */
-  static std::string GetBlurayMenuPath(const std::string& path);
+  static std::string GetDiscMenuPath(const std::string& path);
 
   enum class GetAllTitles : bool
   {
@@ -179,48 +179,50 @@ public:
     EPISODES
   };
 
-  /*! \brief Given a path to an .ISO or index.BDMV, returns a bluray:// path to select titles.
-   \param path the ISO/index.BDMV path.
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV), returns a disc url to select titles.
+   \param path the disc's file.
    \param getAllTitles whether to get all titles or just those within 70% of longest (most likely to be movies/episodes)
    \param options movies or episodes - later dictates how to sort the titles - by length (movies) or by playlist (episodes)
-   \return the bluray:// titles path.
+   \return the disc url's root/titles path.
    */
-  static std::string GetBlurayTitlesPath(const std::string& path,
-                                         GetAllTitles getAllTitles = GetAllTitles::LONG,
-                                         AllTitlesOptions options = AllTitlesOptions::MOVIES);
+  static std::string GetDiscTitlesPath(const std::string& path,
+                                       GetAllTitles getAllTitles = GetAllTitles::LONG,
+                                       AllTitlesOptions options = AllTitlesOptions::MOVIES);
 
-  /*! \brief Given a path to an .ISO or index.BDMV, returns a bluray:// path to main title.
-   \param path the ISO/index.BDMV path.
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV), returns a disc url to main title.
+   \param path the disc's file.
    \param getAllTitles whether to get a single title or those within 70% of longest (most likely to be movies/episodes)
-   \return the bluray:// root/main path.
+   \return the disc url's root/main path.
    */
-  static std::string GetBlurayMainTitlePath(const std::string& path,
-                                            GetAllTitles getAllTitles = GetAllTitles::LONG);
+  static std::string GetDiscMainTitlePath(const std::string& path,
+                                          GetAllTitles getAllTitles = GetAllTitles::LONG);
 
-  /*! \brief Given a path to an .ISO or index.BDMV, returns a bluray:// path to a given episode.
-   \param path the ISO/index.BDMV path.
-   \return the bluray:// root/episode/<season number>/<episode number> path.
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV), returns a disc url to a given episode.
+   \param path the disc's file.
+   \return the disc url's root/episode/<season number>/<episode number> path.
    */
-  static std::string GetBlurayEpisodePath(const std::string& path, int season, int episode);
+  static std::string GetDiscEpisodePath(const std::string& path, int season, int episode);
 
-  /*! \brief Given a path to an .ISO or index.BDMV, returns a bluray:// for all episodes on disc.
-   \param path the ISO/index.BDMV path.
-   \return the bluray:// root/episode/all path.
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV), returns a disc url for all episodes on
+   disc.
+   \param path the disc's file.
+   \return the disc url's root/episode/all path.
    */
-  static std::string GetBlurayAllEpisodesPath(const std::string& path);
+  static std::string GetDiscAllEpisodesPath(const std::string& path);
 
-  /*! \brief Given a path to an .ISO or index.BDMV, returns a bluray:// path to the extras of the movie on disc.
-   \param path the ISO/index.BDMV path.
-   \return the bluray:// root/extras path.
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV), returns a disc url to the extras of the
+   movie on disc.
+   \param path the disc's file.
+   \return the disc url's root/extras path.
    */
-  static std::string GetBlurayExtrasPath(const std::string& path);
+  static std::string GetDiscExtrasPath(const std::string& path);
 
-  /*! \brief Given a path to an .ISO or index.BDMV, returns a bluray:// path to the playlists the
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV), returns a disc url to the playlists the
    disc's titles play that may be extras of the movie.
-   \param path the ISO/index.BDMV path.
-   \return the bluray:// root/extras/titles path.
+   \param path the disc's file.
+   \return the disc url's root/extras/titles path.
    */
-  static std::string GetBlurayExtraTitlesPath(const std::string& path);
+  static std::string GetDiscExtraTitlesPath(const std::string& path);
 
   /*! \brief Given a path to an .ISO or index.BDMV, returns a bluray:// path to default playlist path.
    \param path the ISO/index.BDMV path.
@@ -234,6 +236,20 @@ public:
    \return the playlist number
    */
   static int GetBlurayPlaylistFromPath(const std::string& path);
+
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV) or a disc url, returns the disc url of
+   one of its titles (eg. bluray://.../BDMV/PLAYLIST/xxxxx.mpls).
+   \param path the disc's file or a disc url.
+   \param title (optional) the title, or -1 for the folder holding the titles
+   \return the disc url of the title, or empty for a stack or multipath
+   */
+  static std::string GetDiscTitlePath(const std::string& path, int title = -1);
+
+  /*! \brief Given the disc url of a title, returns the title's number.
+   \param path the disc url
+   \return the title number, or -1 if the path names no title
+   */
+  static int GetDiscTitleFromPath(const std::string& path);
 
   /*! \brief Resolve two paths to their disc base (if needed) and compare for equality.
    \param path1 first path to resolve and compare
@@ -362,6 +378,26 @@ public:
   static bool IsBlurayPath(const std::string& strFile);
   static bool IsBlurayMenuPath(const std::string& file);
 
+  /*! \brief Determines if a path is a disc url, which names a disc and a title or menu on it
+   (eg. bluray://)
+   \param path path for determination.
+   \return true if path is a disc url
+   */
+  static bool IsDiscUrl(const std::string& path);
+
+  /*! \brief Determines if a path is the disc url of a disc's menu (eg. bluray://.../menu)
+   \param path path for determination.
+   \return true if path is a disc menu url
+   */
+  static bool IsDiscMenuPath(const std::string& path);
+
+  /*! \brief Determines if a path is the disc url of a disc in the drive, named by its id rather
+   than by its path (eg. bluray://removable%3a%2f%2f<id>/...)
+   \param path path for determination.
+   \return true if path is a removable disc url
+   */
+  static bool IsRemovableDiscPath(const std::string& path);
+
   /*! \brief Determines if a file is from optical media (ie. index.bdmv, video_ts.ifo etc..)
    \param file file path for determination.
    \return true if file is from optical media
@@ -478,6 +514,13 @@ private:
    \return the bluray:// path.
    */
   static std::string GetBlurayPath(const std::string& path);
+
+  /*! \brief Given a disc's file (eg. an .ISO or index.BDMV) or a disc url, returns the root of its
+   disc url.
+   \param path the disc's file or a disc url.
+   \return the root of the disc url.
+   */
+  static std::string GetDiscPath(const std::string& path);
 
   static const CAdvancedSettings* m_advancedSettings;
 };

@@ -623,17 +623,6 @@ bool CBlurayDirectory::Resolve(CFileItem& item) const
   return true;
 }
 
-std::string CBlurayDirectory::GetBasePath(const CURL& url)
-{
-  if (!url.IsProtocol("bluray"))
-    return {};
-
-  const CURL url2(url.GetHostName()); // strip bluray://
-  if (url2.IsProtocol("udf")) // ISO
-    return URIUtils::GetDirectory(url2.GetHostName()); // strip udf://
-  return url2.Get(); // BDMV
-}
-
 void CBlurayDirectory::SetPlaylistStreamDetails(unsigned int playlist, CFileItem& item)
 {
   // Only the playlist number is needed, the rest is read from the disc (or the disc cache)

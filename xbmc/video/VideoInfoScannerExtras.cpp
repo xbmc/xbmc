@@ -396,7 +396,7 @@ std::vector<std::string> CVideoInfoScannerExtras::GetKnownFolders(CVideoDatabase
   for (const auto& [idPath, path] : paths)
   {
     std::string known{path};
-    if (URIUtils::IsBlurayPath(path))
+    if (URIUtils::IsDiscUrl(path))
     {
       known = URIUtils::GetDiscBasePath(path);
       URIUtils::AddSlashAtEnd(known);
@@ -422,11 +422,11 @@ void CVideoInfoScannerExtras::AddMovieExtras(int dbId, bool useFolderNames)
   {
     // A movie on several discs is stored under its stack, whose discs are read together
     const std::string& file{version->GetDynPath()};
-    const std::string disc{URIUtils::IsBlurayPath(file) ? URIUtils::GetDiscFile(file) : file};
+    const std::string disc{URIUtils::IsDiscUrl(file) ? URIUtils::GetDiscFile(file) : file};
 
     // A scan only looks inside the sources
     std::string first{URIUtils::IsStack(disc) ? CStackDirectory::GetFirstStackedFile(disc) : disc};
-    if (URIUtils::IsBlurayPath(first))
+    if (URIUtils::IsDiscUrl(first))
       first = URIUtils::GetDiscFile(first);
     if (std::string source; !m_database.GetSourcePath(first, source))
       continue;
@@ -443,7 +443,7 @@ void CVideoInfoScannerExtras::AddMovieExtras(int dbId, bool useFolderNames)
     for (std::string path : paths)
     {
       // The folder holding the movie's file, disc structure or archive
-      if (URIUtils::IsBlurayPath(path))
+      if (URIUtils::IsDiscUrl(path))
         path = URIUtils::GetDiscFile(path);
       if (URIUtils::IsInArchive(path))
         path = CURL(path).GetHostName();
