@@ -52,6 +52,7 @@ template struct TestMemberAccess<ClientFrameRun, &CGameClient::m_hasFrameRun>;
 struct ClientInitializeGameplay
 {
   using Type = bool (CGameClient::*)(const std::string&,
+                                     const std::string&,
                                      RETRO::IStreamManager&,
                                      IGameInputCallback*);
   friend Type GetMember(ClientInitializeGameplay);
@@ -145,7 +146,8 @@ protected:
       return GAME_ERROR_NO_ERROR;
     };
     TestStreams streams;
-    return (m_client.get()->*GetMember(ClientInitializeGameplay{}))("game.bin", streams, nullptr);
+    return (m_client.get()->*GetMember(ClientInitializeGameplay{}))("game.bin", "game.bin", streams,
+                                                                    nullptr);
   }
 
   void StartPlaying()
