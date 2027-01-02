@@ -354,7 +354,12 @@ bool CGUIDialogPVRGroupManager::ActionButtonChannelGroups(const CGUIMessage& mes
       }
       else if (iAction == ACTION_CONTEXT_MENU || iAction == ACTION_MOUSE_RIGHT_CLICK)
       {
-        m_iSelectedChannelGroup = m_viewChannelGroups.GetSelectedItem();
+        const int selectedGroup = m_viewChannelGroups.GetSelectedItem();
+        if (selectedGroup != m_iSelectedChannelGroup)
+        {
+          m_iSelectedChannelGroup = selectedGroup;
+          Update();
+        }
         OnPopupMenu(m_iSelectedChannelGroup);
       }
       bReturn = true;
@@ -464,30 +469,40 @@ bool CGUIDialogPVRGroupManager::OnActionMove(const CAction& action)
   bool bReturn = false;
   int iActionId = action.GetID();
 
+  if (iActionId == ACTION_MOUSE_MOVE)
+  {
+    if (GetFocusedControlID() != CONTROL_LIST_CHANNEL_GROUPS)
+      return false;
+
+    // A touch selects its row with the start-of-touch move, and the click that follows refreshes
+    // the lists. Refreshing them here would reset a scrolled list under the finger before the
+    // click.
+    if (!m_movingItem && action.GetAmount(2) == 0.0f && action.GetAmount(3) == 0.0f)
+      return true;
+
+    const int iSelected = m_viewChannelGroups.GetSelectedItem();
+    if (m_iSelectedChannelGroup < iSelected)
+    {
+      iActionId = ACTION_MOVE_DOWN;
+    }
+    else if (m_iSelectedChannelGroup > iSelected)
+    {
+      iActionId = ACTION_MOVE_UP;
+    }
+    else
+    {
+      return true;
+    }
+  }
+
   if (GetFocusedControlID() == CONTROL_LIST_CHANNEL_GROUPS)
   {
-    if (iActionId == ACTION_MOUSE_MOVE)
-    {
-      int iSelected = m_viewChannelGroups.GetSelectedItem();
-      if (m_iSelectedChannelGroup < iSelected)
-      {
-        iActionId = ACTION_MOVE_DOWN;
-      }
-      else if (m_iSelectedChannelGroup > iSelected)
-      {
-        iActionId = ACTION_MOVE_UP;
-      }
-      else
-      {
-        return bReturn;
-      }
-    }
-
     if (iActionId == ACTION_MOVE_DOWN || iActionId == ACTION_MOVE_UP ||
         iActionId == ACTION_PAGE_DOWN || iActionId == ACTION_PAGE_UP ||
         iActionId == ACTION_FIRST_PAGE || iActionId == ACTION_LAST_PAGE)
     {
-      CGUIDialog::OnAction(action);
+      if (action.GetID() != ACTION_MOUSE_MOVE)
+        CGUIDialog::OnAction(action);
       int iSelected = m_viewChannelGroups.GetSelectedItem();
 
       bReturn = true;
@@ -503,7 +518,9 @@ bool CGUIDialogPVRGroupManager::OnActionMove(const CAction& action)
       {
         bool moveUp = iActionId == ACTION_PAGE_UP || iActionId == ACTION_MOVE_UP ||
                       iActionId == ACTION_FIRST_PAGE;
-        unsigned int lines = moveUp ? std::abs(m_iSelectedChannelGroup - iSelected) : 1;
+        unsigned int lines = (moveUp || action.GetID() == ACTION_MOUSE_MOVE)
+                                 ? std::abs(m_iSelectedChannelGroup - iSelected)
+                                 : 1;
         bool outOfBounds = moveUp ? m_iSelectedChannelGroup <= 0
                                   : m_iSelectedChannelGroup >= m_channelGroups->Size() - 1;
         if (outOfBounds)
@@ -532,6 +549,12 @@ bool CGUIDialogPVRGroupManager::OnActionMove(const CAction& action)
 
 bool CGUIDialogPVRGroupManager::OnAction(const CAction& action)
 {
+  if (action.GetID() == ACTION_MOUSE_MOVE)
+  {
+    // A touch can focus the group list, so let the dialog handle the move before comparing.
+    const bool handled = CGUIDialog::OnAction(action);
+    return OnActionMove(action) || handled;
+  }
   return OnActionMove(action) || CGUIDialog::OnAction(action);
 }
 

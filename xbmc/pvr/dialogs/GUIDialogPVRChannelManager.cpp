@@ -107,13 +107,15 @@ bool CGUIDialogPVRChannelManager::OnActionMove(const CAction& action)
 
   if (iActionId == ACTION_MOUSE_MOVE)
   {
+    // A touch sends a single move, so the list has to select its item before the comparison.
+    CGUIDialog::OnAction(action);
     const int selectedItem{m_viewControl.GetSelectedItem()};
     if (m_iSelected < selectedItem)
       iActionId = ACTION_MOVE_DOWN;
     else if (m_iSelected > selectedItem)
       iActionId = ACTION_MOVE_UP;
     else
-      return bReturn;
+      return true;
   }
 
   const bool moveUp{iActionId == ACTION_MOVE_UP || iActionId == ACTION_PAGE_UP ||
@@ -123,7 +125,8 @@ bool CGUIDialogPVRChannelManager::OnActionMove(const CAction& action)
 
   if (moveUp || moveDown)
   {
-    CGUIDialog::OnAction(action);
+    if (action.GetID() != ACTION_MOUSE_MOVE)
+      CGUIDialog::OnAction(action);
     const int selectedItem{m_viewControl.GetSelectedItem()};
 
     bReturn = true;
@@ -139,7 +142,8 @@ bool CGUIDialogPVRChannelManager::OnActionMove(const CAction& action)
     else
     {
       bool up{moveUp};
-      int lines{up ? std::abs(m_iSelected - selectedItem) : 1};
+      int lines{(up || action.GetID() == ACTION_MOUSE_MOVE) ? std::abs(m_iSelected - selectedItem)
+                                                            : 1};
 
       const bool outOfBounds{moveUp ? m_iSelected <= 0 : m_iSelected >= m_channelItems->Size() - 1};
       if (outOfBounds)
@@ -252,6 +256,12 @@ bool CGUIDialogPVRChannelManager::OnClickListChannels(const CGUIMessage& message
     if (iAction == ACTION_SELECT_ITEM || iAction == ACTION_CONTEXT_MENU ||
         iAction == ACTION_MOUSE_RIGHT_CLICK)
     {
+      if (iItem != m_iSelected)
+      {
+        m_iSelected = iItem;
+        SetData(m_iSelected);
+      }
+
       /* Show Contextmenu */
       OnPopupMenu(iItem);
 
