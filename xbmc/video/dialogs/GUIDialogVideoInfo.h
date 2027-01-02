@@ -60,8 +60,6 @@ public:
   static bool GetSetForMovie(const CFileItem* movieItem, std::shared_ptr<CFileItem>& selectedSet);
   static bool SetMovieSet(const CFileItem *movieItem, const CFileItem *selectedSet);
 
-  static void ManageVideoVersions(const std::shared_ptr<CFileItem>& item);
-
   static bool GetItemsForTag(const std::string& strHeading,
                              const std::string& type,
                              std::vector<int>& items,
@@ -133,4 +131,6 @@ private:
                                      const std::string& mediaType,
                                      const std::string& artType);
   bool ChooseVideoVersion();
+  static void ManageVideoVersions(const std::shared_ptr<CFileItem>& item);
+  static void ManageVideoExtras(const std::shared_ptr<CFileItem>& item);
 };

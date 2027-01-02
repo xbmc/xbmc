@@ -89,6 +89,15 @@ void CGUIDialogVideoManagerExtras::UpdateButtons()
   // Always enabled
   CONTROL_ENABLE(CONTROL_BUTTON_ADD_EXTRAS);
 
+  // Removal enabled only for extras that are not the item the dialog was opened for, when its
+  // removal is not allowed.
+  if (m_selectedVideoAsset && !m_videoAssetsList->IsEmpty() &&
+      (m_mayRemoveVideoAssetItem || m_selectedVideoAsset->GetVideoInfoTag()->m_iFileId !=
+                                        m_origVideoAsset->GetVideoInfoTag()->m_iFileId))
+    EnableRemove();
+  else
+    DisableRemove();
+
   // Conditional to empty list
   if (m_videoAssetsList->IsEmpty())
   {
@@ -284,7 +293,8 @@ bool CGUIDialogVideoManagerExtras::AddVideoExtra()
   return false;
 }
 
-bool CGUIDialogVideoManagerExtras::ManageVideoExtras(const std::shared_ptr<CFileItem>& item)
+bool CGUIDialogVideoManagerExtras::ManageVideoExtras(const std::shared_ptr<CFileItem>& item,
+                                                     bool allowItemRemoval)
 {
   CGUIDialogVideoManagerExtras* dialog{
       CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogVideoManagerExtras>(
@@ -296,6 +306,7 @@ bool CGUIDialogVideoManagerExtras::ManageVideoExtras(const std::shared_ptr<CFile
   }
 
   dialog->SetVideoAsset(item);
+  dialog->EnableVideoAssetRemoval(allowItemRemoval);
   dialog->Open();
   return dialog->HasUpdatedItems();
 }

@@ -25918,7 +25918,13 @@ msgctxt "#40058"
 msgid "Add another extra from this disc?"
 msgstr ""
 
-#empty strings with id 40059 to 40201
+#. Generic notice for disallowed attempts to change the identity of the item passed to the video manager. For example, video manager opened by the video info dialog on an extra, and adding the file of that extra as a version.
+#: xbmc/video/dialogs/GUIDialogVideoManagerVersions.cpp
+msgctxt "#40059"
+msgid "The video identity in the library may not be altered."
+msgstr ""
+
+#empty strings with id 40060 to 40201
 
 #. Ignore different video versions settting
 #: system/settings/settings.xml

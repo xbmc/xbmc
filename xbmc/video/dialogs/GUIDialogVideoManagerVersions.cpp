@@ -55,6 +55,9 @@ static constexpr unsigned int CONTROL_BUTTON_SET_DEFAULT = 25;
 static constexpr unsigned int CONTROL_BUTTON_UNGROUP_VERSION = 29;
 static constexpr int NO_VERSION = -1;
 
+// translated messages used by the dialog
+static constexpr unsigned int MSG_MAY_NOT_ALTER_ITEM_IDENTITY = 40059;
+
 CGUIDialogVideoManagerVersions::CGUIDialogVideoManagerVersions()
   : CGUIDialogVideoManager(WINDOW_DIALOG_MANAGE_VIDEO_VERSIONS),
     m_defaultVideoVersion(std::make_shared<CFileItem>())
@@ -115,20 +118,36 @@ void CGUIDialogVideoManagerVersions::UpdateButtons()
   // Always enabled
   CONTROL_ENABLE(CONTROL_BUTTON_ADD_VERSION);
 
-  // Enabled for non-default version only
-  if (m_selectedVideoAsset->GetVideoInfoTag()->m_iDbId ==
-      m_defaultVideoVersion->GetVideoInfoTag()->m_iDbId)
+  bool canRemove{false};
+  bool isDefaultVersion{false};
+
+  if (m_selectedVideoAsset)
   {
-    DisableRemove();
-    CONTROL_DISABLE(CONTROL_BUTTON_UNGROUP_VERSION);
-    CONTROL_DISABLE(CONTROL_BUTTON_SET_DEFAULT);
+    isDefaultVersion = m_selectedVideoAsset->GetVideoInfoTag()->m_iDbId ==
+                       m_defaultVideoVersion->GetVideoInfoTag()->m_iDbId;
+
+    // Removal and ungrouping enabled only for versions that are:
+    // - not default
+    // - not the item the dialog was opened for, when its removal is not allowed
+
+    canRemove = !isDefaultVersion &&
+                (m_mayRemoveVideoAssetItem || m_selectedVideoAsset->GetVideoInfoTag()->m_iFileId !=
+                                                  m_origVideoAsset->GetVideoInfoTag()->m_iFileId);
   }
-  else
+
+  if (canRemove)
   {
     EnableRemove();
     CONTROL_ENABLE(CONTROL_BUTTON_UNGROUP_VERSION);
-    CONTROL_ENABLE(CONTROL_BUTTON_SET_DEFAULT);
   }
+  else
+  {
+    DisableRemove();
+    CONTROL_DISABLE(CONTROL_BUTTON_UNGROUP_VERSION);
+  }
+
+  CONTROL_ENABLE_ON_CONDITION(CONTROL_BUTTON_SET_DEFAULT,
+                              m_selectedVideoAsset && !isDefaultVersion);
 
   // Conditional to empty list
   if (m_videoAssetsList->IsEmpty())
@@ -407,7 +426,8 @@ void CGUIDialogVideoManagerVersions::RemovePartNumberFromTitle(int dbId,
   }
 }
 
-bool CGUIDialogVideoManagerVersions::ManageVideoVersions(const std::shared_ptr<CFileItem>& item)
+bool CGUIDialogVideoManagerVersions::ManageVideoVersions(const std::shared_ptr<CFileItem>& item,
+                                                         bool allowItemRemoval)
 {
   CGUIDialogVideoManagerVersions* dialog{
       CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogVideoManagerVersions>(
@@ -419,6 +439,7 @@ bool CGUIDialogVideoManagerVersions::ManageVideoVersions(const std::shared_ptr<C
   }
 
   dialog->SetVideoAsset(item);
+  dialog->EnableVideoAssetRemoval(allowItemRemoval);
   dialog->Open();
   return dialog->HasUpdatedItems();
 }
@@ -856,6 +877,19 @@ bool CGUIDialogVideoManagerVersions::AddVideoVersionFilePicker()
       }
 
       // The video is an asset of another movie or different asset type of same movie
+
+      // Is changing the identity of the video allowed?
+      if (newAsset.IsAsset(VideoAssetType::EXTRA) &&
+          newAsset.m_idFile == m_origVideoAsset->GetVideoInfoTag()->m_iFileId &&
+          !m_mayRemoveVideoAssetItem)
+      {
+        CGUIDialogOK::ShowAndGetInput(
+            CVariant{40014},
+            StringUtils::Format(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
+                                    MSG_MAY_NOT_ALTER_ITEM_IDENTITY),
+                                newAsset.m_assetTypeName));
+        return false;
+      }
 
       // The video is an extra, ask for confirmation of the asset type change
       if (newAsset.IsAsset(VideoAssetType::EXTRA) &&

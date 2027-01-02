@@ -58,6 +58,7 @@ static constexpr unsigned int CONTROL_LIST_ASSETS = 50;
 CGUIDialogVideoManager::CGUIDialogVideoManager(int windowId)
   : CGUIDialog(windowId, "DialogVideoManager.xml"),
     m_videoAsset(std::make_shared<CFileItem>()),
+    m_origVideoAsset(std::make_shared<CFileItem>()),
     m_videoAssetsList(std::make_unique<CFileItemList>()),
     m_selectedVideoAsset(std::make_shared<CFileItem>())
 {
@@ -260,6 +261,7 @@ void CGUIDialogVideoManager::SetVideoAsset(const std::shared_ptr<CFileItem>& ite
     return;
   }
 
+  m_origVideoAsset = item;
   m_videoAsset = item;
   m_hasUpdatedItems = false;
 
@@ -287,6 +289,11 @@ void CGUIDialogVideoManager::SetVideoAsset(const std::shared_ptr<CFileItem>& ite
     if (it != m_videoAssetsList->cend())
       m_selectedVideoAsset = (*it);
   }
+}
+
+void CGUIDialogVideoManager::EnableVideoAssetRemoval(bool enable)
+{
+  m_mayRemoveVideoAssetItem = enable;
 }
 
 void CGUIDialogVideoManager::CloseAll()
