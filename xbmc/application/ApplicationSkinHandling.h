@@ -34,6 +34,12 @@ public:
 
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
   void ReloadSkin(bool confirm = false);
+
+  /*!
+   * \brief Reload the skin for a newly loaded profile, unless that has been done since it loaded.
+   */
+  void ReloadSkinForProfile();
+
   bool LoadSkin(const std::string& skinID);
 
 protected:
@@ -57,6 +63,8 @@ protected:
   bool m_ignoreSkinSettingChanges = false;
   bool m_pendingSkinReload = false;
   bool m_pendingSkinReloadConfirm = false;
+  //! the skin was reloaded since the last profile load and the last add-on enabled after it
+  bool m_reloadedSinceProfileLoad = false;
   IMsgTargetCallback* m_msgCb;
   IWindowManagerCallback* m_wCb;
   bool& m_bInitializing;

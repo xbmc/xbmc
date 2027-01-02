@@ -471,6 +471,8 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
   std::string newSkin = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN);
   if (LoadSkin(newSkin))
   {
+    m_reloadedSinceProfileLoad = true;
+
     // The new skin is up and the previous active window has been restored, so listeners
     // can safely rebuild any windows they had open.
     CServiceBroker::GetAnnouncementManager()->Announce(
@@ -518,6 +520,16 @@ void CApplicationSkinHandling::ReloadSkin(bool confirm)
     }
   }
   m_confirmSkinChange = true;
+}
+
+void CApplicationSkinHandling::ReloadSkinForProfile()
+{
+  // Loading the profile's language has normally reloaded the skin already. In a nested render loop
+  // the check for disabled add-ons can still be running, so reload once it has finished.
+  if (m_reloadedSinceProfileLoad && !CServiceBroker::GetGUI()->GetWindowManager().IsNested())
+    return;
+
+  ReloadSkin(false);
 }
 
 void CApplicationSkinHandling::ProcessPendingSkinReload()

@@ -2281,6 +2281,7 @@ void CApplication::ConfigureAndEnableAddons()
       disabledAddons; /*!< Installed addons, but not auto-enabled via manifest */
 
   auto& addonMgr = CServiceBroker::GetAddonMgr();
+  const auto skinHandling = GetComponent<CApplicationSkinHandling>();
 
   if (addonMgr.GetDisabledAddons(disabledAddons) && !disabledAddons.empty())
   {
@@ -2301,6 +2302,7 @@ void CApplication::ConfigureAndEnableAddons()
           CLog::Log(LOGDEBUG, "CApplication::{}: enabling the compatible version of [{}].",
                     __FUNCTION__, addon->ID());
           addonMgr.EnableAddon(addon->ID());
+          skinHandling->m_reloadedSinceProfileLoad = false;
         }
         continue;
       }
@@ -2313,6 +2315,8 @@ void CApplication::ConfigureAndEnableAddons()
 
       if (isConfigureAddonsAtStartupEnabled)
       {
+        // the skin can depend on the add-on
+        skinHandling->m_reloadedSinceProfileLoad = false;
         if (HELPERS::ShowYesNoDialogLines(CVariant{24039}, // Disabled add-ons
                                           CVariant{24059}, // Would you like to enable this add-on?
                                           CVariant{addon->Name()}) == DialogResponse::CHOICE_YES)
@@ -2819,7 +2823,9 @@ void CApplication::SetLoggingIn(bool switchingProfiles)
   // because in that case we have already loaded the new profile and
   // would therefore write the previous skin's settings into the new profile
   // instead of into the previous one
-  GetComponent<CApplicationSkinHandling>()->m_saveSkinOnUnloading = !switchingProfiles;
+  const auto skinHandling = GetComponent<CApplicationSkinHandling>();
+  skinHandling->m_saveSkinOnUnloading = !switchingProfiles;
+  skinHandling->m_reloadedSinceProfileLoad = false;
 }
 
 void CApplication::PrintStartupLog()
