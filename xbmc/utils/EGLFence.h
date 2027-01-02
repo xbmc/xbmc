@@ -27,7 +27,15 @@ public:
   CEGLFence& operator=(CEGLFence const& other) = delete;
 
   void CreateFence();
+  bool TryCreateFence();
   void DestroyFence();
+  /*!
+   * \brief Wait for the fence from CreateFence() to signal within the timeout
+   *
+   * The commands before the fence must have been flushed when called from a
+   * thread that doesn't have their context current.
+   */
+  bool WaitFence(EGLTimeKHR timeout = EGL_FOREVER_KHR);
   bool IsSignaled();
   bool HasFence() const { return m_fence != EGL_NO_SYNC_KHR; }
 
@@ -46,6 +54,7 @@ private:
   PFNEGLCREATESYNCKHRPROC m_eglCreateSyncKHR{nullptr};
   PFNEGLDESTROYSYNCKHRPROC m_eglDestroySyncKHR{nullptr};
   PFNEGLGETSYNCATTRIBKHRPROC m_eglGetSyncAttribKHR{nullptr};
+  PFNEGLCLIENTWAITSYNCKHRPROC m_eglClientWaitSyncKHR{nullptr};
 
 #if defined(EGL_ANDROID_native_fence_sync) && defined(EGL_KHR_fence_sync)
   EGLSyncKHR CreateFence(int fd);
@@ -54,7 +63,6 @@ private:
   EGLSyncKHR m_kmsFence{EGL_NO_SYNC_KHR};
 
   PFNEGLDUPNATIVEFENCEFDANDROIDPROC m_eglDupNativeFenceFDANDROID{nullptr};
-  PFNEGLCLIENTWAITSYNCKHRPROC m_eglClientWaitSyncKHR{nullptr};
   PFNEGLWAITSYNCKHRPROC m_eglWaitSyncKHR{nullptr};
 #endif
 };
