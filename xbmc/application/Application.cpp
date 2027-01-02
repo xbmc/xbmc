@@ -78,6 +78,7 @@
 #include "guilib/GUIControlProfiler.h"
 #include "guilib/GUIFontManager.h"
 #include "guilib/GUIWindowManager.h"
+#include "guilib/IDirtyRegionSolver.h"
 #include "guilib/StereoscopicsManager.h"
 #include "guilib/TextureManager.h"
 #include "input/InertialScrollingHandler.h"
@@ -176,6 +177,7 @@
 #include "platform/posix/filesystem/SMBFile.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -1008,6 +1010,15 @@ void CApplication::Render()
                                                        appPlayer->IsRenderingVideoLayer());
 
   CTimeUtils::UpdateFrameTime(hasRendered);
+
+  // With these settings every frame is drawn, also when nothing has changed
+  const auto advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const bool alwaysRender =
+      advancedSettings->m_guiVisualizeDirtyRegions ||
+      advancedSettings->m_guiAlgorithmDirtyRegions == DIRTYREGION_SOLVER_FILL_VIEWPORT_ALWAYS;
+  m_lastFrameRendered =
+      hasRendered &&
+      (!alwaysRender || CServiceBroker::GetGUI()->GetWindowManager().HasDirtyRegions());
 }
 
 bool CApplication::OnAction(const CAction &action)
@@ -1415,19 +1426,32 @@ void CApplication::FrameMove(bool processEvents, bool processGUI)
     // for ListItem labels read from other threads
     CServiceBroker::GetGUI()->GetInfoManager().PublishCurrentListItem();
 
+    // Reset it, as Render() is not always reached, e.g. when minimised
+    const bool lastFrameRendered = std::exchange(m_lastFrameRendered, false);
+
     // Open the door for external calls e.g python exactly here.
     // Window size can be between 2 and 10ms and depends on number of continuous requests
     // Stop() or StopServiceAddons() has already released the guard; don't take it back
     if (m_WaitingExternalCalls && !m_bStop && !m_frameMoveGuardReleased)
     {
+      // The last frame was drawn, so probably something moves. With one of these dialogs the user
+      // waits for the calls instead.
+      const auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+      const bool animating = lastFrameRendered &&
+                             !windowManager.IsWindowActive(WINDOW_DIALOG_BUSY) &&
+                             !windowManager.IsWindowActive(WINDOW_DIALOG_BUSY_NOCANCEL) &&
+                             !windowManager.IsWindowActive(WINDOW_DIALOG_PROGRESS);
+      const float fps = CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS();
+
       CSingleExit ex(CServiceBroker::GetWinSystem()->GetGfxContext());
       m_frameMoveGuard.unlock();
 
       // Calculate a window size between 2 and 10ms, 4 continuous requests let the window grow by 1ms
-      // When not playing video we allow it to increase to 80ms
+      // When not playing video we allow it to increase to 80ms, or to a fifth of a frame while
+      // something moves, as a longer window could delay the next frame
       unsigned int max_sleep = 10;
       if (!appPlayer->IsPlayingVideo() || appPlayer->IsPausedPlayback())
-        max_sleep = 80;
+        max_sleep = animating ? std::min(80u, static_cast<unsigned int>(1000.0f / fps / 5)) : 80;
       unsigned int sleepTime = std::max(static_cast<unsigned int>(2), std::min(m_ProcessedExternalCalls >> 2, max_sleep));
       KODI::TIME::Sleep(std::chrono::milliseconds(sleepTime));
       m_frameMoveGuard.lock();
