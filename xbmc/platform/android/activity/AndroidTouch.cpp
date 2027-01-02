@@ -35,18 +35,20 @@ bool CAndroidTouch::onTouchEvent(AInputEvent* event)
     return false;
   }
 
-  if (numPointers > CGenericTouchInputHandler::MAX_POINTERS)
-    numPointers = CGenericTouchInputHandler::MAX_POINTERS;
-
   int32_t eventAction = AMotionEvent_getAction(event);
   int8_t touchAction = eventAction & AMOTION_EVENT_ACTION_MASK;
-  size_t touchPointer = eventAction >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+  size_t actionIndex = (eventAction & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                       AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+  const int32_t actionId = AMotionEvent_getPointerId(event, actionIndex);
 
   TouchInput touchEvent = TouchInputAbort;
   switch (touchAction)
   {
     case AMOTION_EVENT_ACTION_DOWN:
+      m_pointerIds.clear();
+      [[fallthrough]];
     case AMOTION_EVENT_ACTION_POINTER_DOWN:
+      m_pointerIds.push_back(actionId);
       touchEvent = TouchInputDown;
       break;
 
@@ -65,21 +67,46 @@ bool CAndroidTouch::onTouchEvent(AInputEvent* event)
       break;
   }
 
-  float x = AMotionEvent_getX(event, touchPointer);
-  float y = AMotionEvent_getY(event, touchPointer);
+  // Android indexes pointers by id and a new pointer takes the lowest free id, so number them in
+  // the order they went down.
+  const auto numberOf = [this](int32_t id) -> size_t
+  {
+    for (size_t number = 0; number < m_pointerIds.size(); ++number)
+    {
+      if (m_pointerIds[number] == id)
+        return number;
+    }
+    return CGenericTouchInputHandler::MAX_POINTERS;
+  };
+
+  float x = AMotionEvent_getX(event, actionIndex);
+  float y = AMotionEvent_getY(event, actionIndex);
   int64_t time = AMotionEvent_getEventTime(event);
 
   // first update all touch pointers
-  for (unsigned int pointer = 0; pointer < numPointers; pointer++)
-    CGenericTouchInputHandler::GetInstance().UpdateTouchPointer(pointer, AMotionEvent_getX(event, pointer), AMotionEvent_getY(event, pointer),
-    AMotionEvent_getEventTime(event));
+  for (size_t index = 0; index < numPointers; index++)
+  {
+    const size_t number = numberOf(AMotionEvent_getPointerId(event, index));
+    if (number < CGenericTouchInputHandler::MAX_POINTERS)
+      CGenericTouchInputHandler::GetInstance().UpdateTouchPointer(
+          number, AMotionEvent_getX(event, index), AMotionEvent_getY(event, index), time);
+  }
 
   // let system know that we are starting a guesture
   if (touchEvent == TouchInputDown)
     CGenericTouchActionHandler::GetInstance().QuerySupportedGestures(x, y);
 
   // now send the event
-  return CGenericTouchInputHandler::GetInstance().HandleTouchInput(touchEvent, x, y, time, touchPointer);
+  // A cancel carries no pointer index, and an abort resets every pointer
+  const bool handled = CGenericTouchInputHandler::GetInstance().HandleTouchInput(
+      touchEvent, x, y, time, touchEvent == TouchInputAbort ? 0 : numberOf(actionId));
+
+  if (touchEvent == TouchInputUp)
+    std::erase(m_pointerIds, actionId);
+  else if (touchEvent == TouchInputAbort)
+    m_pointerIds.clear();
+
+  return handled;
 }
 
 void CAndroidTouch::setDPI(uint32_t dpi)

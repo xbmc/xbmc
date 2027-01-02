@@ -9,6 +9,7 @@
 #pragma once
 
 #include <math.h>
+#include <vector>
 
 #include <android/input.h>
 
@@ -25,4 +26,6 @@ protected:
 
 private:
   uint32_t m_dpi = 160;
+  // Android ids of the pointers that are down, in the order they went down
+  std::vector<int32_t> m_pointerIds;
 };
