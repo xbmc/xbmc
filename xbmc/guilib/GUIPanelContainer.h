@@ -26,6 +26,8 @@ public:
   ~CGUIPanelContainer(void) override;
   CGUIPanelContainer* Clone() const override { return new CGUIPanelContainer(*this); }
 
+  bool HitTest(const CPoint& point) const override;
+  EVENT_RESULT SendMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override;
   void Process(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
   void Render() override;
   bool OnAction(const CAction &action) override;

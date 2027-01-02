@@ -14,6 +14,7 @@
 #include "guilib/guiinfo/GUIInfoLabels.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "input/mouse/MouseEvent.h"
 #include "utils/StringUtils.h"
 #include "windowing/WinSystem.h"
 
@@ -28,6 +29,35 @@ CGUIPanelContainer::CGUIPanelContainer(int parentID, int controlID, float posX, 
 }
 
 CGUIPanelContainer::~CGUIPanelContainer(void) = default;
+
+bool CGUIPanelContainer::HitTest(const CPoint& point) const
+{
+  if (!CGUIControl::HitTest(point))
+    return false;
+
+  // Empty space of the control outside of its items doesn't take the mouse.
+  return GetCursorFromPoint(point - CPoint(m_posX, m_posY) - m_renderOffset) >= 0;
+}
+
+EVENT_RESULT CGUIPanelContainer::SendMouseEvent(const CPoint& point,
+                                                const KODI::MOUSE::CMouseEvent& event)
+{
+  const bool rectangular = event.m_id == ACTION_MOUSE_WHEEL_UP ||
+                           event.m_id == ACTION_MOUSE_WHEEL_DOWN ||
+                           event.m_id == ACTION_GESTURE_NOTIFY ||
+                           event.m_id == ACTION_GESTURE_BEGIN || event.m_id == ACTION_GESTURE_PAN ||
+                           event.m_id == ACTION_GESTURE_END || event.m_id == ACTION_GESTURE_ABORT;
+  if (!rectangular)
+    return CGUIBaseContainer::SendMouseEvent(point, event);
+
+  CPoint childPoint(point);
+  m_transform.InverseTransformPosition(childPoint.x, childPoint.y);
+  // The wheel and touch gestures scroll the panel from its gaps as well, not only
+  // from an item hit area.
+  if (!CanFocus() || !CGUIControl::HitTest(childPoint))
+    return EVENT_RESULT_UNHANDLED;
+  return OnMouseEvent(childPoint, event);
+}
 
 void CGUIPanelContainer::Process(unsigned int currentTime, CDirtyRegionList &dirtyregions)
 {
@@ -518,7 +548,7 @@ int CGUIPanelContainer::GetCursorFromPoint(const CPoint &point, CPoint *itemPoin
 
 bool CGUIPanelContainer::SelectItemFromPoint(const CPoint &point)
 {
-  int cursor = GetCursorFromPoint(point);
+  int cursor = GetCursorFromPoint(point - m_renderOffset);
   if (cursor < 0)
     return false;
   SetCursor(cursor);
