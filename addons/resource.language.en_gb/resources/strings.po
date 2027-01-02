@@ -25500,7 +25500,37 @@ msgctxt "#39221"
 msgid "Play videos through the browser's own video player when it supports the format. It can decode in hardware and show HDR on an HDR display, but Kodi's video settings do not apply to it."
 msgstr ""
 
-#empty strings from id 39222 to 39899
+#. Setting for the video formats that are played with a transparent background
+#: system/settings/settings.xml
+msgctxt "#39222"
+msgid "Transparent video layout"
+msgstr ""
+
+#. Description of setting with label #39222 "Transparent video layout"
+#: system/settings/settings.xml
+msgctxt "#39223"
+msgid "Video formats that are played with a transparent instead of a black background. This works around firmware bugs, for example on Sony TVs and some Fire TVs, which show the black bars in grey with some formats. Only applies to videos played with MediaCodec (Surface). Takes effect with the next video."
+msgstr ""
+
+#. Option "SDR" of setting with label #39222 "Transparent video layout"
+#: system/settings/settings.xml
+msgctxt "#39224"
+msgid "SDR"
+msgstr ""
+
+#. Option "HDR10 / HDR10+" of setting with label #39222 "Transparent video layout"
+#: system/settings/settings.xml
+msgctxt "#39225"
+msgid "HDR10 / HDR10+"
+msgstr ""
+
+#. Option "HLG" of setting with label #39222 "Transparent video layout"
+#: system/settings/settings.xml
+msgctxt "#39226"
+msgid "HLG"
+msgstr ""
+
+#empty strings from id 39227 to 39899
 
 #. List formatting: pattern used to join a list of exactly two items, e.g. "A and B"
 #. STR_LIST_AND_TWO

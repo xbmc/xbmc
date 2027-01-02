@@ -76,7 +76,8 @@ public:
   void Set(int internalId,
            std::shared_ptr<CMediaCodecSurfaceTexture> surfaceTexture,
            std::shared_ptr<CDVDMediaCodecOnFrameAvailable> frameAvailable,
-           std::shared_ptr<jni::CJNIXBMCVideoView> videoView);
+           std::shared_ptr<jni::CJNIXBMCVideoView> videoView,
+           bool isLayoutTransparent);
   void Reset(std::shared_ptr<CMediaCodecSurfaceTexture>& surfaceTexture,
              std::shared_ptr<CDVDMediaCodecOnFrameAvailable>& frameAvailable,
              std::shared_ptr<jni::CJNIXBMCVideoView>& videoView);
@@ -100,9 +101,12 @@ public:
   void UpdateTexImage();
   void RenderUpdate(const CRect& DestRect, int64_t displayTime);
   bool HasSurfaceTexture() const { return m_surfacetexture.operator bool(); }
+  // Whether the video layout behind this picture should be transparent instead of black
+  bool IsLayoutTransparent() const { return m_isLayoutTransparent; }
 
 private:
   int m_bufferId = -1;
+  bool m_isLayoutTransparent{false};
   // shared_ptr bits, shared between
   // CDVDVideoCodecAndroidMediaCodec and CRendererMediaCodec.
   std::shared_ptr<CMediaCodecSurfaceTexture> m_surfacetexture;
@@ -179,6 +183,8 @@ protected:
 
   CDVDStreamInfo m_hints;
   std::string m_mime;
+  int m_outputColorTransfer{0};
+  bool m_isLayoutTransparent{false};
   std::string m_codecname;
   std::string m_formatname;
   bool m_opened = false;

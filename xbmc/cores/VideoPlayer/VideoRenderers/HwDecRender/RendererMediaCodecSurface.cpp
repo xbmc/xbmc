@@ -24,6 +24,12 @@
 #include <chrono>
 #include <thread>
 
+namespace
+{
+constexpr int COLOR_BLACK = static_cast<int>(0xFF000000);
+constexpr int COLOR_TRANSPARENT = 0;
+} // namespace
+
 CRendererMediaCodecSurface::CRendererMediaCodecSurface()
 {
   CLog::Log(LOGINFO, "Instancing CRendererMediaCodecSurface");
@@ -76,14 +82,19 @@ bool CRendererMediaCodecSurface::Configure(const VideoPicture &picture, float fp
       CServiceBroker::GetWinSystem()->GetGfxContext().SetTransferPQ(true);
   }
 
+  const auto* buffer = dynamic_cast<const CMediaCodecVideoBuffer*>(picture.videoBuffer);
+  SetLayoutTransparent(buffer && buffer->IsLayoutTransparent());
+
   return true;
 }
 
 bool CRendererMediaCodecSurface::ConfigChanged(const VideoPicture& picture)
 {
   // Buffers with a surface texture have no video view, so they need the other renderer.
+  // The renderer is kept for the next video, which can need another layout.
   const auto* buffer = dynamic_cast<CMediaCodecVideoBuffer*>(picture.videoBuffer);
-  return buffer && buffer->HasSurfaceTexture();
+  return buffer &&
+         (buffer->HasSurfaceTexture() || buffer->IsLayoutTransparent() != m_isLayoutTransparent);
 }
 
 CRenderInfo CRendererMediaCodecSurface::GetRenderInfo()
@@ -145,6 +156,16 @@ void CRendererMediaCodecSurface::Reset()
   m_lastIndex = -1;
 
   CServiceBroker::GetWinSystem()->GetGfxContext().SetTransferPQ(false);
+}
+
+void CRendererMediaCodecSurface::SetLayoutTransparent(bool transparent)
+{
+  if (transparent == m_isLayoutTransparent)
+    return;
+
+  CLog::Log(LOGDEBUG, "CRendererMediaCodecSurface: transparent video layout: {}", transparent);
+  CXBMCApp::Get().SetVideoLayoutBackgroundColor(transparent ? COLOR_TRANSPARENT : COLOR_BLACK);
+  m_isLayoutTransparent = transparent;
 }
 
 void CRendererMediaCodecSurface::RenderUpdate(int index, int index2, bool clear, unsigned int flags, unsigned int alpha)
