@@ -209,6 +209,68 @@ float DisplayRatio(const CRectInt& rect, float par)
 
 } // namespace
 
+//! Zoom is offered on this, so it holds whether or not live detection is on.
+TEST_F(TestLiveGeometryMonitor, SaysWhetherThePicturesCanBeRead)
+{
+  class COpaqueBuffer : public CVideoBuffer
+  {
+  public:
+    explicit COpaqueBuffer(bool reduces) : CVideoBuffer(0), m_reduces(reduces)
+    {
+      m_pixFormat = AV_PIX_FMT_MEDIACODEC;
+    }
+    bool CanReduceForAnalysis() const override { return m_reduces; }
+
+  private:
+    bool m_reduces;
+  };
+
+  TurnLiveDetectionOff();
+  OpenStream();
+  EXPECT_TRUE(m_processInfo->IsVideoReadable()) << "nothing is known yet";
+
+  Feed(LetterboxedMono());
+  EXPECT_TRUE(m_processInfo->IsVideoReadable()) << "a software picture";
+
+  for (const bool reduces : {false, true})
+  {
+    COpaqueBuffer buffer{reduces};
+    VideoPicture picture;
+    picture.iWidth = 1920;
+    picture.iHeight = 1080;
+    buffer.Acquire();
+    picture.videoBuffer = &buffer;
+    Feed(picture);
+    EXPECT_EQ(reduces, m_processInfo->IsVideoReadable());
+  }
+}
+
+//! A device that refuses the reduction leaves the pictures unread, whatever the buffer offers.
+TEST_F(TestLiveGeometryMonitor, SaysThePicturesCannotBeReadOnceTheReductionFails)
+{
+  class CRefusingBuffer : public CVideoBuffer
+  {
+  public:
+    CRefusingBuffer() : CVideoBuffer(0) { m_pixFormat = AV_PIX_FMT_D3D11VA_VLD; }
+    bool CanReduceForAnalysis() const override { return true; }
+  };
+
+  CRefusingBuffer buffer;
+  VideoPicture picture;
+  picture.iWidth = 1920;
+  picture.iHeight = 1080;
+  buffer.Acquire();
+  picture.videoBuffer = &buffer;
+
+  OpenStream();
+  Feed(picture);
+  Feed(picture);
+  EXPECT_FALSE(m_processInfo->IsVideoReadable());
+
+  OpenStream();
+  EXPECT_TRUE(m_processInfo->IsVideoReadable()) << "a new stream is judged afresh";
+}
+
 //! The baseline, and the proof that the harness reads a frame at all: a plainly letterboxed
 //! 16:9 frame with square pixels is served as the scope shape it is.
 TEST_F(TestLiveGeometryMonitor, ALetterboxedFrameIsServedAsItsRatio)

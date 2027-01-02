@@ -73,6 +73,7 @@
 #include <array>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -6483,9 +6484,9 @@ void CVideoPlayer::FlushRenderer()
   m_renderManager.Flush(true, true);
 }
 
-void CVideoPlayer::SetRenderViewMode(int mode, float par, float shift, bool stretch)
+void CVideoPlayer::SetRenderViewMode(int mode, float zoom, float par, float shift, bool stretch)
 {
-  m_processInfo->GetVideoSettingsLocked().SetViewMode(mode, par, shift, stretch);
+  m_processInfo->GetVideoSettingsLocked().SetViewMode(mode, zoom, par, shift, stretch);
   m_renderManager.SetVideoSettings(m_processInfo->GetVideoSettings());
   m_renderManager.SetViewMode(mode);
 }
@@ -6595,7 +6596,19 @@ bool CVideoPlayer::Supports(ERENDERFEATURE feature) const
   if (feature == ERENDERFEATURE::RENDERFEATURE_POSTPROCESS)
     return false;
 #endif
-  return m_renderManager.Supports(feature);
+  if (!m_renderManager.Supports(feature))
+  {
+    return false;
+  }
+
+  // Zoom is for a picture that cannot be measured. One already zoomed can always be set back.
+  if (feature == ERENDERFEATURE::RENDERFEATURE_ZOOM)
+  {
+    return !m_processInfo->IsVideoReadable() ||
+           std::abs(m_processInfo->GetVideoSettings().m_CustomZoomAmount - 1.0f) > 0.001f;
+  }
+
+  return true;
 }
 
 void CVideoPlayer::VideoParamsChange()

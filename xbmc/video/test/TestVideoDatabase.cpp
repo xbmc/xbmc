@@ -481,6 +481,24 @@ TEST_F(TestVideoDatabase, AStoredViewModeSinceRemovedReadsAsNormal)
   EXPECT_EQ(ViewModeStretchToFill, stored.m_ViewMode);
 }
 
+TEST_F(TestVideoDatabase, TheCustomZoomIsStoredAndReadBack)
+{
+  const int idFile{m_db.AddFile("/videos/custom.mkv")};
+  ASSERT_GT(idFile, 0);
+
+  CVideoSettings custom;
+  custom.m_ViewMode = ViewModeCustom;
+  for (const float zoom : {1.25f, 0.75f}) // the row is added, then updated
+  {
+    custom.m_CustomZoomAmount = zoom;
+    m_db.SetVideoSettings(idFile, custom);
+
+    CVideoSettings stored;
+    ASSERT_TRUE(m_db.GetVideoSettings(idFile, stored));
+    EXPECT_FLOAT_EQ(zoom, stored.m_CustomZoomAmount);
+  }
+}
+
 // zip:// (native) and archive:// (vfs addon) special case
 
 TEST_F(TestVideoDatabase, AddPathReusesRowAcrossZipAndArchiveProtocols)

@@ -94,6 +94,7 @@ void CVideoPlayerWasm::CreatePlayers()
           std::make_unique<CVideoPlayerAudioWasm>(*m_mediaPipeline, *m_processInfo);
       replaced = true;
     }
+    m_processInfo->SetVideoReadable(false);
   }
   else if (m_mediaPipeline || (!m_VideoPlayerVideo && !m_VideoPlayerAudio))
   {

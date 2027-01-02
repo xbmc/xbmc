@@ -9,6 +9,7 @@
 #include "DatabaseManager.h"
 #include "FileItem.h"
 #include "ServiceBroker.h"
+#include "cores/VideoSettings.h"
 #include "filesystem/File.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
@@ -502,14 +503,15 @@ TEST(TestVideoDatabaseContentGeometryMigration, UpgradingFrom154AddsTheTableAndI
 
   CVideoDatabase migrated;
   ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
-            migrated.Connect("MyVideosMigration158", settings, false));
+            migrated.Connect("MyVideosMigration160", settings, false));
 
-  EXPECT_EQ(158, migrated.GetSingleValueInt("SELECT idVersion FROM version"));
+  EXPECT_EQ(160, migrated.GetSingleValueInt("SELECT idVersion FROM version"));
 
-  // 157 drops the zoom the custom view mode no longer has, and keeps the rest of the row.
-  EXPECT_EQ(0, migrated.GetSingleValueInt(
-                   "SELECT count(*) FROM pragma_table_info('settings') WHERE name = 'ZoomAmount'"));
-  EXPECT_EQ(6, migrated.GetSingleValueInt("SELECT ViewMode FROM settings WHERE idFile = 1"));
+  // The zoom of the custom view mode is kept.
+  CVideoSettings zoomed;
+  ASSERT_TRUE(migrated.GetVideoSettings(1, zoomed));
+  EXPECT_EQ(ViewModeCustom, zoomed.m_ViewMode);
+  EXPECT_FLOAT_EQ(1.2f, zoomed.m_CustomZoomAmount);
 
   // The same upgrade carries the declaration columns, which live with the other per-file
   // overrides rather than in the cache.
@@ -529,6 +531,32 @@ TEST(TestVideoDatabaseContentGeometryMigration, UpgradingFrom154AddsTheTableAndI
   EXPECT_EQ(0, migrated.GetSingleValueInt(StringUtils::Format(
                    "SELECT count(*) FROM contentgeometry WHERE idFile={}", idFile)))
       << "the trigger recreated after the migration does not cover contentgeometry";
+
+  migrated.Close();
+}
+
+//! The tables 157 and 158 had no zoom, so every file gets one that changes nothing.
+TEST(TestVideoDatabaseContentGeometryMigration, UpgradingFrom158AddsANeutralZoom)
+{
+  const DatabaseSettings settings{TestDatabaseSettings()};
+  {
+    CVideoDatabase old;
+    ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
+              old.Connect("MyVideosZoom158", settings, true));
+    ASSERT_TRUE(old.ExecuteQuery("ALTER TABLE settings DROP COLUMN ZoomAmount"));
+    ASSERT_TRUE(old.ExecuteQuery("INSERT INTO settings (idFile, ViewMode) VALUES (1, 6)"));
+    ASSERT_TRUE(old.ExecuteQuery("UPDATE version SET idVersion=158"));
+    old.Close();
+  }
+
+  ASSERT_TRUE(UpgradeThroughManager(&CAdvancedSettings::m_databaseVideo, "MyVideosZoom"));
+
+  CVideoDatabase migrated;
+  ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
+            migrated.Connect("MyVideosZoom160", settings, false));
+  CVideoSettings stored;
+  ASSERT_TRUE(migrated.GetVideoSettings(1, stored));
+  EXPECT_FLOAT_EQ(1.0f, stored.m_CustomZoomAmount);
 
   migrated.Close();
 }

@@ -44,6 +44,11 @@ public:
   std::string GetVideoStereoMode();
   void SetVideoDimensions(int width, int height);
   void GetVideoDimensions(int &width, int &height);
+  //! \brief Whether the decoded pictures can be read, which live content geometry needs. Kept
+  //! here because the video player is replaced on the player thread. Safe from any thread.
+  void SetVideoReadable(bool readable) { m_videoReadable = readable; }
+  bool IsVideoReadable() const { return m_videoReadable; }
+
   void SetVideoFps(float fps);
   float GetVideoFps();
   void SetVideoDAR(float dar);
@@ -194,6 +199,7 @@ protected:
   CCriticalSection m_stateSection;
   bool m_stateSeeking;
   std::atomic_int m_levelVQ;
+  std::atomic_bool m_videoReadable{true};
   std::atomic_bool m_renderGuiLayer;
   std::atomic_bool m_renderVideoLayer;
   float m_tempo;

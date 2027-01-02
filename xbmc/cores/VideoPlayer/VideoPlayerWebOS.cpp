@@ -133,6 +133,7 @@ void CVideoPlayerWebOS::CreatePlayers()
       m_VideoPlayerVideo->EnableSubtitle(subtitlesEnabled);
       m_VideoPlayerVideo->SetSubtitleDelay(subtitleDelay);
     }
+    m_processInfo->SetVideoReadable(false);
   }
   else if (m_mediaPipelineWebOS || (!m_VideoPlayerVideo && !m_VideoPlayerAudio))
   {

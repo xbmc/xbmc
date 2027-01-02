@@ -49,6 +49,7 @@ public:
                                     unsigned int sourceWidth,
                                     unsigned int sourceHeight,
                                     unsigned int targetWidth) override;
+  bool CanReduceForAnalysis() const override { return true; }
 
   ID3D11View* view = nullptr;
   DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;

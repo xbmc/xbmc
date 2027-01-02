@@ -70,7 +70,7 @@ void CVideoDatabaseDDL::CreateTables(CDatabase& db)
       "VideoStream integer,"
       "TonemapMethod integer, TonemapParam float, Orientation integer, CenterMixLevel integer, "
       "Hue float, Saturation float,"
-      "DeclaredAspect float, DeclaredOn text, DetectedWhenDeclared float)\n");
+      "DeclaredAspect float, DeclaredOn text, DetectedWhenDeclared float, ZoomAmount float)\n");
 
   CLog::Log(LOGINFO, "create stacktimes table");
   db.ExecuteQuery("CREATE TABLE stacktimes (idFile integer, times text)\n");

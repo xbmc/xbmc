@@ -164,6 +164,9 @@ public:
     return ReductionResult::Unsupported;
   }
 
+  //! \brief Whether ReduceForAnalysis() is implemented.
+  virtual bool CanReduceForAnalysis() const { return false; }
+
   static bool CopyPicture(YuvImage* pDst, YuvImage *pSrc);
   static bool CopyNV12Picture(YuvImage* pDst, YuvImage *pSrc);
   static bool CopyYUV422PackedPicture(YuvImage* pDst, YuvImage *pSrc);

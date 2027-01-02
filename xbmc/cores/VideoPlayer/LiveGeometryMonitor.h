@@ -112,6 +112,7 @@ private:
   float m_displayAspect{0.0f};
   float m_configuredPixelRatio{0.0f};
 
+  bool m_reductionFailed{false}; //!< the last attempt to reduce a picture
   bool m_unreadableLogged{false};
   bool m_reducedLogged{false};
 
