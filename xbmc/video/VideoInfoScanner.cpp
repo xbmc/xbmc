@@ -2497,6 +2497,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     m_database.Close();
 
+    if (lResult > -1)
+      m_addedPaths.emplace_back(path);
+
     CFileItemPtr itemCopy = std::make_shared<CFileItem>(*pItem);
     CVariant data;
     data["added"] = true;
