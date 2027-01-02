@@ -9,6 +9,12 @@
 #pragma once
 
 #include "cores/VideoPlayer/VideoRenderers/BaseRenderer.h"
+#include "rendering/capture/CaptureTypes.h"
+
+#include "platform/android/activity/JNIXBMCVideoView.h"
+
+#include <functional>
+#include <memory>
 
 class CMediaCodecVideoBuffer;
 
@@ -30,6 +36,9 @@ public:
   void UnInit() override{};
   void Update() override{};
   void RenderUpdate(int index, int index2, bool clear, unsigned int flags, unsigned int alpha) override;
+  bool CaptureVideoFrameAsync(
+      const KODI::RENDERING::CAPTURE::CaptureSpec& spec,
+      std::function<void(KODI::RENDERING::CAPTURE::CaptureResult)> callback) override;
   bool SupportsMultiPassRendering() override { return false; }
 
   // Player functions
@@ -49,6 +58,7 @@ private:
   bool m_bConfigured = false;
   CRect m_surfDestRect;
   int m_lastIndex = -1;
+  std::shared_ptr<jni::CJNIXBMCVideoView> m_videoView;
 
   struct BUFFER
   {

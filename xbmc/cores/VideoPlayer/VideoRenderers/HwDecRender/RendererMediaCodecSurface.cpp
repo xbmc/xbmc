@@ -13,16 +13,43 @@
 #include "DVDCodecs/Video/DVDVideoCodecAndroidMediaCodec.h"
 #include "ServiceBroker.h"
 #include "rendering/RenderSystem.h"
+#include "rendering/capture/CapturePixels.h"
+#include "rendering/capture/CaptureTypes.h"
 #include "settings/MediaSettings.h"
-#include "utils/TimeUtils.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
 #include "platform/android/activity/XBMCApp.h"
 
-#include <chrono>
-#include <thread>
+#include <cstdint>
+#include <limits>
+#include <utility>
+
+#include <androidjni/Build.h>
+
+namespace
+{
+constexpr uint64_t MAX_CAPTURE_PIXELS = 128 * 1024 * 1024 / 12;
+
+KODI::RENDERING::CAPTURE::CaptureResult MakeCaptureResult(std::unique_ptr<uint8_t[]> pixels,
+                                                          unsigned int width,
+                                                          unsigned int height)
+{
+  using namespace KODI::RENDERING::CAPTURE;
+  CaptureResult result;
+  result.pixels = std::make_shared<CHeapCapturePixels>(std::move(pixels));
+  result.width = width;
+  result.height = height;
+  result.stride = static_cast<int>(width * 4);
+  result.format = AV_PIX_FMT_BGRA;
+  result.color.primaries = AVCOL_PRI_BT709;
+  result.color.transfer = AVCOL_TRC_IEC61966_2_1;
+  result.color.range = AVCOL_RANGE_JPEG;
+  result.content = CaptureContent::VIDEO;
+  return result;
+}
+} // namespace
 
 CRendererMediaCodecSurface::CRendererMediaCodecSurface()
 {
@@ -32,6 +59,58 @@ CRendererMediaCodecSurface::CRendererMediaCodecSurface()
 CRendererMediaCodecSurface::~CRendererMediaCodecSurface()
 {
   Reset();
+}
+
+bool CRendererMediaCodecSurface::CaptureVideoFrameAsync(
+    const KODI::RENDERING::CAPTURE::CaptureSpec& spec,
+    std::function<void(KODI::RENDERING::CAPTURE::CaptureResult)> callback)
+{
+  if (!callback || CJNIBuild::SDK_INT < 24 ||
+      (spec.format != KODI::RENDERING::CAPTURE::CaptureFormat::BGRA8 &&
+       spec.format != KODI::RENDERING::CAPTURE::CaptureFormat::NATIVE))
+    return false;
+
+  if (!m_videoView)
+  {
+    callback({});
+    return true;
+  }
+
+  const CGraphicContext& gfxContext = CServiceBroker::GetWinSystem()->GetGfxContext();
+  CRect visibleRect{m_surfDestRect};
+  visibleRect.Intersect(CRect(0.0f, 0.0f, static_cast<float>(gfxContext.GetWidth()),
+                              static_cast<float>(gfxContext.GetHeight())));
+
+  const int sourceWidth = static_cast<int>(m_surfDestRect.Width());
+  const int sourceHeight = static_cast<int>(m_surfDestRect.Height());
+  const int left = static_cast<int>(visibleRect.x1 - m_surfDestRect.x1);
+  const int top = static_cast<int>(visibleRect.y1 - m_surfDestRect.y1);
+  const int cropWidth = static_cast<int>(visibleRect.Width());
+  const int cropHeight = static_cast<int>(visibleRect.Height());
+  const unsigned int width = spec.width ? spec.width : cropWidth;
+  const unsigned int height = spec.height ? spec.height : cropHeight;
+  const uint64_t pixelCount = static_cast<uint64_t>(width) * height;
+  if (sourceWidth <= 0 || sourceHeight <= 0 || cropWidth <= 0 || cropHeight <= 0 || width == 0 ||
+      height == 0)
+  {
+    callback({});
+    return true;
+  }
+
+  if (width > static_cast<unsigned int>(std::numeric_limits<int>::max()) / height / 4 ||
+      pixelCount > MAX_CAPTURE_PIXELS)
+    return false;
+
+  const auto status = m_videoView->requestCapture(
+      sourceWidth, sourceHeight, left, top, cropWidth, cropHeight, width, height,
+      [callback = std::move(callback), width, height](std::unique_ptr<uint8_t[]> pixels)
+      {
+        if (pixels)
+          callback(MakeCaptureResult(std::move(pixels), width, height));
+        else
+          callback({});
+      });
+  return status != jni::CJNIXBMCVideoView::CaptureRequestStatus::FAILED;
 }
 
 CBaseRenderer* CRendererMediaCodecSurface::Create(CVideoBuffer *buffer)
@@ -140,6 +219,7 @@ bool CRendererMediaCodecSurface::Supports(ERENDERFEATURE feature) const
 
 void CRendererMediaCodecSurface::Reset()
 {
+  m_videoView.reset();
   for (int i = 0 ; i < 4 ; ++i)
     ReleaseVideoBuffer(i, false);
   m_lastIndex = -1;
@@ -147,8 +227,16 @@ void CRendererMediaCodecSurface::Reset()
   CServiceBroker::GetWinSystem()->GetGfxContext().SetTransferPQ(false);
 }
 
-void CRendererMediaCodecSurface::RenderUpdate(int index, int index2, bool clear, unsigned int flags, unsigned int alpha)
+void CRendererMediaCodecSurface::RenderUpdate(
+    int index, int index2, bool clear, unsigned int flags, unsigned int alpha)
 {
+  auto* videoBuffer = m_buffers[index].videoBuffer;
+  auto* mediaCodecBuffer = dynamic_cast<CMediaCodecVideoBuffer*>(videoBuffer);
+  if (mediaCodecBuffer)
+    m_videoView = mediaCodecBuffer->GetVideoView();
+  else if (videoBuffer)
+    m_videoView.reset();
+
   m_bConfigured = true;
 
   // this hack is needed to get the 2D mode of a 3D movie going
