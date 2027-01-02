@@ -209,15 +209,26 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
       std::unique_lock l(*this);
-      obj->Acquire();
-      currentObjects.insert(obj);
+      if (++currentObjects[obj] == 1)
+        obj->Acquire();
     }
 
     void PythonLanguageHook::UnregisterAddonClassInstance(AddonClass* obj)
     {
       XBMC_TRACE;
-      std::unique_lock l(*this);
-      if (currentObjects.erase(obj) > 0)
+      bool release = false;
+      {
+        std::unique_lock l(*this);
+        if (const auto it = currentObjects.find(obj); it != currentObjects.end())
+        {
+          if (--it->second == 0)
+          {
+            currentObjects.erase(it);
+            release = true;
+          }
+        }
+      }
+      if (release)
         obj->Release();
     }
 

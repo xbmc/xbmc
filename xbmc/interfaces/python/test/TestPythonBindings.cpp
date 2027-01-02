@@ -6,18 +6,28 @@
  *  See LICENSES/README.md for more information.
  */
 
+// clang-format off
 // python.h should always be included first before any other includes
 #include <Python.h>
+// clang-format on
 
+#include "ServiceBroker.h"
 #include "filesystem/SpecialProtocol.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIControlGroup.h"
+#include "guilib/GUIWindow.h"
+#include "guilib/GUIWindowManager.h"
+#include "guilib/test/TestGUIStubs.h"
 #include "interfaces/python/AddonPythonInvoker.h"
+#include "interfaces/python/LanguageHook.h"
 #ifdef HAS_WEB_INTERFACE
 #include "network/httprequesthandler/python/HTTPPythonWsgiInvoker.h"
 #endif
 
-#include <gtest/gtest.h>
-
+#include <memory>
 #include <string>
+
+#include <gtest/gtest.h>
 
 namespace
 {
@@ -27,6 +37,25 @@ bool RunPy(const char* code)
 {
   return PyRun_SimpleString(code) == 0;
 }
+
+struct ScopedTestGui
+{
+  ScopedTestGui()
+  {
+    CServiceBroker::RegisterWinSystem(&winSystem);
+    gui = std::make_unique<KODI::GUILIB::TEST::CTestGUIComponent>(
+        KODI::GUILIB::TEST::CTestGUIComponent::InfoManager::WITH);
+  }
+  ~ScopedTestGui()
+  {
+    // CGUIWindowManager::DeInitialize locks the gfx context, so the window system outlives the GUI
+    gui.reset();
+    CServiceBroker::UnregisterWinSystem();
+  }
+
+  KODI::GUILIB::TEST::CTestWinSystem winSystem;
+  std::unique_ptr<KODI::GUILIB::TEST::CTestGUIComponent> gui;
+};
 
 class TestPythonBindings : public ::testing::Test
 {
@@ -342,6 +371,68 @@ for cls in (xbmc.Player, xbmc.Monitor, xbmcgui.WindowXMLDialog):
   Py_EndInterpreter(sub);
   PyThreadState_Swap(mainState);
 #endif
+}
+
+// controls returned through KODI_DYNAMIC_RETURN own a reference and stay valid after their owner is gone
+TEST_F(TestPythonBindings, ReturnedControlsAreOwned)
+{
+  if (!s_pythonUp)
+    GTEST_SKIP() << "python runtime not initialized";
+  ASSERT_TRUE(s_mainImportOk);
+
+  ScopedTestGui testGui;
+  auto* window = new CGUIWindow(5000, "");
+  window->AddControl(new CGUIControlGroup(5000, 50, 10, 20, 30, 40));
+  CServiceBroker::GetGUI()->GetWindowManager().Add(window);
+
+  PyThreadState* mainState = PyThreadState_Get();
+  PyThreadState* sub = Py_NewInterpreter();
+  ASSERT_NE(sub, nullptr);
+
+  XBMCAddon::AddonClass::Ref<XBMCAddon::Python::PythonLanguageHook> hook(
+      new XBMCAddon::Python::PythonLanguageHook(sub->interp));
+  hook->RegisterMe();
+
+  const bool ok = RunPy(R"py(
+import xbmcgui
+
+c = xbmcgui.Window(5000).getControl(50)
+assert isinstance(c, xbmcgui.ControlGroup), type(c)
+assert c.thisown
+assert c.getId() == 0, c.getId()
+assert (c.getX(), c.getY()) == (10, 20), (c.getX(), c.getY())
+del c
+
+w = xbmcgui.Window(5000)
+try:
+    c1 = w.getControl(50)
+    c2 = w.getControl(50)
+    assert c1.thisown and c2.thisown
+    assert c1.getId() == 50 and c2.getId() == 50
+    del c1
+    assert c2.getId() == 50, c2.getId()
+finally:
+    del w
+assert c2.getId() == 0, c2.getId()
+assert (c2.getX(), c2.getY()) == (10, 20), (c2.getX(), c2.getY())
+del c2
+
+cl = xbmcgui.ControlList(0, 0, 100, 100)
+s1 = cl.getSpinControl()
+s2 = cl.getSpinControl()
+assert isinstance(s1, xbmcgui.ControlSpin), type(s1)
+assert s1.thisown and s2.thisown
+del s1, cl
+assert (s2.getX(), s2.getY()) == (65, 85), (s2.getX(), s2.getY())
+del s2
+)py");
+
+  PyErr_Clear();
+  Py_EndInterpreter(sub);
+  EXPECT_FALSE(hook->HasRegisteredAddonClasses());
+  hook->UnregisterMe();
+  PyThreadState_Swap(mainState);
+  EXPECT_TRUE(ok);
 }
 
 } // namespace

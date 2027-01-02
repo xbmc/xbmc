@@ -11,9 +11,9 @@
 #include "interfaces/legacy/LanguageHook.h"
 #include "threads/Event.h"
 
+#include <cstddef>
 #include <map>
 #include <mutex>
-#include <set>
 
 #include <Python.h>
 
@@ -32,7 +32,7 @@ namespace XBMCAddon
     {
       PyInterpreterState* m_interp;
       CCriticalSection crit;
-      std::set<AddonClass*> currentObjects;
+      std::map<AddonClass*, std::size_t> currentObjects;
 
       // This constructor is only used to instantiate the global LanguageHook
       inline PythonLanguageHook() : m_interp(NULL)  {  }
@@ -83,8 +83,11 @@ namespace XBMCAddon
       }
 
       // You should hold the lock on the LanguageHook itself if you're
-      // going to do anything with the set that gets returned.
-      inline std::set<AddonClass*>& GetRegisteredAddonClasses() { return currentObjects; }
+      // going to do anything with the map that gets returned.
+      inline const std::map<AddonClass*, std::size_t>& GetRegisteredAddonClasses() const
+      {
+        return currentObjects;
+      }
 
       void UnregisterMe();
       void RegisterMe();

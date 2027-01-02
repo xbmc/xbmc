@@ -38,14 +38,13 @@
 %}
 %include "kodi_buffer.i"
 
-/* 5. most-derived return type via RTTI */
-%include "kodi_dyncast.i"
-
 /* 6. build-time failure for any unconverted container */
 %include "kodi_guard.i"
 
 /* 7b. director callbacks must not let a python exception reach std::terminate */
 %include "kodi_addonclass.i"
+/* most-derived return type via RTTI; must follow kodi_addonclass.i for KodiSwig_acquire */
+%include "kodi_dyncast.i"
 %include "kodi_construct.i"
 
 /* 7d. PEP 484 annotations for the -pyi stubs */

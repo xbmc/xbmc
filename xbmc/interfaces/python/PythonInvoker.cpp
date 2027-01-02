@@ -70,7 +70,7 @@ static const std::string getListOfAddonClassesAsString(
 {
   std::string message;
   std::unique_lock l(*(languageHook.get()));
-  const std::set<XBMCAddon::AddonClass*>& acs = languageHook->GetRegisteredAddonClasses();
+  const auto& acs = languageHook->GetRegisteredAddonClasses();
   bool firstTime = true;
   for (const auto& iter : acs)
   {
@@ -78,7 +78,7 @@ static const std::string getListOfAddonClassesAsString(
       message += ",";
     else
       firstTime = false;
-    message += iter->GetClassname();
+    message += iter.first->GetClassname();
   }
 
   return message;
