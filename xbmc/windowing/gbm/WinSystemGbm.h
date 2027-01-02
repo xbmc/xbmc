@@ -65,6 +65,8 @@ public:
 
   bool CanDoWindowed() override { return false; }
   void UpdateResolutions() override;
+  void OnSleep() override;
+  void OnWake() override;
 
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
 
