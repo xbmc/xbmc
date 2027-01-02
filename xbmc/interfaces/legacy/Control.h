@@ -615,6 +615,10 @@ namespace XBMCAddon
       std::string m_label{};
       bool m_visible{true};
       CGUIControl* pGUIControl = nullptr;
+      //! CGUIWindow::GetControlsGeneration() of the window when the control was found or added
+      uint32_t m_controlsGeneration{0};
+      //! Type of pGUIControl when the control was found or added
+      CGUIControl::GUICONTROLTYPES m_controlType{CGUIControl::GUICONTROL_UNKNOWN};
 #endif
 
     };

@@ -10,6 +10,8 @@
 
 #include "GUIControl.h"
 
+#include <algorithm>
+
 class CGUIControlLookup : public CGUIControl
 {
 public:
@@ -20,6 +22,15 @@ public:
   ~CGUIControlLookup(void) override = default;
 
   CGUIControl *GetControl(int id, std::vector<CGUIControl*> *idCollector = nullptr) override;
+
+  //! \brief Whether the control is registered under the id. Only compares the pointer.
+  bool ContainsControl(int id, const CGUIControl* control) const
+  {
+    const auto range = m_lookup.equal_range(id);
+    return std::any_of(range.first, range.second,
+                       [control](const auto& entry) { return entry.second == control; });
+  }
+
 protected:
   typedef std::multimap<int, CGUIControl *> LookupMap;
 

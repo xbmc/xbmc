@@ -43,6 +43,9 @@
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
+#include "windowing/WinSystem.h"
+
+#include <mutex>
 
 using namespace KODI;
 using KODI::MEDIA::MediaSection;
@@ -122,6 +125,8 @@ void CGUIDialogContextMenu::OnInitWindow()
 
 void CGUIDialogContextMenu::SetupButtons()
 {
+  std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
+
   if (m_buttons.empty())
     return;
 
