@@ -148,6 +148,8 @@ public:
    */
   bool HasPlayedFirstFile() const;
 
+  Id GetOpeningPlaylist() const { return m_openingPlaylist; }
+
   /*! \brief Set repeat state of a playlist.
    If called while in Party Mode, repeat is disabled.
    \param playlistId the playlist to set repeat state for, PLAYLIST::TYPE_MUSIC or PLAYLIST::TYPE_VIDEO.
@@ -201,6 +203,7 @@ protected:
   std::chrono::time_point<std::chrono::steady_clock> m_failedSongsStart;
   int m_iCurrentSong;
   Id m_iCurrentPlayList{Id::TYPE_NONE};
+  Id m_openingPlaylist{Id::TYPE_NONE};
   CPlayList* m_PlaylistMusic;
   CPlayList* m_PlaylistVideo;
   CPlayList* m_PlaylistEmpty;

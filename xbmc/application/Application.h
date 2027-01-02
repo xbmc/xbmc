@@ -169,6 +169,7 @@ public:
   bool ExecuteXBMCAction(std::string action, const std::shared_ptr<CGUIListItem>& item = NULL);
 
   bool WasPlaybackCancelled() const { return m_cancelPlayback; }
+  bool IsOpeningStackPart() const { return m_openingStackPart; }
 
 #ifdef HAS_OPTICAL_DRIVE
   std::unique_ptr<MEDIA_DETECT::CAutorun> m_Autorun;
@@ -230,6 +231,7 @@ protected:
 
   int m_nextPlaylistItem = -1;
   bool m_cancelPlayback{false};
+  bool m_openingStackPart{false};
 
   std::chrono::time_point<std::chrono::steady_clock> m_lastRenderTime;
   bool m_skipGuiRender = false;
