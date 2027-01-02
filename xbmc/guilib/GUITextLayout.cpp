@@ -76,7 +76,9 @@ size_t FindLineBreak(CGUIFont& font,
   size_t next = 0;
   for (size_t pos = 1; pos <= text.size(); ++pos)
   {
-    if (pos != text.size() && breaks[pos - 1] != LINEBREAK_ALLOWBREAK)
+    // Kodi does not draw a visible hyphen when breaking at a soft hyphen.
+    if (pos != text.size() &&
+        (breaks[pos - 1] != LINEBREAK_ALLOWBREAK || (text[pos - 1] & 0xffffffff) == U'\u00AD'))
       continue;
 
     size_t end = pos;

@@ -411,6 +411,20 @@ TEST_F(TestGUIFontTTF, WrapFitsLaterBreakAfterWideEmojiPrefix)
   EXPECT_EQ(layout.m_lines.front().m_text, first);
 }
 
+TEST_F(TestGUIFontTTF, WrapKeepsWordWithSoftHyphenTogether)
+{
+  CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
+  CWrapLayout layout(&font, true);
+  const vecText word{U'D', U'o', U'n', U'a', U'u', U'\u00AD', U'd', U'a', U'm', U'p', U'f'};
+  vecText text{U'a', U' '};
+  text.insert(text.end(), word.begin(), word.end());
+
+  layout.WrapText(text, font.GetTextWidth(word));
+  ASSERT_EQ(layout.m_lines.size(), 2u);
+  EXPECT_EQ(layout.m_lines.front().m_text, vecText{U'a'});
+  EXPECT_EQ(layout.m_lines.back().m_text, word);
+}
+
 TEST_F(TestGUIFontTTF, WrapMixedTextAfterIdeographs)
 {
   CGUIFont font("test", 0, 0, 0, 1.0f, 20.0f, m_font.get());
