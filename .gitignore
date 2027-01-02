@@ -137,6 +137,7 @@ cmake_install.cmake
 /addons/kodi.binary.instance.screensaver/addon.xml
 /addons/kodi.binary.instance.vfs/addon.xml
 /addons/kodi.binary.instance.videocodec/addon.xml
+/addons/kodi.binary.instance.videoprocessor/addon.xml
 /addons/kodi.binary.instance.visualization/addon.xml
 /addons/xbmc.addon/addon.xml
 /addons/xbmc.json/addon.xml

@@ -1035,9 +1035,10 @@ void CWinSystemWin32::UpdateResolutions()
 
   uint32_t dwFlags = details->Interlaced ? D3DPRESENTFLAG_INTERLACED : 0;
 
-  RESOLUTION_INFO& info = CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
+  RESOLUTION_INFO info = CDisplaySettings::GetInstance().CopyResolutionInfo(RES_DESKTOP);
   UpdateDesktopResolution(info, monitorName, w, h, refreshRate, dwFlags);
   info.strOutput = strOutput;
+  CDisplaySettings::GetInstance().SetResolutionInfo(RES_DESKTOP, info);
 
   CLog::Log(LOGINFO, "Primary mode: {}", info.strMode);
 

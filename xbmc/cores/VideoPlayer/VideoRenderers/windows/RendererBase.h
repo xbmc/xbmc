@@ -71,6 +71,7 @@ public:
   bool IsLoaded() { return m_bLoaded; }
 
   virtual void AppendPicture(const VideoPicture& picture);
+  void SetParams(const VideoPicture& picture);
   virtual void ReleasePicture();
   virtual bool UploadBuffer() { return false; }
   virtual HRESULT GetResource(ID3D11Resource** ppResource, unsigned* index) const;

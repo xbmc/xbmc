@@ -26755,3 +26755,21 @@ msgstr ""
 msgctxt "#40871"
 msgid "Go to album"
 msgstr ""
+
+#. Label of the setting for the video processing add-on that comes before the others
+#: system/settings/settings.xml
+msgctxt "#40872"
+msgid "First video processing add-on"
+msgstr ""
+
+#. Description of setting with label #40872 "First video processing add-on"
+#: system/settings/settings.xml
+msgctxt "#40873"
+msgid "Video processing add-ons change video before it is shown, for example to interpolate motion. When several are enabled, each one that accepts a video gets the pictures of the one before it. This one comes first. Each add-on has its own settings."
+msgstr ""
+
+#. Name of the add-ons that process decoded video
+#: xbmc/addons/addoninfo/AddonInfo.cpp
+msgctxt "#40874"
+msgid "Video processing"
+msgstr ""

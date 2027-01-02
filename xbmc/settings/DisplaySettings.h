@@ -82,8 +82,18 @@ public:
   const RESOLUTION_INFO& GetResolutionInfo(RESOLUTION resolution) const;
   RESOLUTION_INFO& GetResolutionInfo(size_t index);
   RESOLUTION_INFO& GetResolutionInfo(RESOLUTION resolution);
-  size_t ResolutionInfoSize() const { return m_resolutions.size(); }
+  size_t ResolutionInfoSize() const;
   void AddResolutionInfo(const RESOLUTION_INFO &resolution);
+
+  /*!
+   \brief Returns a copy of a resolution, or the defaults when there is no such resolution
+
+   Unlike the references of GetResolutionInfo(), it can be used on any thread while the list
+   of resolutions changes.
+   */
+  RESOLUTION_INFO CopyResolutionInfo(RESOLUTION resolution) const;
+  //! \brief Replaces an existing resolution, which CopyResolutionInfo() sees as a whole
+  void SetResolutionInfo(RESOLUTION resolution, const RESOLUTION_INFO& info);
 
   const RESOLUTION_INFO& GetCurrentResolutionInfo() const { return GetResolutionInfo(m_currentResolution); }
   RESOLUTION_INFO& GetCurrentResolutionInfo() { return GetResolutionInfo(m_currentResolution); }

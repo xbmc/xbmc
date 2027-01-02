@@ -25,6 +25,7 @@
 #include "threads/SingleLock.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
+#include "video/geometry/GeometryTransforms.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
@@ -242,6 +243,24 @@ bool CRenderManager::Configure()
   }
 
   m_pRenderer->SetVideoSettings(m_playerPort->GetVideoSettings());
+  const VideoPicture* source =
+      m_pConfigPicture->videoBuffer ? m_pConfigPicture->videoBuffer->GetGeometrySource() : nullptr;
+  unsigned int width = 0;
+  unsigned int height = 0;
+  if (source)
+  {
+    // The content of one view is measured, and the add-ons can change the 3D layout
+    const CRectInt measured = KODI::VIDEO::GEOMETRY::MeasuredFrameRect(
+        source->stereoMode, source->iWidth, source->iHeight);
+    const CRectInt view = KODI::VIDEO::GEOMETRY::MeasuredFrameRect(
+        m_pConfigPicture->stereoMode, m_pConfigPicture->iWidth, m_pConfigPicture->iHeight);
+    if (!view.IsEmpty())
+    {
+      width = measured.Width() * m_pConfigPicture->iWidth / view.Width();
+      height = measured.Height() * m_pConfigPicture->iHeight / view.Height();
+    }
+  }
+  m_pRenderer->SetGeometrySourceSize(width, height);
   bool result = keepRenderer || m_pRenderer->Configure(*m_pConfigPicture, m_fps, m_orientation);
   if (result)
   {

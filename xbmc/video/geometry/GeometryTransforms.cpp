@@ -87,6 +87,21 @@ CRectInt MeasuredFrameRect(std::string_view stereoMode, unsigned int width, unsi
   return view.IsEmpty() ? CRectInt{0, 0, static_cast<int>(width), static_cast<int>(height)} : view;
 }
 
+float StereoViewAspect(std::string_view stereoMode, float displayAspect, bool stated)
+{
+  // The widest films are 2.76:1, which a container states for their views in half size
+  const bool widestFilm = stated && std::abs(displayAspect - 2.76f) < 0.015f;
+
+  if ((stereoMode == "left_right" || stereoMode == "right_left") && displayAspect > 2.6f &&
+      !widestFilm)
+    return displayAspect / 2.0f;
+
+  if ((stereoMode == "top_bottom" || stereoMode == "bottom_top") && displayAspect < 1.25f)
+    return displayAspect * 2.0f;
+
+  return displayAspect;
+}
+
 CRectInt ScaleRect(const CRectInt& rect,
                    unsigned int fromWidth,
                    unsigned int fromHeight,

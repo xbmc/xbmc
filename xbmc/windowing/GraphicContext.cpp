@@ -684,13 +684,14 @@ void CGraphicContext::ResetOverscan(RESOLUTION res, OVERSCAN &overscan)
 
 void CGraphicContext::ResetScreenParameters(RESOLUTION res)
 {
-  RESOLUTION_INFO& info = CDisplaySettings::GetInstance().GetResolutionInfo(res);
+  RESOLUTION_INFO info = CDisplaySettings::GetInstance().CopyResolutionInfo(res);
 
   info.iSubtitles = info.iHeight;
   info.fPixelRatio = 1.0f;
   info.iScreenWidth = info.iWidth;
   info.iScreenHeight = info.iHeight;
   ResetOverscan(res, info.Overscan);
+  CDisplaySettings::GetInstance().SetResolutionInfo(res, info);
 }
 
 void CGraphicContext::Clear()
@@ -715,7 +716,7 @@ void CGraphicContext::ApplyStateBlock()
 
 const RESOLUTION_INFO CGraphicContext::GetResInfo(RESOLUTION res) const
 {
-  RESOLUTION_INFO info = CDisplaySettings::GetInstance().GetResolutionInfo(res);
+  RESOLUTION_INFO info = CDisplaySettings::GetInstance().CopyResolutionInfo(res);
 
   if (m_stereoMode == RenderStereoMode::SPLIT_HORIZONTAL)
   {
@@ -754,7 +755,7 @@ const RESOLUTION_INFO CGraphicContext::GetResInfo(RESOLUTION res) const
 
 void CGraphicContext::SetResInfo(RESOLUTION res, const RESOLUTION_INFO& info)
 {
-  RESOLUTION_INFO& curr = CDisplaySettings::GetInstance().GetResolutionInfo(res);
+  RESOLUTION_INFO curr = CDisplaySettings::GetInstance().CopyResolutionInfo(res);
   curr.Overscan   = info.Overscan;
   curr.iSubtitles = info.iSubtitles;
   curr.fPixelRatio = info.fPixelRatio;
@@ -774,6 +775,7 @@ void CGraphicContext::SetResInfo(RESOLUTION res, const RESOLUTION_INFO& info)
     if((curr.dwFlags & D3DPRESENTFLAG_MODE3DTB) == 0)
       curr.fPixelRatio *= 2.0f;
   }
+  CDisplaySettings::GetInstance().SetResolutionInfo(res, curr);
 }
 
 const RESOLUTION_INFO CGraphicContext::GetResInfo() const

@@ -164,6 +164,7 @@ public:
   bool bVFR = false; // variable framerate
   bool bPTSInvalid = false; // pts cannot be trusted (avi's).
   bool bForcedAspect = false; // aspect is forced from container
+  bool bViewAspect = false; // aspect is the one of a single view of a 3D picture
   int iOrientation = 0; // orientation of the video in degrees counter clockwise
   int iBitsPerPixel = 0;
   int iBitRate = 0;

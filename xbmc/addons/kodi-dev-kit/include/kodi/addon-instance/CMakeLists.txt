@@ -13,6 +13,7 @@ set(HEADERS
   ShaderPreset.h
   VFS.h
   VideoCodec.h
+  VideoProcessor.h
   Visualization.h
 )
 

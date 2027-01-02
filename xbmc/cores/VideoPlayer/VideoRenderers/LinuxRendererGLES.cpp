@@ -251,6 +251,11 @@ void CLinuxRendererGLES::AddVideoPicture(const VideoPicture &picture, int index)
   buf.videoBuffer = picture.videoBuffer;
   buf.videoBuffer->Acquire();
   buf.loaded = false;
+  SetBufferColor(buf, picture);
+}
+
+void CLinuxRendererGLES::SetBufferColor(CPictureBuffer& buf, const VideoPicture& picture)
+{
   buf.m_srcPrimaries = picture.color_primaries;
   buf.m_srcColSpace = picture.color_space;
   buf.m_srcColTransfer = picture.color_transfer;

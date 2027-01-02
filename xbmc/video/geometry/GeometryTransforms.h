@@ -53,6 +53,16 @@ CRectInt StereoViewRect(std::string_view stereoMode, unsigned int width, unsigne
 //! \brief The region a measurement describes: one view of a packed frame, else the whole.
 CRectInt MeasuredFrameRect(std::string_view stereoMode, unsigned int width, unsigned int height);
 
+/*!
+ * \brief The ratio to show one view of a packed stereoscopic frame at.
+ *
+ * Views in half size have the ratio of the frame. Those in full size, which only an unusual ratio
+ * of the frame can tell, have half or twice of it.
+ * \param displayAspect the ratio the whole packed frame is displayed at
+ * \param stated whether the container states that ratio
+ */
+float StereoViewAspect(std::string_view stereoMode, float displayAspect, bool stated);
+
 //! \brief \p rect read in one coordinate space, expressed in another of the same shape.
 CRectInt ScaleRect(const CRectInt& rect,
                    unsigned int fromWidth,

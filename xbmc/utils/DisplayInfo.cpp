@@ -183,6 +183,22 @@ float CDisplayInfo::GetMaxLuminance() const
   return m_hdr_static_metadata->desired_content_max_luminance;
 }
 
+float CDisplayInfo::GetMaxAverageLuminance() const
+{
+  if (!m_hdr_static_metadata)
+    return 0.0f;
+
+  return m_hdr_static_metadata->desired_content_max_frame_avg_luminance;
+}
+
+float CDisplayInfo::GetMinLuminance() const
+{
+  if (!m_hdr_static_metadata)
+    return 0.0f;
+
+  return m_hdr_static_metadata->desired_content_min_luminance;
+}
+
 bool CDisplayInfo::SupportsEOTF(Eotf eotf) const
 {
   if (!m_hdr_static_metadata)

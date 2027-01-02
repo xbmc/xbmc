@@ -59,6 +59,7 @@ void CDVDStreamInfo::Clear()
   profile  = 0;
   ptsinvalid = false;
   forced_aspect = false;
+  view_aspect = false;
   bitsperpixel = 0;
   hdrType = StreamHdrType::HDR_TYPE_NONE;
   colorSpace = AVCOL_SPC_UNSPECIFIED;
@@ -106,6 +107,7 @@ bool CDVDStreamInfo::Equal(const CDVDStreamInfo& right, int compare)
   || profile != right.profile
   || ptsinvalid != right.ptsinvalid
   || forced_aspect != right.forced_aspect
+  || view_aspect != right.view_aspect
   || bitsperpixel != right.bitsperpixel
   || bitdepth != right.bitdepth
   || vfr != right.vfr
@@ -223,6 +225,7 @@ void CDVDStreamInfo::Assign(const CDVDStreamInfo& right, bool withextradata)
   profile  = right.profile;
   ptsinvalid = right.ptsinvalid;
   forced_aspect = right.forced_aspect;
+  view_aspect = right.view_aspect;
   orientation = right.orientation;
   bitsperpixel = right.bitsperpixel;
   bitdepth = right.bitdepth;
@@ -293,6 +296,7 @@ void CDVDStreamInfo::Assign(const CDemuxStream& right, bool withextradata)
     vfr       = stream->bVFR;
     ptsinvalid = stream->bPTSInvalid;
     forced_aspect = stream->bForcedAspect;
+    view_aspect = stream->bViewAspect;
     orientation = stream->iOrientation;
     bitsperpixel = stream->iBitsPerPixel;
     bitdepth = stream->bitDepth;

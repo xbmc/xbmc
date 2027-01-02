@@ -70,6 +70,9 @@ public:
   //! The brightest light, in nits, the display says content should have, or 0
   //! when its HDR static metadata leaves it unset
   float GetMaxLuminance() const;
+  //! Likewise the brightest average of a picture and the darkest light
+  float GetMaxAverageLuminance() const;
+  float GetMinLuminance() const;
 
 private:
   explicit CDisplayInfo(const std::vector<uint8_t>& edid);

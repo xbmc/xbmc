@@ -128,6 +128,7 @@ private:
 #define DVP_FLAG_REPEAT_TOP_FIELD   0x00000002  //< Set to indicate that the top field should be repeated
 #define DVP_FLAG_INTERLACED         0x00000008  //< Set to indicate that this frame is interlaced
 #define DVP_FLAG_DROPPED            0x00000010  //< indicate that this picture has been dropped in decoder stage, will have no data
+#define DVP_FLAG_DEINTERLACED 0x00000040 //< Set to indicate that the decoder deinterlaced the frame
 
 #define DVD_CODEC_CTRL_SKIPDEINT    0x01000000  //< request to skip a deinterlacing cycle, if possible
 #define DVD_CODEC_CTRL_NO_POSTPROC  0x02000000  //< see GetCodecStats
@@ -230,6 +231,11 @@ public:
    * calling decode on the next demux packet
    */
   virtual unsigned GetAllowedReferences() { return 0; }
+
+  /**
+   * Rate of the pictures when it differs from the stream, otherwise 0
+   */
+  virtual double GetOutputFps() const { return 0.0; }
 
   /**
    * For calculation of dropping requirements player asks for some information.

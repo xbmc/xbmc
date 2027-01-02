@@ -56,6 +56,10 @@ Here is a table of the types currently possible:
     Used to decode special video formats and make them usable for playback.
     @note This can only be used in connection with @ref cpp_kodi_addon_inputstream "kodi::addon::CInstanceInputStream".
   }
+  \table_row3{   <b>Video processor</b>,
+                 @ref cpp_kodi_addon_videoprocessor "kodi::addon::CInstanceVideoProcessor",
+    Processes decoded video before it is rendered\, for example to interpolate motion.
+  }
   \table_row3{   <b>Visualization</b>,
                  @ref cpp_kodi_addon_visualization "kodi::addon::CInstanceVisualization",
     Music visualization is a feature in Kodi that generates animated imagery based on a piece of music.
@@ -135,6 +139,10 @@ Here is a table of the types currently possible:
     */
     /*!
     \defgroup cpp_kodi_addon_videocodec Video Codec
+    \ingroup cpp_kodi_addon_instances
+    */
+    /*!
+    \defgroup cpp_kodi_addon_videoprocessor Video Processor
     \ingroup cpp_kodi_addon_instances
     */
     /*!
