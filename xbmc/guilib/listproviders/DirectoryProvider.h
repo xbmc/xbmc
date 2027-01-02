@@ -105,6 +105,7 @@ private:
   UpdateState m_updateState{UpdateState::OK};
   unsigned int m_jobID = 0;
   bool m_jobPending{false};
+  bool m_delayedJobStarted{false}; ///< \brief a delayed job was started since the last Update()
   std::chrono::time_point<std::chrono::system_clock> m_lastJobStartedAt;
   CTimer m_nextJobTimer;
 
@@ -116,10 +117,12 @@ private:
   KODI::GUILIB::GUIINFO::CGUIInfoLabel m_browse;
   std::string m_currentUrl;
   std::string m_currentTarget; ///< \brief node.target property on the list as a whole
+  std::string m_nextJobTarget; ///< \brief target for the next directory job
   SortDescription m_currentSort;
   unsigned int m_currentLimit{0};
   BrowseMode m_currentBrowse{BrowseMode::AUTO};
   std::vector<CGUIStaticItemPtr> m_items;
+  std::vector<CGUIStaticItemPtr> m_oldItems; ///< \brief replaced items, destroyed by the GUI thread
   std::vector<InfoTagType> m_itemTypes;
   mutable CCriticalSection m_section;
 
