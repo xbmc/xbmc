@@ -459,7 +459,8 @@ const CTextureArray& CGUITextureManager::Load(const std::string& strTextureName,
   }
   else
   {
-    pTexture = CTexture::LoadFromFile(strPath);
+    pTexture = CTexture::LoadFromFile(strPath, 0, 0, CAspectRatio::CENTER, "",
+                                      ImageColorMode::CONVERT_TO_SRGB, true);
     if (!pTexture)
       return emptyTexture;
     width = pTexture->GetWidth();

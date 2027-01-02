@@ -39,12 +39,13 @@ public:
    */
   virtual bool LoadImageFromMemory(unsigned char* buffer, unsigned int bufSize, unsigned int width, unsigned int height)=0;
   /*!
-   \brief Decodes the previously loaded image data to the output buffer in 32 bit raw bits
+   \brief Decodes the previously loaded image data to the output buffer in the given format
    \param pixels The output buffer
    \param width The width of the image
    \param height The height of the image
    \param pitch The pitch of the output buffer
-   \param format The format of the output buffer (JpegIO only)
+   \param format The format of the output buffer: XB_FMT_A8R8G8B8, or XB_FMT_A8 for 8 bit greyscale
+          when IsGreyscale() returns true
    \return true if the image data could be decoded to the output buffer
    */
   virtual bool Decode(unsigned char* const pixels, unsigned int width, unsigned int height, unsigned int pitch, unsigned int format)=0;
@@ -92,6 +93,10 @@ public:
   unsigned int originalHeight() const     { return m_originalHeight; }
   unsigned int Orientation() const        { return m_orientation; }
   bool hasAlpha() const                   { return m_hasAlpha; }
+  /*!
+   \brief Whether Decode() can also output 8 bit greyscale, as XB_FMT_A8
+   */
+  virtual bool IsGreyscale() const { return false; }
 
 protected:
 

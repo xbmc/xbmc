@@ -49,6 +49,9 @@ public:
    \param aspectRatio the aspect ratio mode of the texture (defaults to "center").
    \param strMimeType mimetype of the given texture if available (defaults to empty)
    \param colorMode what to do with the picture's ICC profile (defaults to converting to sRGB)
+   \param allowGreyscale keep a decoded greyscale image as one byte per pixel where the GPU supports
+          it, for callers that only draw the texture (defaults to false, which expands it to BGRA).
+          Images from a texture bundle keep their packed format either way.
    \return a CTexture std::unique_ptr to the created texture - nullptr if the texture failed to load.
    */
   static std::unique_ptr<CTexture> LoadFromFile(
@@ -57,7 +60,8 @@ public:
       unsigned int idealHeight = 0,
       CAspectRatio::AspectRatio aspectRatio = CAspectRatio::CENTER,
       const std::string& strMimeType = "",
-      ImageColorMode colorMode = ImageColorMode::CONVERT_TO_SRGB);
+      ImageColorMode colorMode = ImageColorMode::CONVERT_TO_SRGB,
+      bool allowGreyscale = false);
 
   /*! \brief Load a texture from a file in memory
    Loads a texture from a file in memory, restricting in size if needed based on maxHeight and maxWidth.
@@ -163,15 +167,17 @@ protected:
                             unsigned int idealWidth,
                             unsigned int idealHeight,
                             CAspectRatio::AspectRatio aspectRatio,
-                            const std::string& strMimeType = "",
-                            ImageColorMode colorMode = ImageColorMode::CONVERT_TO_SRGB);
+                            const std::string& strMimeType,
+                            ImageColorMode colorMode,
+                            bool allowGreyscale);
   bool LoadIImage(IImage* pImage,
                   unsigned char* buffer,
                   unsigned int bufSize,
                   unsigned int idealWidth,
                   unsigned int idealHeight,
                   CAspectRatio::AspectRatio aspectRatio,
-                  ImageColorMode colorMode = ImageColorMode::CONVERT_TO_SRGB);
+                  ImageColorMode colorMode = ImageColorMode::CONVERT_TO_SRGB,
+                  bool allowGreyscale = false);
 
   std::optional<ImageColorMatrix> m_colorMatrix;
 };

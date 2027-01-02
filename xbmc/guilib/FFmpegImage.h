@@ -74,6 +74,7 @@ public:
   void SetColorMetadata(const ImageColorMetadata& color) override;
   void SetColorMode(ImageColorMode mode) override { m_colorMode = mode; }
   std::optional<ImageColorMatrix> GetColorMatrix() const override { return m_colorMatrix; }
+  bool IsGreyscale() const override;
 
   bool Initialize(unsigned char* buffer, size_t bufSize);
 
@@ -84,7 +85,12 @@ private:
   AVFrame* ExtractFrame();
   AVFrame* ExtractStreamFrame();
   AVFrame* ExtractTileGridFrame();
-  bool DecodeFrame(AVFrame* m_pFrame, unsigned int width, unsigned int height, unsigned int pitch, unsigned char * const pixels);
+  bool DecodeFrame(AVFrame* m_pFrame,
+                   unsigned int width,
+                   unsigned int height,
+                   unsigned int pitch,
+                   unsigned char* const pixels,
+                   AVPixelFormat outFormat = AV_PIX_FMT_RGB32);
   static int EncodeFFmpegFrame(AVCodecContext *avctx, AVPacket *pkt, int *got_packet, AVFrame *frame);
   static int DecodeFFmpegFrame(AVCodecContext *avctx, AVFrame *frame, int *got_frame, AVPacket *pkt);
   static AVPixelFormat ConvertFormats(AVFrame* frame);
