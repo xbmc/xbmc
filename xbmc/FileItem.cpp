@@ -1522,6 +1522,24 @@ void CFileItem::UpdateInfo(const CFileItem& item,
   UpdateMimeType(m_doContentLookup);
 }
 
+void CFileItem::ResetForceResolvedPath()
+{
+  if (!IsPlugin() || !GetProperty("ForceResolvePlugin").asBoolean(false))
+    return;
+
+  // The path of a stack is needed while its parts are played. A plugin URL with the extension of a
+  // playlist (e.g. .strm) would be refused before the plugin is called
+  if (IsStack() || PLAYLIST::CPlayListFactory::IsPlaylist(GetURL()))
+    return;
+
+  SetDynPath("");
+  // The MIME type can be all that tells audio from video, so keep it. But with that of a playlist,
+  // the item would be refused, too. An empty one would be filled in from the info tag, which can
+  // name a playlist file
+  if (m_mimetype.empty() || PLAYLIST::IsPlayList(*this))
+    SetMimeType("application/octet-stream");
+}
+
 void CFileItem::MergeInfo(const CFileItem& item)
 {
   //! @todo Merging metadata/art is implemented for video only
