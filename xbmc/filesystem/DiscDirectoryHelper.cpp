@@ -4084,6 +4084,8 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
                       auto newItem{std::make_shared<CFileItem>(originalItem)};
                       ApplyPlaylistDetails(*newItem, selectedItem);
                       newItem->SetProperty("original_listitem_url", originalItem.GetDynPath());
+                      // Unlike the one above, only set for a playlist picked from a disc
+                      newItem->SetProperty("unresolved_path", originalItem.GetDynPath());
                       return newItem;
                     }};
 

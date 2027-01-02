@@ -16,16 +16,19 @@
 #include "URL.h"
 #include "filesystem/BlurayCallback.h"
 #include "filesystem/SpecialProtocol.h"
+#include "media/MediaType.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/Geometry.h"
 #include "utils/LanguageTag.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
+#include "utils/Variant.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
+#include "video/VideoManagerTypes.h"
 
 #include <chrono>
 #include <cstring>
@@ -1514,8 +1517,23 @@ CDVDInputStream::UpdateState CDVDInputStreamBluray::UpdateItemFromSavedStates(CF
   if (item.HasVideoInfoTag())
     SaveCurrentState(item.GetVideoInfoTag()->m_streamDetails);
 
-  return UpdateItemFromPlaylistDetails(DVDSTREAM_TYPE_BLURAY, m_playedPlaylists, item, time,
-                                       closed);
+  // Without a menu to have gone back to, nothing has played at the start (eg. stopped while opening)
+  if (!m_navmode && time < 1.0)
+    return UpdateState::NOT_PLAYED;
+
+  // A playlist that is the item itself (eg. a short episode or extra) is what played, however short.
+  // One picked from the disc for the item is not, as it could be a trailer picked for a movie. That
+  // is saved as the movie's file, so a library movie is not either.
+  const std::string path{item.GetDynPath()};
+  // The library lists a movie's extras with the media type of the movie
+  const CVideoInfoTag* tag{item.HasVideoInfoTag() ? item.GetVideoInfoTag() : nullptr};
+  const bool isMovie{tag && tag->m_type == MediaTypeMovie &&
+                     tag->GetAssetInfo().GetType() != VideoAssetType::EXTRA};
+  const bool isOwnPlaylist{!isMovie && URIUtils::HasExtension(path, ".mpls") &&
+                           item.GetProperty("unresolved_path").asString(path) == path};
+
+  return UpdateItemFromPlaylistDetails(DVDSTREAM_TYPE_BLURAY, m_playedPlaylists, item, time, closed,
+                                       isOwnPlaylist ? 0min : MIN_PLAYLIST_DURATION);
 }
 
 void CDVDInputStreamBluray::UpdateStack(CFileItem& item)
