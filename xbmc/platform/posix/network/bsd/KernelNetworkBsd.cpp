@@ -8,8 +8,11 @@
 
 #include "KernelNetworkBsd.h"
 
+#include "utils/log.h"
+
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -28,6 +31,7 @@
 
 using namespace KODI;
 using namespace KODI::PLATFORM::POSIX;
+using KODI::UTILS::POSIX::CFileHandle;
 
 namespace
 {
@@ -59,13 +63,15 @@ std::array<const sockaddr*, RTAX_MAX> GetRouteAddresses(const rt_msghdr* route)
   return addresses;
 }
 
-//! A routing table dump from sysctl.
-std::vector<char> ReadRoutes(int family, int flags)
+//! A routing table dump from sysctl, or nothing if it fails.
+std::optional<std::vector<char>> ReadRoutes(int family, int flags)
 {
   std::array<int, 6> mib = {CTL_NET, PF_ROUTE, 0, family, NET_RT_FLAGS, flags};
   size_t needed = 0;
-  if (sysctl(mib.data(), mib.size(), nullptr, &needed, nullptr, 0) < 0 || needed == 0)
+  if (sysctl(mib.data(), mib.size(), nullptr, &needed, nullptr, 0) < 0)
     return {};
+  if (needed == 0)
+    return std::vector<char>();
 
   std::vector<char> buffer(needed);
   if (sysctl(mib.data(), mib.size(), buffer.data(), &needed, nullptr, 0) < 0)
@@ -81,7 +87,11 @@ std::optional<NETWORK::MacAddress> CKernelNetworkBsd::LookupNeighbour(
   if (!host.IsIPv4())
     return {};
 
-  const std::vector<char> buffer = ReadRoutes(AF_INET, RTF_LLINFO);
+  const std::optional<std::vector<char>> routes = ReadRoutes(AF_INET, RTF_LLINFO);
+  if (!routes)
+    return {};
+
+  const std::vector<char>& buffer = *routes;
   const rt_msghdr* route;
   for (const char* next = buffer.data(); next < buffer.data() + buffer.size();
        next += route->rtm_msglen)
@@ -99,6 +109,51 @@ std::optional<NETWORK::MacAddress> CKernelNetworkBsd::LookupNeighbour(
     return mac;
   }
   return {};
+}
+
+CFileHandle CKernelNetworkBsd::OpenWatchSocket() const
+{
+  CFileHandle fd(socket(PF_ROUTE, SOCK_RAW, AF_UNSPEC));
+  // A larger buffer makes dropped messages less likely, which macOS doesn't report.
+  const int bufferSize = 256 * 1024;
+  if (fd && setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bufferSize, sizeof(bufferSize)) < 0)
+    CLog::LogF(LOGDEBUG, "Unable to enlarge the routing socket buffer: {}", strerror(errno));
+#if defined(SO_RERROR)
+  // FreeBSD only reports dropped messages with ENOBUFS when asked to.
+  const int enable = 1;
+  if (fd && setsockopt(fd, SOL_SOCKET, SO_RERROR, &enable, sizeof(enable)) < 0)
+    return CFileHandle();
+#endif
+  return fd;
+}
+
+// The routing socket also reports every ARP/NDP and cloned route update, which happen far too
+// often to requery for.
+bool CKernelNetworkBsd::IsChange(std::span<const char> message) const
+{
+  // Every message starts like rt_msghdr up to the type, but address and interface messages can be
+  // shorter than it.
+  if (message.size() < offsetof(rt_msghdr, rtm_type) + sizeof(rt_msghdr::rtm_type))
+    return false;
+
+  const auto* header = reinterpret_cast<const rt_msghdr*>(message.data());
+  switch (header->rtm_type)
+  {
+    case RTM_NEWADDR:
+    case RTM_DELADDR:
+    case RTM_IFINFO:
+#if defined(RTM_IFANNOUNCE)
+    case RTM_IFANNOUNCE:
+#endif
+      return true;
+    case RTM_ADD:
+    case RTM_DELETE:
+    case RTM_CHANGE:
+      return message.size() >= sizeof(rt_msghdr) && (header->rtm_flags & RTF_GATEWAY) &&
+             !(header->rtm_flags & RTF_HOST);
+    default:
+      return false;
+  }
 }
 
 std::optional<NETWORK::CIpAddress> CKernelNetworkBsd::ReadAddress(const sockaddr* address) const
@@ -147,12 +202,16 @@ std::optional<NETWORK::MacAddress> CKernelNetworkBsd::ReadMacAddress(const socka
   return mac;
 }
 
-std::vector<std::pair<unsigned int, NETWORK::CIpAddress>> CKernelNetworkBsd::GetDefaultGateways()
-    const
+std::optional<std::vector<std::pair<unsigned int, NETWORK::CIpAddress>>> CKernelNetworkBsd::
+    GetDefaultGateways() const
 {
   std::vector<std::pair<unsigned int, NETWORK::CIpAddress>> gateways;
 
-  const std::vector<char> buffer = ReadRoutes(0, RTF_GATEWAY);
+  const std::optional<std::vector<char>> routes = ReadRoutes(0, RTF_GATEWAY);
+  if (!routes)
+    return {};
+
+  const std::vector<char>& buffer = *routes;
   const rt_msghdr* route;
   for (const char* next = buffer.data(); next < buffer.data() + buffer.size();
        next += route->rtm_msglen)

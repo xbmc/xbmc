@@ -12,7 +12,7 @@
 
 namespace KODI::PLATFORM::LINUX
 {
-//! Reads the routing table over netlink.
+//! Reads and watches the routing table over netlink.
 class CKernelNetworkNetlink : public POSIX::CKernelNetwork
 {
 public:
@@ -20,7 +20,9 @@ public:
       const NETWORK::CIpAddress& host) const override;
 
 protected:
+  UTILS::POSIX::CFileHandle OpenWatchSocket() const override;
   std::optional<NETWORK::MacAddress> ReadMacAddress(const sockaddr* address) const override;
-  std::vector<std::pair<unsigned int, NETWORK::CIpAddress>> GetDefaultGateways() const override;
+  std::optional<std::vector<std::pair<unsigned int, NETWORK::CIpAddress>>> GetDefaultGateways()
+      const override;
 };
 } // namespace KODI::PLATFORM::LINUX
