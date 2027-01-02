@@ -99,5 +99,6 @@ private:
   unsigned int m_hoverScrollTime = 0;
   bool m_hoverPaused = false; ///< a held mouse button stopped the scrolling
   bool m_hoverScrollAnimating = false; ///< the scroller is finishing a hover scroll step
+  unsigned int m_mouseRefreshTime = 0;
 };
 
