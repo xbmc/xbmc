@@ -21,6 +21,7 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <iterator>
@@ -30,6 +31,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace KODI;
@@ -486,4 +488,30 @@ std::string CEpisodeUtils::GetEpisodesLabel(const CFileItem& item)
   const std::string label{fmt.Format(labels)};
 
   return label;
+}
+
+std::map<int, int> CEpisodeUtils::MatchEpisodes(std::vector<NumberedEpisode> listed,
+                                                std::vector<NumberedEpisode>& known)
+{
+  const auto getNumber{[](const NumberedEpisode& episode)
+                       { return std::pair{episode.season, episode.episode}; }};
+
+  std::map<int, int> matches;
+  for (const NumberedEpisode& episode : listed)
+  {
+    if (const auto it{std::ranges::find(known, getNumber(episode), getNumber)}; it != known.end())
+    {
+      matches.emplace(episode.id, it->id);
+      known.erase(it);
+    }
+  }
+  if (!matches.empty() || listed.size() != known.size())
+    return matches;
+
+  std::ranges::stable_sort(listed, {}, getNumber);
+  std::ranges::stable_sort(known, {}, getNumber);
+  for (size_t i = 0; i < listed.size(); ++i)
+    matches.emplace(listed[i].id, known[i].id);
+  known.clear();
+  return matches;
 }

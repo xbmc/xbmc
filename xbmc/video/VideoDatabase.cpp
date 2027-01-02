@@ -65,6 +65,7 @@
 #include "utils/XBMCTinyXML2.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
+#include "video/Episode.h"
 #include "video/VideoDatabaseColumns.h"
 #include "video/VideoDatabaseDDL.h"
 #include "video/VideoDbPaths.h"
@@ -996,6 +997,11 @@ bool CVideoDatabase::LinkMovieToTvshow(int idMovie, int idShow, bool bRemove)
       m_pDS->exec(strSQL);
       return true;
     }
+
+    if (GetSingleValueInt(
+            PrepareSQL("SELECT COUNT(1) FROM movielinktvshow WHERE idMovie = %i AND idShow = %i",
+                       idMovie, idShow)) > 0)
+      return true;
 
     std::string strSQL=PrepareSQL("insert into movielinktvshow (idShow,idMovie) values (%i,%i)", idShow,idMovie);
     m_pDS->exec(strSQL);
@@ -2305,17 +2311,253 @@ bool CVideoDatabase::HasMusicVideoInfo(const std::string& strFilenameAndPath)
   return false;
 }
 
-bool CVideoDatabase::DeleteDetailsForMovie(int idMovie)
+namespace
 {
-  // What the delete_movie trigger deletes, other than the movie's file
+const char* GetIdField(MEDIA::TYPE mediaType)
+{
+  switch (mediaType)
+  {
+    using enum MEDIA::TYPE;
+    case MOVIE:
+      return "idMovie";
+    case TV_SHOW:
+      return "idShow";
+    case SEASON:
+      return "idSeason";
+    case EPISODE:
+      return "idEpisode";
+    default:
+      return "idMVideo";
+  }
+}
+
+const char* GetTable(MEDIA::TYPE mediaType)
+{
+  return mediaType == MEDIA::TYPE::SEASON ? "seasons" : NameOf(mediaType).c_str();
+}
+} // unnamed namespace
+
+bool CVideoDatabase::DeleteDetails(int dbId, MEDIA::TYPE mediaType)
+{
+  // What the delete triggers delete, other than a movie's file and its links to tv shows
   for (const char* table : {"genre_link", "actor_link", "director_link", "studio_link",
                             "country_link", "writer_link", "tag_link", "rating", "uniqueid", "art"})
   {
     if (!ExecuteQuery(PrepareSQL("DELETE FROM %s WHERE media_id = %i AND media_type = '%s'", table,
-                                 idMovie, NameOf(MEDIA::TYPE::MOVIE).c_str())))
+                                 dbId, NameOf(mediaType).c_str())))
       return false;
   }
-  return ExecuteQuery(PrepareSQL("DELETE FROM movielinktvshow WHERE idMovie = %i", idMovie));
+  return mediaType != MEDIA::TYPE::TV_SHOW ||
+         ExecuteQuery(PrepareSQL("DELETE FROM art WHERE media_type = '%s' AND media_id IN "
+                                 "(SELECT idSeason FROM seasons WHERE idShow = %i)",
+                                 NameOf(MEDIA::TYPE::SEASON).c_str(), dbId));
+}
+
+std::optional<std::vector<KnownEpisode>> CVideoDatabase::GetKnownEpisodes(int idShow) const
+{
+  try
+  {
+    if (!m_pDB || !m_pDS)
+      return std::nullopt;
+
+    std::vector<KnownEpisode> episodes;
+    m_pDS->query(PrepareSQL("SELECT episode.idEpisode, episode.c%02d, episode.c%02d, path.strPath, "
+                            "files.strFileName FROM episode "
+                            "JOIN files ON files.idFile = episode.idFile "
+                            "JOIN path ON path.idPath = files.idPath WHERE episode.idShow = %i",
+                            VIDEODB_ID_EPISODE_SEASON, VIDEODB_ID_EPISODE_EPISODE, idShow));
+    for (; !m_pDS->eof(); m_pDS->next())
+    {
+      std::string file;
+      ConstructPath(file, m_pDS->fv(3).get_asString(), m_pDS->fv(4).get_asString());
+      episodes.push_back({.idEpisode = m_pDS->fv(0).get_asInt(),
+                          .iSeason = m_pDS->fv(1).get_asInt(),
+                          .iEpisode = m_pDS->fv(2).get_asInt(),
+                          .strPath = std::move(file)});
+    }
+    m_pDS->close();
+    return episodes;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "({}) failed", idShow);
+  }
+  return std::nullopt;
+}
+
+std::optional<bool> CVideoDatabase::HasItem(MEDIA::TYPE mediaType, int dbId) const
+{
+  const char* const idField{GetIdField(mediaType)};
+  std::vector<int> ids;
+  if (!GetIntValues(PrepareSQL("SELECT %s FROM %s WHERE %s = %i", idField, GetTable(mediaType),
+                               idField, dbId),
+                    ids))
+    return std::nullopt;
+  return !ids.empty();
+}
+
+std::optional<std::set<int>> CVideoDatabase::GetEpisodeIds(MEDIA::TYPE mediaType, int dbId) const
+{
+  std::vector<int> ids;
+  if (!GetIntValues(mediaType == MEDIA::TYPE::TV_SHOW
+                        ? PrepareSQL("SELECT idEpisode FROM episode WHERE idShow = %i", dbId)
+                        : PrepareSQL("SELECT episode.idEpisode FROM episode "
+                                     "JOIN seasons ON seasons.idShow = episode.idShow AND "
+                                     "seasons.season = episode.c%02d WHERE seasons.idSeason = %i",
+                                     VIDEODB_ID_EPISODE_SEASON, dbId),
+                    ids))
+    return std::nullopt;
+  return std::set<int>{ids.begin(), ids.end()};
+}
+
+bool CVideoDatabase::PrepareRefreshInPlace(int dbId,
+                                           MEDIA::TYPE mediaType,
+                                           const std::string& fileAndPath,
+                                           CVideoInfoTag& details,
+                                           bool keepsTagsAndArt /* = false */,
+                                           bool sharesFile /* = false */)
+{
+  if (details.m_iUserRating <= 0)
+  {
+    const std::optional<int> userRating{GetVideoUserRating(dbId, mediaType)};
+    if (!userRating)
+      return false;
+    details.m_iUserRating = *userRating;
+  }
+  // Before its art is deleted, which a version that it leaves behind takes along
+  if (mediaType == MEDIA::TYPE::MOVIE && !MoveMovieToFile(dbId, fileAndPath))
+    return false;
+  if (!keepsTagsAndArt && !DeleteDetails(dbId, mediaType))
+    return false;
+  if (mediaType != MEDIA::TYPE::EPISODE && mediaType != MEDIA::TYPE::MUSIC_VIDEO)
+    return true;
+
+  if (!MoveToFile(dbId, mediaType, fileAndPath, sharesFile))
+    return false;
+  if (mediaType == MEDIA::TYPE::MUSIC_VIDEO)
+    return true;
+
+  // Where it starts, if it is still in the same file
+  std::vector<int> bookmarks;
+  if (!GetIntValues(PrepareSQL("SELECT c%02d FROM episode WHERE idEpisode = %i",
+                               VIDEODB_ID_EPISODE_BOOKMARK, dbId),
+                    bookmarks) ||
+      bookmarks.empty())
+    return false;
+  details.m_iBookmarkId = bookmarks.front();
+  return true;
+}
+
+bool CVideoDatabase::ReplaceSeasonArt(int idSeason, const KODI::ART::Artwork& art)
+{
+  BeginTransaction();
+  if (DeleteDetails(idSeason, MEDIA::TYPE::SEASON) &&
+      SetArtForItem(idSeason, MEDIA::TYPE::SEASON, art) && CommitTransaction())
+    return true;
+  if (InTransaction())
+    RollbackTransaction();
+  return false;
+}
+
+bool CVideoDatabase::MoveToFile(int dbId,
+                                MEDIA::TYPE mediaType,
+                                const std::string& fileAndPath,
+                                bool sharesFile)
+{
+  const char* const table{NameOf(mediaType).c_str()};
+  const char* const idField{GetIdField(mediaType)};
+  const int idOldFile{
+      GetSingleValueInt(PrepareSQL("SELECT idFile FROM %s WHERE %s = %i", table, idField, dbId))};
+  const int idFile{AddFile(fileAndPath)};
+  if (idOldFile <= 0 || idFile < 0)
+    return false;
+  if (idFile == idOldFile)
+    return true;
+
+  std::vector<int> others; // other episodes on either file, or on the disc that one of them is
+  CVideoInfoTag watched;
+  if (mediaType == MEDIA::TYPE::EPISODE)
+  {
+    DeleteBookMarkForEpisode(dbId);
+    if (!GetFileInfo({}, watched, idOldFile))
+      return false;
+    int idPlaylists{-1};
+    for (const std::string& file : {watched.m_strFileNameAndPath, fileAndPath})
+    {
+      if (URIUtils::IsBDFile(file) || URIUtils::IsDiscImage(file))
+        idPlaylists = GetPathId(URIUtils::GetBlurayPlaylistPath(file));
+    }
+    if (!GetIntValues(PrepareSQL("SELECT idEpisode FROM episode JOIN files ON files.idFile = "
+                                 "episode.idFile WHERE (episode.idFile IN (%i, %i) OR "
+                                 "files.idPath = %i) AND idEpisode <> %i",
+                                 idOldFile, idFile, idPlaylists, dbId),
+                      others))
+      return false;
+  }
+
+  if (mediaType != MEDIA::TYPE::EPISODE || sharesFile || !others.empty())
+    return ExecuteQuery(
+        PrepareSQL("UPDATE %s SET idFile = %i WHERE %s = %i", table, idFile, idField, dbId));
+
+  // The old file goes, and its bookmarks with it, so they are moved first. A file has one resume
+  // point. What the new file has stays where the old one has none.
+  std::vector<int> resumePoints;
+  if (!GetFileInfo({}, watched, idFile) ||
+      !GetIntValues(PrepareSQL("SELECT idBookmark FROM bookmark WHERE idFile = %i AND type = %i",
+                               idOldFile, static_cast<int>(CBookmark::RESUME)),
+                    resumePoints) ||
+      (!resumePoints.empty() &&
+       !ExecuteQuery(PrepareSQL("DELETE FROM bookmark WHERE idFile = %i AND type = %i", idFile,
+                                static_cast<int>(CBookmark::RESUME)))))
+    return false;
+  return ExecuteQuery(
+             PrepareSQL("UPDATE bookmark SET idFile = %i WHERE idFile = %i", idFile, idOldFile)) &&
+         SetFileForMedia(fileAndPath, VideoDbContentType::EPISODES, dbId,
+                         {.m_idFile = idOldFile,
+                          .m_playCount = watched.GetPlayCount(),
+                          .m_lastPlayed = watched.m_lastPlayed,
+                          .m_dateAdded = watched.m_dateAdded}) > 0;
+}
+
+bool CVideoDatabase::MoveMovieToFile(int idMovie, const std::string& fileAndPath)
+{
+  const int idOldFile{GetFileIdByMovie(idMovie)};
+  const int idFile{AddFile(fileAndPath)};
+  if (idOldFile <= 0 || idFile < 0)
+    return false;
+  if (idFile == idOldFile)
+    return true;
+
+  const VideoAssetInfo asset{GetVideoVersionInfo(fileAndPath)};
+  if (asset.IsAsset() && asset.m_idMedia != idMovie)
+    return false;
+  if (asset.IsAsset(VideoAssetType::EXTRA) &&
+      !UnlinkVideoAsset(idFile, DeleteMovieHashAction::HASH_PRESERVE))
+    return false;
+  if (!asset.IsAsset(VideoAssetType::VERSION))
+    return ExecuteQuery(
+               PrepareSQL("UPDATE movie SET idFile = %i WHERE idMovie = %i", idFile, idMovie)) &&
+           ExecuteQuery(PrepareSQL("UPDATE videoversion SET idFile = %i WHERE idFile = %i", idFile,
+                                   idOldFile));
+
+  // A disc is no version beside its playlists
+  CVideoInfoTag old;
+  return GetFileInfo({}, old, idOldFile) &&
+         SetDefaultVideoVersion(VideoDbContentType::MOVIES, idMovie, idFile) &&
+         (!(URIUtils::IsBDFile(old.m_strFileNameAndPath) ||
+            URIUtils::IsDiscImage(old.m_strFileNameAndPath) ||
+            CStackDirectory::HasDiscPart(old.m_strFileNameAndPath)) ||
+          UnlinkVideoAsset(idOldFile, DeleteMovieHashAction::HASH_PRESERVE));
+}
+
+std::optional<int> CVideoDatabase::GetVideoUserRating(int dbId, MEDIA::TYPE mediaType) const
+{
+  std::vector<int> ratings;
+  if (!GetIntValues(PrepareSQL("SELECT userrating FROM %s WHERE %s = %i", GetTable(mediaType),
+                               GetIdField(mediaType), dbId),
+                    ratings))
+    return std::nullopt;
+  return ratings.empty() ? 0 : ratings.front();
 }
 
 void CVideoDatabase::DeleteDetailsForTvShow(int idTvShow)
@@ -3566,7 +3808,8 @@ int CVideoDatabase::SetDetailsForMovieSet(const CVideoInfoTag& details,
   return -1;
 }
 
-int CVideoDatabase::GetMatchingTvShow(const CVideoInfoTag& details) const
+int CVideoDatabase::GetMatchingTvShow(const CVideoInfoTag& details,
+                                      int idOtherThan /* = -1 */) const
 {
   // first try matching on uniqueid, then on title + year
   int id = -1;
@@ -3579,14 +3822,16 @@ int CVideoDatabase::GetMatchingTvShow(const CVideoInfoTag& details) const
                             "JOIN tvshow ON uniqueid.media_id=tvshow.idShow "
                             "WHERE uniqueid.media_type='%s' "
                             "AND uniqueid.value='%s' "
-                            "AND uniqueid.type='%s' ",
+                            "AND uniqueid.type='%s' "
+                            "AND tvshow.idShow<>%i",
                             NameOf(MEDIA::TYPE::TV_SHOW).c_str(), details.GetUniqueID().c_str(),
-                            details.GetDefaultUniqueID().c_str()));
+                            details.GetDefaultUniqueID().c_str(), idOtherThan));
   }
   if (id < 0)
-    id = GetDbId(PrepareSQL("SELECT idShow FROM tvshow WHERE c%02d='%s' AND c%02d='%s'",
-                            VIDEODB_ID_TV_TITLE, details.m_strTitle.c_str(),
-                            VIDEODB_ID_TV_PREMIERED, details.GetPremiered().GetAsDBDate().c_str()));
+    id = GetDbId(
+        PrepareSQL("SELECT idShow FROM tvshow WHERE c%02d='%s' AND c%02d='%s' AND idShow<>%i",
+                   VIDEODB_ID_TV_TITLE, details.m_strTitle.c_str(), VIDEODB_ID_TV_PREMIERED,
+                   details.GetPremiered().GetAsDBDate().c_str(), idOtherThan));
   return id;
 }
 
@@ -5177,7 +5422,7 @@ void CVideoDatabase::DeleteTvShow(const std::string& strPath)
     DeleteTvShow(idTvShow);
 }
 
-void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
+void CVideoDatabase::DeleteTvShow(int idTvShow)
 {
   if (idTvShow < 0)
     return;
@@ -5198,7 +5443,7 @@ void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
     m_pDS2->query(strSQL);
     while (!m_pDS2->eof())
     {
-      DeleteEpisode(m_pDS2->fv(0).get_asInt(), bKeepId);
+      DeleteEpisode(m_pDS2->fv(0).get_asInt());
       m_pDS2->next();
     }
 
@@ -5207,23 +5452,18 @@ void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
     strSQL=PrepareSQL("delete from seasons where idShow=%i", idTvShow);
     m_pDS->exec(strSQL);
 
-    // keep tvshow table and movielink table so we can update data in place
-    if (!bKeepId)
-    {
-      strSQL=PrepareSQL("delete from tvshow where idShow=%i", idTvShow);
-      m_pDS->exec(strSQL);
+    strSQL = PrepareSQL("delete from tvshow where idShow=%i", idTvShow);
+    m_pDS->exec(strSQL);
 
-      for (const auto &i : paths)
-      {
-        std::string path = GetSingleValue(PrepareSQL("SELECT strPath FROM path WHERE idPath=%i", i));
-        if (!path.empty())
-          InvalidatePathHash(path);
-      }
+    for (const auto& i : paths)
+    {
+      std::string path = GetSingleValue(PrepareSQL("SELECT strPath FROM path WHERE idPath=%i", i));
+      if (!path.empty())
+        InvalidatePathHash(path);
     }
 
     //! @todo move this below CommitTransaction() once UPnP doesn't rely on this anymore
-    if (!bKeepId)
-      AnnounceRemove(MEDIA::TYPE::TV_SHOW, idTvShow);
+    AnnounceRemove(MEDIA::TYPE::TV_SHOW, idTvShow);
 
     CommitTransaction();
 
@@ -5231,39 +5471,6 @@ void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
   catch (...)
   {
     CLog::LogF(LOGERROR, "({}) failed", idTvShow);
-    RollbackTransaction();
-  }
-}
-
-void CVideoDatabase::DeleteSeason(int idSeason, bool bKeepId /* = false */)
-{
-  if (idSeason < 0)
-    return;
-
-  try
-  {
-    if (m_pDB == nullptr || m_pDS == nullptr || m_pDS2 == nullptr)
-      return;
-
-    BeginTransaction();
-
-    std::string strSQL = PrepareSQL("SELECT episode.idEpisode FROM episode "
-                                    "JOIN seasons ON seasons.idSeason = %d AND episode.idShow = seasons.idShow AND episode.c%02d = seasons.season ",
-                                   idSeason, VIDEODB_ID_EPISODE_SEASON);
-    m_pDS2->query(strSQL);
-    while (!m_pDS2->eof())
-    {
-      DeleteEpisode(m_pDS2->fv(0).get_asInt(), bKeepId);
-      m_pDS2->next();
-    }
-
-    ExecuteQuery(PrepareSQL("DELETE FROM seasons WHERE idSeason = %i", idSeason));
-
-    CommitTransaction();
-  }
-  catch (...)
-  {
-    CLog::LogF(LOGERROR, "({}) failed", idSeason);
     RollbackTransaction();
   }
 }
@@ -5287,7 +5494,12 @@ void CVideoDatabase::DeleteEpisode(int idEpisode,
       AnnounceRemove(MEDIA::TYPE::EPISODE, idEpisode);
 
     int idFile = GetDbId(PrepareSQL("SELECT idFile FROM episode WHERE idEpisode=%i", idEpisode));
-    DeleteStreamDetails(idFile);
+    if (bKeepId)
+      DeleteStreamDetails(idFile);
+    else // they are also those of the other episodes in the file
+      m_pDS->exec(PrepareSQL("DELETE FROM streamdetails WHERE idFile = %i AND NOT EXISTS (SELECT 1 "
+                             "FROM episode WHERE idFile = %i AND idEpisode <> %i)",
+                             idFile, idFile, idEpisode));
 
     // keep episode table entry and bookmarks so we can update the data in place
     // the ancillary tables are still purged

@@ -1021,58 +1021,6 @@ TEST(TestVideoUtils, DropStreamDetailsForDiscMenu)
   }
 }
 
-namespace
-{
-std::shared_ptr<CFileItem> UpdatedItem(const std::string& path,
-                                       MEDIA::TYPE type,
-                                       int oldDbId,
-                                       int newDbId,
-                                       int oldShowId = -1,
-                                       int newShowId = -1)
-{
-  auto item{std::make_shared<CFileItem>(path, path.ends_with('/'))};
-  item->GetVideoInfoTag()->SetMediaType(type);
-  item->GetVideoInfoTag()->m_iDbId = newDbId;
-  item->GetVideoInfoTag()->m_iIdShow = newShowId;
-  return VIDEO::UTILS::UpdateMediaId(item, oldDbId, oldShowId);
-}
-} // namespace
-
-TEST(TestVideoUtils, UpdateMediaIdPutsTheNewIdInThePath)
-{
-  using enum MEDIA::TYPE;
-  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, 1, 6)->GetPath(),
-            "videodb://movies/titles/6");
-  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1?xsp=%7B%7D", MOVIE, 1, 6)->GetPath(),
-            "videodb://movies/titles/6?xsp=%7B%7D");
-  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/", TV_SHOW, 2, 7)->GetPath(),
-            "videodb://tvshows/titles/7/");
-  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/3", EPISODE, 3, 8)->GetPath(),
-            "videodb://tvshows/titles/2/1/8");
-  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1/-2/", MOVIE, 1, 6)->GetPath(),
-            "videodb://movies/titles/6/-2/");
-  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1/1/5?assetType=1", MOVIE, 1, 6)->GetPath(),
-            "videodb://movies/titles/6/1/5?assetType=1");
-  EXPECT_EQ(UpdatedItem("videodb://movies/genres/1/1", MOVIE, 1, 6)->GetPath(),
-            "videodb://movies/genres/1/6");
-  EXPECT_EQ(UpdatedItem("videodb://movies/titles/42.mkv?showinfo=true", MOVIE, 42, 43)->GetPath(),
-            "videodb://movies/titles/43.mkv?showinfo=true");
-  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/", SEASON, 1, 4, 2, 7)->GetPath(),
-            "videodb://tvshows/titles/7/1/");
-}
-
-TEST(TestVideoUtils, UpdateMediaIdKeepsAPathWithoutTheOldId)
-{
-  using enum MEDIA::TYPE;
-  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, 1, 1)->GetPath(),
-            "videodb://movies/titles/1");
-  EXPECT_EQ(UpdatedItem("videodb://tvshows/titles/2/1/", SEASON, 1, 4, 2, 2)->GetPath(),
-            "videodb://tvshows/titles/2/1/");
-  EXPECT_EQ(UpdatedItem("videodb://movies/titles/1", MOVIE, -1, 6)->GetPath(),
-            "videodb://movies/titles/1");
-  EXPECT_EQ(UpdatedItem("/movies/film.mkv", MOVIE, 1, 6)->GetPath(), "/movies/film.mkv");
-}
-
 //! A DVD played from the drive, which CAutorun::RunDisc plays as the drive's VIDEO_TS.IFO with the
 //! disc's id as its tag's path
 class TestDiscInDriveSave : public TestDiscMainTitleSave

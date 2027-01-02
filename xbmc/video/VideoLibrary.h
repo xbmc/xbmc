@@ -181,8 +181,6 @@ bool ScraperInUse(const std::string& scraperID);
 
 bool SetItemTitle(const CVideoInfoTag& item, const std::string& title);
 
-bool SetPathHash(const std::string& path, const std::string& hash);
-
 void SetStackTimes(const std::string& filePath,
                    const std::vector<std::chrono::milliseconds>& times);
 

@@ -176,7 +176,7 @@ bool CVideoLibraryRefreshingSourceJob::Work(CVideoDatabase& db)
       continue;
     SetText(tag.GetTitle());
 
-    // A refresh would remove an item whose media is missing, so it is left to library cleaning.
+    // A refresh can remove an item whose media is missing, so it is left to library cleaning.
     // Its media is found as cleaning finds it.
     std::string mediaPath{refreshAll ? tag.m_strPath : tag.m_strFileNameAndPath};
     if (URIUtils::IsStack(mediaPath))
@@ -208,10 +208,6 @@ bool CVideoLibraryRefreshingSourceJob::Work(CVideoDatabase& db)
       continue;
     }
     refreshItem->SetArt(art);
-
-    // as the info dialog does when refreshing a tvshow including its episodes
-    if (refreshAll)
-      db.SetPathHash(tag.m_strPath, "");
 
     CVideoLibraryRefreshingJob refreshingJob(std::move(refreshItem), true, refreshAll);
     refreshingJob.DoWork();

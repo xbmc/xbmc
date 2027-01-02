@@ -46,4 +46,13 @@ struct EPISODE
 };
 
   typedef std::vector<EPISODE> EPISODELIST;
+
+  //! An episode in the library, by its number and its file
+  struct KnownEpisode
+  {
+    int idEpisode;
+    int iSeason;
+    int iEpisode;
+    std::string strPath;
+  };
   } // namespace KODI::VIDEO

@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 class CAdvancedSettings;
@@ -102,6 +103,8 @@ typedef struct SScanSettings
      \param showInfo pointer to CVideoInfoTag details for the show if this is an episode. Defaults to nullptr.
      \param libraryImport Whether this call belongs to a full library import or not. Defaults to false.
      \param contentOverride content type of the item. Defaults to CONTENT_NONE (which is ignored).
+     \param idEpisode the episode in the library that this one is written to. Defaults to -1 (none).
+     \param sharesFile whether the file of an episode lists others too. Defaults to false.
      \return database id of the added item, or -1 on failure.
      */
     long AddVideo(CFileItem* pItem,
@@ -110,7 +113,9 @@ typedef struct SScanSettings
                   bool useLocal = true,
                   const CVideoInfoTag* showInfo = nullptr,
                   bool libraryImport = false,
-                  ADDON::ContentType contentOverride = ADDON::ContentType::NONE);
+                  ADDON::ContentType contentOverride = ADDON::ContentType::NONE,
+                  int idEpisode = -1,
+                  bool sharesFile = false);
 
     /*! \brief Retrieve information for a list of items and add them to the database.
      \param items list of items to retrieve info for.
@@ -130,9 +135,9 @@ typedef struct SScanSettings
                            bool fetchEpisodes = true,
                            CGUIDialogProgress* pDlgProgress = nullptr);
 
-    /*! \brief Leave adding the extras of the movies RetrieveVideoInfo() adds to AddMovieExtras().
-     A refresh adds a movie again before moving its old versions and extras to it, and they must
-     be its own for those already there to be seen.
+    /*! \brief Leave adding the extras of the movies RetrieveVideoInfo() adds to AddMovieExtras(). A
+     refresh may have to move the old versions and extras of a movie to one it joins first, as they
+     must be its own for those already there to be seen.
      */
     void DeferMovieExtras() { m_deferMovieExtras = true; }
 
@@ -145,11 +150,37 @@ typedef struct SScanSettings
       return paths;
     }
 
-    /*! \brief Read the details of this movie again, which is still in the library and stays on its
-     file, whatever playlist its nfo names. For one that shares its disc with another movie, as the
-     disc can be taken for either.
-     */
-    void RefreshInPlace(int dbId) { m_movieInPlace = dbId; }
+    //! A movie, music video or episode in the library that is read again in place. It keeps its id,
+    //! and a movie its versions and extras. One on a disc moves to the playlist that is chosen for
+    //! it, of which the disc's others are versions.
+    struct ItemInPlace
+    {
+      int id{-1};
+      //! Whether another movie is on its disc, which can then be taken for either, or the disc
+      //! isn't there. So the movie stays on its file whatever playlist its nfo names, and joins no
+      //! movie its nfo makes it a version of.
+      bool staysOnFile{false};
+      //! Whether its nfo only gives it a play count and last played date if it wasn't watched, and
+      //! a resume point if it has none
+      bool keepsWatched{false};
+    };
+
+    //! A tv show in the library that is read again in place, or episodes of it, which all keep
+    //! their ids. RetrieveVideoInfo() is given the show's folders.
+    struct ShowInPlace
+    {
+      //! The show, until it is written, or -1 if only episodes of it are read again
+      int id{-1};
+      //! The episodes, or none to leave them, and the show its tags and art
+      std::optional<std::set<int>> episodes{};
+      //! The season they are of, if only that is refreshed, until its art is read again too
+      std::optional<int> season{};
+    };
+
+    using RefreshedItem = std::variant<std::monostate, ItemInPlace, ShowInPlace>;
+
+    //! \brief The item that is refreshed, which is the only one RetrieveVideoInfo() is given
+    void SetRefreshed(RefreshedItem item) { m_refreshed = std::move(item); }
 
     /*! \brief Look the videos up with these scrapers, as CVideoDatabase::GetScraperForPath()
      cached them, so that the details already read with them are read from their cache.
@@ -159,8 +190,8 @@ typedef struct SScanSettings
       m_scraperCache.insert(scrapers.begin(), scrapers.end());
     }
 
-    /*! \brief Look the movies or tv shows up by these ids with a python scraper, rather than search
-     for them.
+    /*! \brief Look the movies, tv shows or music videos up by these ids with a python scraper,
+     rather than search for them.
      */
     void LookUpBy(const ADDON::CScraper::UniqueIDs& uniqueIDs) { m_uniqueIDs = uniqueIDs; }
 
@@ -250,6 +281,31 @@ typedef struct SScanSettings
                                     bool useLocal,
                                     CGUIDialogProgress* progress = nullptr,
                                     bool alreadyHasArt = false);
+
+    /*! \brief Add a tv show, or write the one that is refreshed. If that turns out to be another
+     show in the library, it is removed, to be added to that one with its episodes.
+     */
+    long AddTvShow(CFileItem* pItem,
+                   const ADDON::ScraperPtr& scraper,
+                   bool videoFolder,
+                   bool useLocal);
+
+    struct KnownEpisodes
+    {
+      std::vector<int> ids; //!< for each episode listed the one in the library, or -1
+      //! Those that are refreshed which their file, given with them, no longer lists
+      std::vector<std::pair<int, std::string>> unlisted;
+    };
+
+    /*! \brief Find the episodes that are refreshed among those that their files list
+     \param files the episodes listed
+     \param idShow the show they are of
+     \param refreshed the episodes that are refreshed
+     \return them, or nothing if the library can't be asked for them
+     */
+    std::optional<KnownEpisodes> FindKnownEpisodes(const EPISODELIST& files,
+                                                   int idShow,
+                                                   const std::set<int>& refreshed);
 
     /*! \brief Update the progress bar with the heading and line and check for cancellation
      \param progress CGUIDialogProgress bar
@@ -392,12 +448,22 @@ typedef struct SScanSettings
      * \param[in] scraper scraper used for the lookup
      * \param[in] bDirNames whether directory names are used for identification
      * \param[in] useLocal whether to use local information for artwork etc.
+     * \param[in] isEditionGiven whether their edition is that of an nfo, which a movie refreshed in
+     * place takes too
      * \return InfoRet::INFO_ERROR on failure, InfoRet::ADDED if movie added, InfoRet::HAVE_ALREADY if versions added
      */
     InfoRet AddBlurayPlaylistVersions(const CFileItemList& blurayItems,
                                       const ADDON::ScraperPtr& scraper,
                                       bool bDirNames,
-                                      bool useLocal);
+                                      bool useLocal,
+                                      bool isEditionGiven = false);
+
+    //! \brief The file of the movie that is refreshed in place, or nothing if none is
+    std::string GetFileInPlace();
+
+    //! \brief Whether the movie refreshed in place has an edition to keep on this file, as the user
+    //! may have chosen it. That of another playlist isn't this one's.
+    bool KeepsEdition(const std::string& path);
 
     std::pair<InfoType, std::unique_ptr<IVideoInfoTagLoader>> ReadInfoTag(
         CFileItem& item, const ADDON::ScraperPtr& scraper, bool lookInFolder, bool resetTag);
@@ -444,10 +510,11 @@ typedef struct SScanSettings
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
 
-    //! The movie given to RefreshInPlace()
-    int m_movieInPlace{-1};
+    //! What is given to SetRefreshed(), of which that goes which has been dealt with
+    RefreshedItem m_refreshed;
 
-    //! The ids RetrieveVideoInfo() looks movies and tv shows up by, where it would otherwise search
+    //! The ids RetrieveVideoInfo() looks movies, tv shows and music videos up by, where it would
+    //! otherwise search
     ADDON::CScraper::UniqueIDs m_uniqueIDs;
 
     //! Whether an id in a movie's name comes after the url RetrieveVideoInfo() is given

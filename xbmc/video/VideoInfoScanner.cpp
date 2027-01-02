@@ -68,12 +68,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -178,6 +181,15 @@ void OnDirectoryScanned(const std::string& strDirectory)
   CGUIMessage msg(GUI_MSG_DIRECTORY_SCANNED, 0, 0, 0);
   msg.SetStringParam(strDirectory);
   CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
+}
+
+// The file an episode is listed as. A disc is listed as itself, while its episodes may be on its
+// playlists.
+std::string GetEpisodeFile(const std::string& path)
+{
+  return URIUtils::IsBlurayPath(path) || URIUtils::IsBDFile(path) || URIUtils::IsDiscImage(path)
+             ? URIUtils::GetDiscBase(path)
+             : path;
 }
 
 } // namespace
@@ -1128,7 +1140,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         NotAdded(type, pItem->GetPath(), m_failedLookups != failedLookups);
       }
 
-      pURL = NULL;
+      // A refreshed show may be written from a later one of its folders
+      if (const auto* const show{std::get_if<ShowInPlace>(&m_refreshed)}; !show || show->id < 0)
+        pURL = NULL;
 
       // Keep track of directories we've seen
       if (m_bClean && pItem->IsFolder())
@@ -1200,6 +1214,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const bool refreshShowInfoOnly =
         idTvShow > -1 && pItem->IsFolder() && !isSeason && !fetchEpisodes;
 
+    // A show that is refreshed with its episodes is written first, though it is known
+    const auto* const show{std::get_if<ShowInPlace>(&m_refreshed)};
+    const bool writeShow{show && show->id > 0 && idTvShow == show->id && show->episodes};
+
     // Enumerate episodes here as this compares hashes of folders containing episodes from this show
     //  and we want to do this before processing nfo files
     EPISODELIST files;
@@ -1212,7 +1230,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
         return InfoRet::NOT_NEEDED;
       if (epResult == EpisodeResult::NO_EPISODES)
         return InfoRet::NOT_NEEDED;
-      if (isSeason && idTvShow < 0)
+      if ((isSeason || std::holds_alternative<ItemInPlace>(m_refreshed)) && idTvShow < 0)
         return InfoRet::NOT_NEEDED;
     }
 
@@ -1238,9 +1256,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (useLocal)
       std::tie(result, loader) = ReadInfoTag(*pItem, info2, bDirNames, true);
 
-    if (result == InfoType::FULL && (idTvShow < 0 || refreshShowInfoOnly))
+    if (result == InfoType::FULL && (idTvShow < 0 || refreshShowInfoOnly || writeShow))
     {
-      const long lResult = AddVideo(pItem, info2, bDirNames, useLocal);
+      const long lResult = AddTvShow(pItem, info2, bDirNames, useLocal);
       if (lResult < 0)
         return InfoRet::INFO_ERROR;
       if (fetchEpisodes && !files.empty())
@@ -1262,7 +1280,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
 
     // Process episodes added later after nfo is scanned in case there is an episode group and parsing url
-    if (idTvShow > -1 && (fetchEpisodes || !pItem->IsFolder()))
+    if (idTvShow > -1 && !writeShow && (fetchEpisodes || !pItem->IsFolder()))
     {
       const InfoRet ret = files.empty() ? InfoRet::NOT_NEEDED
                                         : RetrieveInfoForEpisodes(pItem, idTvShow, files, info2,
@@ -1301,7 +1319,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                                                                     : nullptr,
                      pDlgProgress))
       {
-        if ((lResult = AddVideo(pItem, info2, false, useLocal)) < 0)
+        if ((lResult = AddTvShow(pItem, info2, false, useLocal)) < 0)
           return InfoRet::INFO_ERROR;
 
         if (fetchEpisodes && !files.empty())
@@ -1341,7 +1359,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       return InfoRet::NOT_FOUND;
     }
 
-    if ((lResult = AddVideo(pItem, info2, false, useLocal)) < 0)
+    if ((lResult = AddTvShow(pItem, info2, false, useLocal)) < 0)
       return InfoRet::INFO_ERROR;
 
     if (fetchEpisodes && !files.empty())
@@ -1360,7 +1378,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   namespace
   {
-  void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items); // Forward declaration
+  //! Whether a playlist is an extra, which stays one
+  using IsExtra = std::function<bool(const std::string& path)>;
+
+  void ResolveBlurayPlaylist(CFileItem* item,
+                             CFileItemList& items,
+                             const IsExtra& isExtra = {}); // Forward declaration
 
   // A bluray needing playlist resolution, ie. a disc image holding a BDMV or a BDMV folder itself
   bool IsBluray(const std::string& path)
@@ -1369,7 +1392,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   }
 
   // A part without a playlist has one chosen for it, unless choosePlaylists is false
-  bool ResolveBlurayStack(CFileItem* item, bool choosePlaylists = true)
+  bool ResolveBlurayStack(CFileItem* item, bool choosePlaylists = true, const IsExtra& isExtra = {})
   {
     const std::string originalPath{item->GetDynPath()};
 
@@ -1414,7 +1437,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else
       {
         CFileItemList partItems;
-        ResolveBlurayPlaylist(&partItem, partItems);
+        ResolveBlurayPlaylist(&partItem, partItems, isExtra);
         resolved = !partItems.IsEmpty();
       }
 
@@ -1592,19 +1615,38 @@ CVideoInfoScanner::~CVideoInfoScanner()
   // item is updated in place to the first (main) playlist; any further items are additional playlists presumed to
   // be other versions of the same movie (only populated when returned by CDiscDirectoryHelper when
   // not SimilarVideoScanAction::NONE).
-  void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items)
+  // An extra is passed over, unless an nfo that adds to what the scraper finds names its playlist
+  // for the movie and the movie goes on it.
+  void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items, const IsExtra& isExtra)
   {
     // Resolve each part of stack individually
     if (URIUtils::IsStack(item->GetDynPath()))
     {
-      ResolveBlurayStack(item);
+      ResolveBlurayStack(item, true, isExtra);
       return;
     }
 
     if (IsBluray(item->GetPath()))
     {
-      if (CDiscDirectoryHelper::GetOrShowPlaylistSelection(*item, items, MenuDecision::SILENT) &&
-          !items.IsEmpty())
+      if (!CDiscDirectoryHelper::GetOrShowPlaylistSelection(*item, items, MenuDecision::SILENT))
+        return;
+
+      if (isExtra)
+      {
+        const int named{item->GetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
+        bool isFirst{true};
+        erase_if(items,
+                 [&isExtra, &isFirst, named](const std::shared_ptr<CFileItem>& playlist)
+                 {
+                   const std::string& path{playlist->GetDynPath()};
+                   if (isExtra(path) &&
+                       !(isFirst && URIUtils::GetBlurayPlaylistFromPath(path) == named))
+                     return true;
+                   isFirst = false;
+                   return false;
+                 });
+      }
+      if (!items.IsEmpty())
         *item = *items[0];
     }
   }
@@ -1619,6 +1661,17 @@ CVideoInfoScanner::~CVideoInfoScanner()
     CVideoInfoTag* tag{item->GetVideoInfoTag()};
     if (tag && tag->GetAssetInfo().GetTitle().empty())
       tag->GetAssetInfo().SetTitle(editionFromFilename);
+  }
+
+  // The file that AddVideo() puts a movie on: the playlist of its disc that an nfo names for it, or
+  // the one it has
+  std::string GetFileByNfo(const CFileItem& item)
+  {
+    const std::string file{item.GetDynPath()};
+    const int playlist{item.GetProperty(ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
+    return playlist > -1 && (IsBluray(file) || URIUtils::IsBlurayPath(file))
+               ? URIUtils::GetBlurayPlaylistPath(file, playlist)
+               : file;
   }
 
   // A movie refreshed in place stays on its file. What an nfo holds of another playlist of the disc
@@ -1747,12 +1800,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // A movie already in the library keeps its details.
     // This means adding a version to an existing nfo is not processed but
     // this doesn't cause a hash change anyway. A refresh will re-read.
-    if (m_movieInPlace < 0 && m_database.HasMovieInfo(pItem->GetDynPath()))
+    const auto* const inPlace{std::get_if<ItemInPlace>(&m_refreshed)};
+    const bool staysOnFile{inPlace && inPlace->staysOnFile};
+    if (!inPlace && m_database.HasMovieInfo(pItem->GetDynPath()))
       return InfoRet::HAVE_ALREADY;
 
     // For a movie refreshed in place on a playlist: whether the library has the disc itself too
     const bool isDiscStored{
-        m_movieInPlace > 0 && URIUtils::IsBlurayPath(pItem->GetDynPath()) &&
+        inPlace && URIUtils::IsBlurayPath(pItem->GetDynPath()) &&
         m_database.GetVideoVersionInfo(URIUtils::GetDiscFile(pItem->GetDynPath())).IsAsset()};
 
     if (m_handle)
@@ -1778,25 +1833,48 @@ CVideoInfoScanner::~CVideoInfoScanner()
         editionFromFilename = GetEditionFromFolderName(pItem->GetMovieName(true));
     }
 
+    // A movie refreshed in place on a playlist stays on it where none is chosen for its disc,
+    // unless the disc itself is a version of it, as an nfo entry without a playlist is of that
+    const auto StayOnPlaylist = [this, file = GetFileInPlace()](CFileItem& item)
+    {
+      if (URIUtils::IsBlurayPath(file) && URIUtils::GetDiscFile(file) == item.GetDynPath() &&
+          !item.HasProperty(ITEM::PROPERTY::BLURAY_PLAYLIST) &&
+          !m_database.GetVideoVersionInfo(item.GetDynPath()).IsAsset())
+        item.SetDynPath(file);
+    };
+
     // Handle sets, filename-derived edition, bluray playlist(s) (if any) and add to the library
     const auto HandleMovieSetAndVersions = [this, pItem, &info2, bDirNames, useLocal, isDiscStored,
-                                            &editionFromFilename]() -> InfoRet
+                                            inPlace, staysOnFile, &editionFromFilename,
+                                            &StayOnPlaylist]() -> InfoRet
     {
       if (UpdateSetInTag(*pItem->GetVideoInfoTag()) && !AddSet(pItem->GetVideoInfoTag()->m_set))
         return InfoRet::INFO_ERROR;
 
+      // An edition that an nfo gives is taken by a movie that has one too, unlike that in its name
+      const bool isEditionGiven{!pItem->GetVideoInfoTag()->GetAssetInfo().GetTitle().empty()};
+
       // Determine bluray playlist(s) (if possible)
       // Also populates streamdetails if playlist(s) found
       CFileItemList blurayItems;
-      if (m_movieInPlace < 0)
+      if (staysOnFile)
+        StayOnFile(*pItem, isDiscStored);
+      else
       {
         ApplyEdition(pItem, editionFromFilename);
-        ResolveBlurayPlaylist(pItem, blurayItems);
+        ResolveBlurayPlaylist(pItem, blurayItems,
+                              [this, inPlace](const std::string& path)
+                              {
+                                return inPlace && m_database.GetVideoVersionInfo(path).IsAsset(
+                                                      VideoAssetType::EXTRA);
+                              });
       }
-      else
-        StayOnFile(*pItem, isDiscStored);
       if (!blurayItems.IsEmpty())
-        return AddBlurayPlaylistVersions(blurayItems, info2, bDirNames, useLocal);
+        return AddBlurayPlaylistVersions(blurayItems, info2, bDirNames, useLocal, isEditionGiven);
+      StayOnPlaylist(*pItem);
+      // The user may have chosen the edition that a movie refreshed in place has
+      if (!isEditionGiven && KeepsEdition(GetFileByNfo(*pItem)))
+        pItem->GetVideoInfoTag()->GetAssetInfo().SetTitle({});
 
       const int movieDbId{static_cast<int>(AddVideo(pItem, info2, bDirNames, useLocal))};
       if (movieDbId < 0)
@@ -1841,7 +1919,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       int movieId{-1};
       bool mergedIntoExistingMovie{false};
       item.SetProperty("from_nfo", true);
-      if (m_movieInPlace > 0)
+      if (staysOnFile)
         StayOnFile(item, isDiscStored);
 
       // Only an export's nfo adding the movie is the record of its extras; a refresh reads it again
@@ -1855,18 +1933,25 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       // Refreshing the recorded playlists gives the durations, and so the stack times, that the
       // nfo does not hold. A part the nfo records no playlist for stays the disc.
-      if (URIUtils::IsStack(item.GetDynPath()) && ApplyStackParts(&item, loader->GetStackParts()))
+      if (!staysOnFile && URIUtils::IsStack(item.GetDynPath()) &&
+          ApplyStackParts(&item, loader->GetStackParts()))
         ResolveBlurayStack(&item, false);
+      StayOnPlaylist(item);
 
       CVideoInfoTag* tag{item.GetVideoInfoTag()};
-      if (m_movieInPlace < 0 && tag->HasVideoVersions())
+      if (!staysOnFile && tag->HasVideoVersions())
       {
         // See if movie already in library
         CFileItemList items;
         using enum CVideoDatabase::MatchingMask;
         m_database.GetSameVideoItems(item, items, UniqueId | (bDirNames ? Path : None));
-        erase_if(items, [tag](const std::shared_ptr<CFileItem>& current)
-                 { return tag->HasConflictingUniqueID(*current->GetVideoInfoTag()); });
+        erase_if(items,
+                 [inPlace, tag](const std::shared_ptr<CFileItem>& current)
+                 {
+                   const CVideoInfoTag& other{*current->GetVideoInfoTag()};
+                   return (inPlace && other.m_iDbId == inPlace->id) ||
+                          tag->HasConflictingUniqueID(other);
+                 });
         if (!items.IsEmpty())
         {
           // Movie already exists
@@ -1876,18 +1961,27 @@ CVideoInfoScanner::~CVideoInfoScanner()
                      "Movie '{}' already exists in the library as id {} - adding as version",
                      tag->GetTitle(), movieId);
 
+          // A movie refreshed in place takes its own versions and extras along
+          const int idFile{inPlace ? m_database.GetFileIdByMovie(inPlace->id) : -1};
+          if (inPlace && !m_database.ConvertVideoToVersion(VideoDbContentType::MOVIES, inPlace->id,
+                                                           movieId, -1, VideoAssetType::VERSION))
+            return InfoRet::INFO_ERROR;
+
           // Add as version
           tag->m_iDbId = movieId;
           if (AddVideo(&item, nullptr, bDirNames, true, nullptr, false,
                        ContentType::MOVIE_VERSIONS) < 0)
             return InfoRet::INFO_ERROR;
+          // Which leaves out the playlist it was on, if its nfo names another
+          if (inPlace && tag->m_iFileId != idFile)
+            m_database.UnlinkVideoAsset(idFile, DeleteMovieHashAction::HASH_PRESERVE);
         }
       }
 
       // Existing movie cannot be found or is not version - add it
       if (movieId < 0)
       {
-        if (m_movieInPlace < 0)
+        if (!staysOnFile && !KeepsEdition(GetFileByNfo(item)))
           ApplyEdition(&item, editionFromFilename);
 
         movieId = static_cast<int>(AddVideo(&item, info2, bDirNames, true));
@@ -1956,10 +2050,16 @@ CVideoInfoScanner::~CVideoInfoScanner()
           continue;
         }
 
+        // Nor is an entry for a playlist put on a movie's file that has none, as where the nfo is
+        // also that of a disc beside it
+        if (!inPlace && stackPath.empty() && loader->GetBlurayPlaylist() > -1 &&
+            !IsBluray(movieFile) && !URIUtils::IsBlurayPath(movieFile))
+          continue;
+
         // While a movie is refreshed in place, each movie on the disc keeps its files: another's
         // aren't taken as a version, and this one's own isn't made an extra, or it would have no
         // version
-        if (m_movieInPlace > 0)
+        if (inPlace)
         {
           if (stackPath.empty() && !PlaceDiscEntry(item, movieFile, loader->GetBlurayPlaylist()))
             continue;
@@ -2000,7 +2100,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
 
       // Set default version
-      if (defaultVersionFileId > -1 && m_movieInPlace < 0)
+      if (defaultVersionFileId > -1 && !staysOnFile)
       {
         m_database.SetDefaultVideoVersion(VideoDbContentType::MOVIES, movieId,
                                           defaultVersionFileId);
@@ -2098,7 +2198,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
     if (ProgressCancelled(pDlgProgress, 20394, pItem->GetLabel()))
       return InfoRet::CANCELLED;
 
-    if (m_database.HasMusicVideoInfo(pItem->GetPath()))
+    if (!std::holds_alternative<ItemInPlace>(m_refreshed) &&
+        m_database.HasMusicVideoInfo(pItem->GetPath()))
       return InfoRet::HAVE_ALREADY;
 
     if (m_handle)
@@ -2136,9 +2237,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     std::string identifierType;
     std::string identifier;
-    if (CFilenameAttributes(movieTitle, &m_regexpCache).GetIdentifier(identifierType, identifier))
+    ADDON::CScraper::UniqueIDs uniqueIDs{m_uniqueIDs};
+    if (uniqueIDs.empty() &&
+        CFilenameAttributes(movieTitle, &m_regexpCache).GetIdentifier(identifierType, identifier))
+      uniqueIDs = {{identifierType, identifier}};
+    if (!uniqueIDs.empty())
     {
-      const ADDON::CScraper::UniqueIDs uniqueIDs{{identifierType, identifier}};
       if (GetDetails(pItem, uniqueIDs, url, info2,
                      (result == InfoType::COMBINED || result == InfoType::OVERRIDE) ? loader.get()
                                                                                     : nullptr,
@@ -2205,6 +2309,29 @@ CVideoInfoScanner::~CVideoInfoScanner()
     {
       KODI::ART::SeasonsArtwork seasonArt;
       m_database.GetTvShowSeasonArt(showID, seasonArt);
+      // From the first folder with an episode of the season, as another one may lack its local art.
+      // A file named by its date or title is listed without a season.
+      auto* const show{std::get_if<ShowInPlace>(&m_refreshed)};
+      std::optional<int> refreshedSeason;
+      if (show && show->season)
+      {
+        const auto known{m_database.GetKnownEpisodes(static_cast<int>(showID))};
+        if (!known)
+          return InfoRet::INFO_ERROR;
+        std::set<std::string> listed;
+        std::ranges::transform(files, std::inserter(listed, listed.end()),
+                               [](const EPISODE& file) { return GetEpisodeFile(file.strPath); });
+        if (std::ranges::any_of(*known,
+                                [show, &listed](const KnownEpisode& episode)
+                                {
+                                  return episode.iSeason == *show->season &&
+                                         listed.contains(GetEpisodeFile(episode.strPath));
+                                }))
+        {
+          refreshedSeason = std::exchange(show->season, std::nullopt);
+          seasonArt[*refreshedSeason].clear();
+        }
+      }
 
       // Only a season of the show's episodes asks the scraper for art again: the row for all
       // seasons, and a season without episodes, often have none to be had
@@ -2218,10 +2345,12 @@ CVideoInfoScanner::~CVideoInfoScanner()
         const bool seasonOfEpisodesWithoutArt{std::ranges::any_of(
             seasonArt, [&seasonsOfEpisodes](const auto& i)
             { return i.second.empty() && seasonsOfEpisodes.contains(i.first); })};
+        bool isArtRead{false};
         if (!item->IsPlugin() && seasonOfEpisodesWithoutArt)
         {
           CVideoInfoTag tag{showInfo};
-          scraper->GetArtwork(tag); // Can alter other fields in the tag
+          // Can alter other fields in the tag
+          isArtRead = scraper->GetArtwork(tag) || scraper->IsLocalInformationOnly();
           showInfo.m_strPictureURL = tag.m_strPictureURL; // We only want artwork
         }
         const CVideoInfoScannerArt::UseRemoteArtWithLocalScraper useRemoteArt{
@@ -2236,11 +2365,73 @@ CVideoInfoScanner::~CVideoInfoScanner()
           m_art.Cache(art);
 
           const int seasonID{m_database.AddSeason(static_cast<int>(showID), season)};
-          m_database.SetArtForItem(seasonID, MEDIA::TYPE::SEASON, art);
+          // What isn't found again of the refreshed season goes
+          if (season == refreshedSeason && isArtRead)
+          {
+            if (!m_database.ReplaceSeasonArt(seasonID, art))
+              ret = InfoRet::INFO_ERROR;
+          }
+          else
+            m_database.SetArtForItem(seasonID, MEDIA::TYPE::SEASON, art);
         }
       }
     }
     return ret;
+  }
+
+  long CVideoInfoScanner::AddTvShow(CFileItem* pItem,
+                                    const ScraperPtr& scraper,
+                                    bool videoFolder,
+                                    bool useLocal)
+  {
+    if (const auto* const show{std::get_if<ShowInPlace>(&m_refreshed)};
+        show && show->id > 0 && show->episodes &&
+        m_database.GetMatchingTvShow(*pItem->GetVideoInfoTag(), show->id) > -1)
+    {
+      m_database.DeleteTvShow(show->id);
+      m_refreshed = {};
+    }
+    return AddVideo(pItem, scraper, videoFolder, useLocal);
+  }
+
+  std::optional<CVideoInfoScanner::KnownEpisodes> CVideoInfoScanner::FindKnownEpisodes(
+      const EPISODELIST& files, int idShow, const std::set<int>& refreshed)
+  {
+    const auto inLibrary{m_database.GetKnownEpisodes(idShow)};
+    if (!inLibrary)
+      return std::nullopt;
+
+    struct File
+    {
+      std::vector<CEpisodeUtils::NumberedEpisode> listed;
+      std::vector<CEpisodeUtils::NumberedEpisode> known;
+    };
+    std::map<std::string, File> byFile;
+    for (int i = 0; i < static_cast<int>(files.size()); ++i)
+      byFile[GetEpisodeFile(files[i].strPath)].listed.push_back(
+          {files[i].iSeason, files[i].iEpisode, i});
+    for (const KnownEpisode& episode : *inLibrary)
+    {
+      if (const auto file{byFile.find(GetEpisodeFile(episode.strPath))}; file != byFile.end())
+        file->second.known.push_back({episode.iSeason, episode.iEpisode, episode.idEpisode});
+    }
+
+    KnownEpisodes episodes{.ids = std::vector<int>(files.size(), -1), .unlisted = {}};
+    for (File& file : byFile | std::views::values)
+    {
+      for (const auto& [index, id] : CEpisodeUtils::MatchEpisodes(file.listed, file.known))
+        episodes.ids[index] = id;
+
+      // One listed by its date or title has no number, so doesn't tell which ones are gone
+      if (std::ranges::any_of(file.listed, [](const auto& episode) { return episode.episode < 0; }))
+        continue;
+      for (const auto& episode : file.known)
+      {
+        if (refreshed.contains(episode.id))
+          episodes.unlisted.emplace_back(episode.id, files[file.listed.front().id].strPath);
+      }
+    }
+    return episodes;
   }
 
   CVideoInfoScanner::EpisodeResult CVideoInfoScanner::EnumerateSeriesFolder(
@@ -2565,7 +2756,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                    bool useLocal,
                                    const CVideoInfoTag* showInfo,
                                    bool libraryImport,
-                                   ContentType contentOverride)
+                                   ContentType contentOverride,
+                                   int idEpisode,
+                                   bool sharesFile)
   {
     // ensure our database is open (this can get called via other classes)
     if (!m_database.Open())
@@ -2592,10 +2785,13 @@ CVideoInfoScanner::~CVideoInfoScanner()
       pItem->SetDynPath(path);
     }
 
+    const auto* const itemInPlace{std::get_if<ItemInPlace>(&m_refreshed)};
+    auto* const showInPlace{std::get_if<ShowInPlace>(&m_refreshed)};
+
     // The edition that an nfo gives a movie refreshed in place. Reading the playlist below calls
     // one without it the standard edition.
-    const std::string editionInPlace{
-        m_movieInPlace > 0 ? pItem->GetVideoInfoTag()->GetAssetInfo().GetTitle() : std::string{}};
+    std::string editionInPlace{itemInPlace ? pItem->GetVideoInfoTag()->GetAssetInfo().GetTitle()
+                                           : std::string{}};
 
     // A bluray:// path means a playlist has been chosen, so get details here (if not present)
     // An episode is matched against the disc, as its playlist may hold other episodes too
@@ -2605,7 +2801,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       const bool read{content == ContentType::TVSHOWS && pItem->GetVideoInfoTag()->m_iEpisode > -1
                           ? CDiscDirectoryHelper::ReadEpisodePlaylist(*pItem)
                           : CDiscDirectoryHelper::ReadResolvedPlaylist(*pItem)};
-      if (read)
+      if (read && !(itemInPlace && itemInPlace->staysOnFile))
         path = pItem->GetDynPath();
     }
 
@@ -2656,9 +2852,16 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                                                       : DIR_FLAG_DEFAULTS};
       if (!movieDetails.HasStreamDetails())
       {
+        // A stack only stays on its file while one of its discs isn't there, and would be given the
+        // length of its first part
+        if (itemInPlace && itemInPlace->staysOnFile && URIUtils::IsStack(path))
+        {
+          CLog::LogF(LOGDEBUG, "Filestream details of stack {} left as they are",
+                     CURL::GetRedacted(path));
+        }
         // The episodes of a file are added one after the other, and the file is probed for the
         // first of them only: each still has its own external subtitles.
-        if (m_lastProbed && m_lastProbed->first == path)
+        else if (m_lastProbed && m_lastProbed->first == path)
         {
           CDVDFileInfo::AddExternalSubtitles(*pItem, m_lastProbed->second, listingFlags);
           CLog::LogF(LOGDEBUG, "Filestream details of video file {} already extracted",
@@ -2772,6 +2975,41 @@ CVideoInfoScanner::~CVideoInfoScanner()
     movieDetails.m_parentPathID =
         m_database.AddPath(URIUtils::GetParentPath(movieDetails.m_basePath));
 
+    // What is refreshed in place is written anew
+    const bool isShow{content == ContentType::TVSHOWS && pItem->IsFolder()};
+    int idInPlace{-1};
+    if (isShow)
+      idInPlace = showInPlace ? showInPlace->id : -1;
+    else if (content == ContentType::TVSHOWS)
+      idInPlace = idEpisode;
+    else if (itemInPlace && content != ContentType::MOVIE_VERSIONS)
+      idInPlace = itemInPlace->id;
+    bool canWrite{true};
+    // The playlists chosen for a stack of discs may be those of another movie, which it then joins:
+    // that one gets the details, and the refresh job gives it the versions and extras left
+    if (const int idOther{itemInPlace && idInPlace > 0 && content == ContentType::MOVIES
+                              ? m_database.GetMovieId(path)
+                              : -1};
+        idOther > 0 && idOther != idInPlace)
+    {
+      canWrite = m_database.DeleteMovie(idInPlace, DeleteMovieCascadeAction::DEFAULT_VERSION,
+                                        DeleteMovieHashAction::HASH_PRESERVE);
+      editionInPlace.clear();
+      idInPlace = -1;
+    }
+    const bool isInPlace{idInPlace > 0};
+    if (isInPlace)
+    {
+      const MEDIA::TYPE type{isShow                            ? MEDIA::TYPE::TV_SHOW
+                             : content == ContentType::MOVIES  ? MEDIA::TYPE::MOVIE
+                             : content == ContentType::TVSHOWS ? MEDIA::TYPE::EPISODE
+                                                               : MEDIA::TYPE::MUSIC_VIDEO};
+      // Each episode of a disc has a playlist of its own, unless it is on the disc itself
+      canWrite = m_database.PrepareRefreshInPlace(idInPlace, type, path, movieDetails,
+                                                  isShow && !showInPlace->episodes,
+                                                  sharesFile && !URIUtils::IsBlurayPath(path));
+    }
+
     if (content == ContentType::MOVIES)
     {
       // Remove remote set art (if need)
@@ -2797,7 +3035,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       // Deal with 'Disc n' subdirectories
       // Unless dealing with a full nfo or a library import, in which case the title and set are
       // taken from there already. Only occurs on first addition of the movie.
-      const bool newMovie{m_movieInPlace > 0 || m_database.GetMovieId(path) < 0};
+      const bool newMovie{isInPlace || m_database.GetMovieId(path) < 0};
       if (newMovie && !libraryImport && !pItem->GetProperty("from_nfo").asBoolean(false) &&
           !pItem->IsStack())
       {
@@ -2828,14 +3066,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
         }
       }
 
-      if (m_movieInPlace < 0 || m_database.DeleteDetailsForMovie(m_movieInPlace))
-        lResult = m_database.SetDetailsForMovie(movieDetails, art, m_movieInPlace);
+      if (canWrite)
+        lResult = m_database.SetDetailsForMovie(movieDetails, art, idInPlace);
       // Its edition is stored along with a movie only when that is added
       if (const int idEdition{lResult > 0 ? m_database.AddOrValidateVideoVersionType(
                                                 editionInPlace, VideoAssetType::VERSION)
                                           : -1};
           idEdition > 0)
-        m_database.SetVideoVersion(m_database.GetFileIdByMovie(m_movieInPlace), idEdition);
+        m_database.SetVideoVersion(m_database.GetFileIdByMovie(idInPlace), idEdition);
       movieDetails.m_iDbId = lResult;
       movieDetails.SetMediaType(MEDIA::TYPE::MOVIE);
 
@@ -2890,7 +3128,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         if (!URIUtils::IsMultiPath(path) || !CMultiPathDirectory::GetPaths(path, multipath))
           multipath.push_back(path);
 
-        lResult = m_database.SetDetailsForTvShow(multipath, movieDetails, art, seasonArt);
+        if (canWrite)
+          lResult =
+              m_database.SetDetailsForTvShow(multipath, movieDetails, art, seasonArt, idInPlace);
         movieDetails.m_iDbId = lResult;
         movieDetails.SetMediaType(MEDIA::TYPE::TV_SHOW);
       }
@@ -2899,8 +3139,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
         // we add episode then set details, as otherwise set details will delete the
         // episode then add, which breaks multi-episode files.
         int idShow = showInfo ? showInfo->m_iDbId : -1;
-        int idEpisode = m_database.AddNewEpisode(idShow, movieDetails);
-        lResult = m_database.SetDetailsForEpisode(movieDetails, art, idShow, idEpisode);
+        if (!isInPlace)
+          idEpisode = m_database.AddNewEpisode(idShow, movieDetails);
+        if (canWrite)
+          lResult = m_database.SetDetailsForEpisode(movieDetails, art, idShow, idEpisode);
         movieDetails.m_iDbId = lResult;
         movieDetails.SetMediaType(MEDIA::TYPE::EPISODE);
         movieDetails.m_strShowTitle = showInfo ? showInfo->m_strTitle : "";
@@ -2915,19 +3157,27 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
     else if (content == ContentType::MUSICVIDEOS)
     {
-      lResult = m_database.SetDetailsForMusicVideo(movieDetails, art);
+      if (canWrite)
+        lResult = m_database.SetDetailsForMusicVideo(movieDetails, art, idInPlace);
       movieDetails.m_iDbId = lResult;
       movieDetails.SetMediaType(MEDIA::TYPE::MUSIC_VIDEO);
     }
 
     if (!pItem->IsFolder())
     {
+      CVideoInfoTag watched;
+      if (itemInPlace && itemInPlace->keepsWatched)
+        m_database.GetFileInfo(path, watched);
+
       if ((libraryImport || m_advancedSettings->m_bVideoLibraryImportWatchedState) &&
-          (movieDetails.IsPlayCountSet() || movieDetails.m_lastPlayed.IsValid()))
-        m_database.SetPlayCount(*pItem, movieDetails.GetPlayCount(), movieDetails.m_lastPlayed);
+          (movieDetails.IsPlayCountSet() || movieDetails.m_lastPlayed.IsValid()) &&
+          watched.GetPlayCount() <= 0)
+        m_database.SetPlayCount(*pItem, movieDetails.GetPlayCount(),
+                                watched.m_lastPlayed.IsValid() ? watched.m_lastPlayed
+                                                               : movieDetails.m_lastPlayed);
 
       if ((libraryImport || m_advancedSettings->m_bVideoLibraryImportResumePoint) &&
-          movieDetails.GetResumePoint().IsSet())
+          movieDetails.GetResumePoint().IsSet() && !watched.GetResumePoint().IsSet())
         m_database.AddBookMarkToFile(path, movieDetails.GetResumePoint(), CBookmark::RESUME);
     }
 
@@ -2962,6 +3212,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else if (content == ContentType::MUSICVIDEOS)
         type = ScanSummary::Type::MUSIC_VIDEO;
       m_summary.added.push_back({type, path, strTitle});
+      if (isShow && showInPlace)
+        showInPlace->id = -1;
 
       // Announce() copies the item before it returns, so it is lent here rather than copied twice
       CServiceBroker::GetAnnouncementManager()->Announce(
@@ -2970,7 +3222,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
               .id = movieDetails.m_iDbId,
               .item = std::shared_ptr<const CFileItem>(pItem, [](const CFileItem*) {}),
               .transaction = m_bRunning,
-              .added = true}});
+              .added = !isInPlace}});
     }
     return lResult;
   }
@@ -3071,6 +3323,23 @@ CVideoInfoScanner::~CVideoInfoScanner()
     for (const auto& file : files)
       episodeMap[file.strPath]++;
 
+    const auto* const single{std::get_if<ItemInPlace>(&m_refreshed)};
+    const auto* const show{std::get_if<ShowInPlace>(&m_refreshed)};
+    KnownEpisodes known;
+    if (show && show->episodes)
+    {
+      auto found{FindKnownEpisodes(files, showInfo.m_iDbId, *show->episodes)};
+      if (!found)
+        return InfoRet::INFO_ERROR; // rather than add them once more
+      known = std::move(*found);
+    }
+    std::set<std::string> incomplete; // the files with an episode that isn't added
+    const auto notAdded{[this, &incomplete](const std::string& path, bool failed)
+                        {
+                          incomplete.insert(path);
+                          NotAdded(ScanSummary::Type::EPISODE, path, failed);
+                        }};
+
     int iMax = files.size();
     int iCurr = 1;
     for (EPISODELIST::iterator file = files.begin(); file != files.end(); ++file)
@@ -3095,7 +3364,34 @@ CVideoInfoScanner::~CVideoInfoScanner()
       if ((pDlgProgress && pDlgProgress->IsCanceled()) || m_bStop)
         return InfoRet::CANCELLED;
 
-      if (m_database.GetEpisodeId(file->strPath, file->iEpisode, file->iSeason) > -1)
+      const int idKnown{known.ids.empty() ? -1 : known.ids[file - files.begin()]};
+      int idEpisode{single ? single->id : -1}; // the one that is refreshed
+      if (idKnown > -1 && show->episodes->contains(idKnown))
+        idEpisode = idKnown;
+      // One named by its date or title may be any of several that the library has of its file. The
+      // number that its nfo or the scraper gives it tells which.
+      const bool isAmbiguous{show && show->episodes && idKnown < 0 &&
+                             (file->iEpisode < 0 || file->iSeason < 0)};
+      const auto canWrite{
+          [this, &file, &idEpisode, isAmbiguous, show](const CVideoInfoTag& tag)
+          {
+            if (!isAmbiguous)
+              return true;
+            const bool isNumbered{tag.m_iEpisode >= 0 && tag.m_iSeason >= 0};
+            const int id{isNumbered
+                             ? m_database.GetEpisodeId(file->strPath, tag.m_iEpisode, tag.m_iSeason)
+                             : m_database.GetEpisodeId(file->strPath)};
+            if (isNumbered && show->episodes->contains(id))
+              idEpisode = id;
+            if (id < 0 || idEpisode > 0)
+              return true;
+            m_summary.existing.push_back({ScanSummary::Type::EPISODE, file->strPath, {}});
+            return false;
+          }};
+      const bool sharesFile{episodeMap[file->strPath] > 1};
+      if (!isAmbiguous && idEpisode < 0 &&
+          (idKnown > -1 ||
+           m_database.GetEpisodeId(file->strPath, file->iEpisode, file->iSeason) > -1))
       {
         if (m_handle)
           m_handle->SetText(
@@ -3139,7 +3435,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                               ".nfo"))))
             item.SetProperty(MULTIPLE_EPISODES, true);
         }
-        if (AddVideo(&item, info, file->isFolder, true, &showInfo, false, ContentType::TVSHOWS) < 0)
+        if (!canWrite(*item.GetVideoInfoTag()))
+          continue;
+        if (AddVideo(&item, info, file->isFolder, true, &showInfo, false, ContentType::TVSHOWS,
+                     idEpisode, sharesFile) < 0)
           return InfoRet::INFO_ERROR;
         continue;
       }
@@ -3173,7 +3472,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       if (episodes.empty())
       {
-        NotAdded(ScanSummary::Type::EPISODE, file->strPath, episodeGuideFailed);
+        notAdded(file->strPath, episodeGuideFailed);
 
         // An episode guide that couldn't be fetched has been reported already
         if (!hasEpisodeGuide)
@@ -3281,7 +3580,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
           CLog::Log(LOGWARNING, "VideoInfoScanner: Unable to fetch the details of episode {}",
                     CURL::GetRedacted(file->strPath));
           ++m_failedLookups;
-          NotAdded(ScanSummary::Type::EPISODE, file->strPath, true);
+          notAdded(file->strPath, true);
           continue;
         }
 
@@ -3301,8 +3600,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
         CFileItemList blurayItems;
         ResolveBlurayPlaylist(&scraperItem, blurayItems);
 
+        if (!canWrite(*scraperItem.GetVideoInfoTag()))
+          continue;
         if (AddVideo(&scraperItem, info, file->isFolder, useLocal, &showInfo, false,
-                     ContentType::TVSHOWS) < 0)
+                     ContentType::TVSHOWS, idEpisode, sharesFile) < 0)
           return InfoRet::INFO_ERROR;
       }
       else
@@ -3312,8 +3613,15 @@ CVideoInfoScanner::~CVideoInfoScanner()
             "{} - no match for show: '{}', season: {}, episode: {}.{}, airdate: '{}', title: '{}'",
             __FUNCTION__, showInfo.m_strTitle, file->iSeason, file->iEpisode, file->iSubepisode,
             file->cDate.GetAsLocalizedDate(), file->strTitle);
-        NotAdded(ScanSummary::Type::EPISODE, file->strPath, false);
+        notAdded(file->strPath, false);
       }
+    }
+
+    // What a file no longer lists goes once all that it lists instead is there
+    for (const auto& [idEpisode, path] : known.unlisted)
+    {
+      if (!incomplete.contains(path))
+        m_database.DeleteEpisode(idEpisode, false, DeleteMovieHashAction::HASH_PRESERVE);
     }
     return InfoRet::ADDED;
   }
@@ -3475,7 +3783,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
   }
 
   CInfoScanner::InfoRet CVideoInfoScanner::AddBlurayPlaylistVersions(
-      const CFileItemList& blurayItems, const ScraperPtr& scraper, bool bDirNames, bool useLocal)
+      const CFileItemList& blurayItems,
+      const ScraperPtr& scraper,
+      bool bDirNames,
+      bool useLocal,
+      bool isEditionGiven)
   {
     if (blurayItems.IsEmpty())
     {
@@ -3487,23 +3799,37 @@ CVideoInfoScanner::~CVideoInfoScanner()
     bool versioned{false};
     bool known{false};
     int targetDbId{-1};
+    // The playlists are ordered with the disc's main title first, so only that one may become the
+    // default version - otherwise each playlist added after it displaces it in turn, leaving the
+    // shortest of them as the default. One that can't be added leaves its place to the next.
+    bool isNextMain{true};
+    // The movie refreshed in place, until it is written: the first one is. The playlist it was on
+    // keeps its edition if it is found again.
+    const auto* const inPlace{std::get_if<ItemInPlace>(&m_refreshed)};
+    const bool isRefresh{inPlace != nullptr};
+    int idInPlace{isRefresh ? inPlace->id : -1};
+    const std::string oldFile{GetFileInPlace()};
+    const std::string oldEdition{KeepsEdition(oldFile)
+                                     ? m_database.GetVideoVersionInfo(oldFile).m_assetTypeName
+                                     : std::string{}};
     for (const auto& item : blurayItems)
     {
-      // The playlists are ordered with the disc's main title first, so only that one may become
-      // the default version - otherwise each playlist added after it displaces it in turn, leaving
-      // the shortest of them as the default
-      const bool isMainPlaylist{item == blurayItems.Get(0)};
-
       // A playlist already in the library keeps its movie, which the disc's new playlists join.
       // Adding it again would return that movie, which a declined merge below would then delete.
-      if (const int knownDbId{m_database.GetMovieId(item->GetDynPath())}; knownDbId >= 0)
+      if (const int knownDbId{m_database.GetMovieId(item->GetDynPath())};
+          knownDbId >= 0 && knownDbId != idInPlace)
       {
         known = true;
-        if (isMainPlaylist)
+        if (std::exchange(isNextMain, false))
           targetDbId = knownDbId;
         continue;
       }
 
+      const bool takesEdition{isEditionGiven && idInPlace > 0};
+      if (!takesEdition && KeepsEdition(item->GetDynPath()))
+        item->GetVideoInfoTag()->GetAssetInfo().SetTitle({});
+      else if (!takesEdition && !oldEdition.empty() && item->GetDynPath() == oldFile)
+        item->GetVideoInfoTag()->GetAssetInfo().SetTitle(oldEdition);
       const int newMovieDbId{static_cast<int>(
           AddVideo(item.get(), scraper, bDirNames, useLocal, nullptr, false, ContentType::MOVIES))};
       if (newMovieDbId < 0)
@@ -3513,6 +3839,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         continue;
       }
       added = true;
+      m_refreshed = {};
+      idInPlace = -1;
+      const bool isMainPlaylist{std::exchange(isNextMain, false)};
 
       // Each playlist is added as a movie in its own right first, then merged as a version of the
       // one before it. Nothing to merge into if versioning is turned off, so they stay separate
@@ -3551,11 +3880,31 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
     }
 
-    if (versioned)
+    if (versioned || (isRefresh && known))
       RemovePartNumberFromTitle(targetDbId, VideoDbContentType::MOVIES, m_database);
     if (!added)
       return known ? InfoRet::HAVE_ALREADY : InfoRet::INFO_ERROR;
     return versioned ? InfoRet::HAVE_ALREADY : InfoRet::ADDED;
+  }
+
+  std::string CVideoInfoScanner::GetFileInPlace()
+  {
+    const auto* const inPlace{std::get_if<ItemInPlace>(&m_refreshed)};
+    CVideoInfoTag movie;
+    return inPlace && m_database.GetMovieInfo({}, movie, inPlace->id, -1, -1, VideoDbDetailsNone)
+               ? movie.m_strFileNameAndPath
+               : std::string{};
+  }
+
+  bool CVideoInfoScanner::KeepsEdition(const std::string& path)
+  {
+    const std::string file{GetFileInPlace()};
+    if (file.empty())
+      return false;
+    VideoAssetInfo asset{m_database.GetVideoVersionInfo(path)};
+    if (!asset.IsAsset() && !URIUtils::IsBlurayPath(file))
+      asset = m_database.GetVideoVersionInfo(file);
+    return asset.IsAsset() && asset.m_assetTypeId != VIDEO_VERSION_ID_DEFAULT;
   }
 
   std::pair<VersionConversionResult, int> CVideoInfoScanner::ProcessVideoVersion(

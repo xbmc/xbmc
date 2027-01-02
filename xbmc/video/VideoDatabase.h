@@ -59,6 +59,7 @@ namespace dbiplus
 namespace KODI::VIDEO
 {
   class IVideoInfoScannerObserver;
+  struct KnownEpisode;
   struct SScanSettings;
 }
 
@@ -389,17 +390,50 @@ public:
                      dbiplus::Dataset& pDS,
                      int idFile = -1 /* = -1 */) const;
 
+  //! \brief The episodes of a show by number and file, or nothing if they can't be asked for
+  std::optional<std::vector<KODI::VIDEO::KnownEpisode>> GetKnownEpisodes(int idShow) const;
+
+  //! \brief Whether the library has an item, or nothing if that can't be asked
+  std::optional<bool> HasItem(KODI::MEDIA::TYPE mediaType, int dbId) const;
+
+  //! \brief The episodes of a tv show or season, or nothing if they can't be asked for
+  std::optional<std::set<int>> GetEpisodeIds(KODI::MEDIA::TYPE mediaType, int dbId) const;
+
   /*!
-   \brief Delete the details that SetDetailsForMovie() adds to, for a movie refreshed in place.
-   It keeps its id, its file, and its versions and extras.
+   \brief Get a movie, music video, episode or tv show that is refreshed in place ready for its new
+   details, which are written to it next. They would add to the old ones, so those are deleted. It
+   keeps its id, a movie its versions and extras and its links to tv shows, and a tv show its
+   seasons, but for their art. All but a tv show go to the file they were read from.
+   \param fileAndPath the file it was read from
+   \param details the new details, which are given what the user gave it that they lack
+   \param keepsTagsAndArt whether it keeps them, as a tv show does whose episodes aren't refreshed
+   \param sharesFile whether other episodes are listed for this file, also ones that are new
+   \return whether they can be written
    */
-  bool DeleteDetailsForMovie(int idMovie);
+  bool PrepareRefreshInPlace(int dbId,
+                             KODI::MEDIA::TYPE mediaType,
+                             const std::string& fileAndPath,
+                             CVideoInfoTag& details,
+                             bool keepsTagsAndArt = false,
+                             bool sharesFile = false);
+
+  //! \brief Give a season this art in place of all it has, or leave that if it can't be written
+  bool ReplaceSeasonArt(int idSeason, const KODI::ART::Artwork& art);
+
   int SetDetailsForMovie(CVideoInfoTag& details,
                          const KODI::ART::Artwork& artwork,
                          int idMovie = -1);
   int SetDetailsForMovieSet(const CVideoInfoTag& details,
                             const KODI::ART::Artwork& artwork,
                             int idSet = -1);
+
+  /*! \brief Check whether a show is already in the library.
+   Matches on unique identifier or matching title and premiered date.
+   \param show the details of the show to check for.
+   \param idOtherThan a show that isn't looked for, or -1
+   \return the show id if found, else -1.
+   */
+  int GetMatchingTvShow(const CVideoInfoTag& show, int idOtherThan = -1) const;
 
   /*! \brief add a tvshow to the library, setting metadata detail
    First checks for whether this TV Show is already in the database (based on idTvShow, or via GetMatchingTvShow)
@@ -591,9 +625,8 @@ public:
   bool DeleteMovie(int idMovie,
                    DeleteMovieCascadeAction action = DeleteMovieCascadeAction::ALL_ASSETS,
                    DeleteMovieHashAction hashAction = DeleteMovieHashAction::HASH_DELETE);
-  void DeleteTvShow(int idTvShow, bool bKeepId = false);
+  void DeleteTvShow(int idTvShow);
   void DeleteTvShow(const std::string& strPath);
-  void DeleteSeason(int idSeason, bool bKeepId = false);
 
   /*!
    * \brief Remove an episode from the library.
@@ -1309,6 +1342,8 @@ public:
   //! \brief AddSet, for a movie to be put in: a set with no art yet is given the movie's
   int AddSetForMovie(const std::string& name, int idMovie);
   bool SetVideoUserRating(int dbId, int rating, KODI::MEDIA::TYPE mediaType);
+  //! \return the user's rating of an item, 0 without one, or nothing if that can't be asked
+  std::optional<int> GetVideoUserRating(int dbId, KODI::MEDIA::TYPE mediaType) const;
   bool GetUseAllExternalAudioForVideo(const std::string& videoPath);
 
   std::string GetSetByNameLike(const std::string& nameLike) const;
@@ -1590,13 +1625,6 @@ protected:
    */
   bool AddPathToTvShow(int idShow, const std::string& path, const CDateTime& dateAdded);
 
-  /*! \brief Check whether a show is already in the library.
-   Matches on unique identifier or matching title and premiered date.
-   \param show the details of the show to check for.
-   \return the show id if found, else -1.
-   */
-  int GetMatchingTvShow(const CVideoInfoTag& show) const;
-
   // link functions - these two do all the work
   void AddLinkToActor(int mediaId,
                       KODI::MEDIA::TYPE mediaType, int actorId, const std::string &role, int order);
@@ -1706,6 +1734,29 @@ protected:
   int SetFileForUnknown(const std::string& fileAndPath, int oldIdFile, int newIdFile);
 
 private:
+  //! \brief Delete what writing new details of an item in place would add to, or a season's art
+  bool DeleteDetails(int dbId, KODI::MEDIA::TYPE mediaType);
+
+  /*!
+   \brief Move a music video or episode that is refreshed in place to the file it was read from, if
+   that is another one, as when a playlist has been chosen for its disc. An episode's start is
+   dropped, as a time in the old file. What was watched of an episode's old file and its settings go
+   along, unless other episodes are on either file or on the disc that one of them is, or share the
+   file it moves to. A music video takes neither along.
+   */
+  bool MoveToFile(int dbId,
+                  KODI::MEDIA::TYPE mediaType,
+                  const std::string& fileAndPath,
+                  bool sharesFile);
+
+  /*!
+   \brief Move a movie that is refreshed in place to the file it was read from, if that is another
+   one, as when another playlist of its disc has been chosen. If that is a version of it, it becomes
+   the default one, and the playlist it was on a version. An extra of it becomes its own file.
+   \return false if it can't be moved, as to the file of another movie
+   */
+  bool MoveMovieToFile(int idMovie, const std::string& fileAndPath);
+
   //! \brief Move a file's rows in a table keyed by idFile to another file, unless that file has
   //! rows there already.
   void MoveFileRows(const char* table, int oldIdFile, int newIdFile);
