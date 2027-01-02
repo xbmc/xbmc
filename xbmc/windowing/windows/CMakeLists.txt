@@ -4,7 +4,8 @@ set(SOURCES VideoSyncD3D.cpp
             WinSystemWin32.cpp
             WinSystemWin32DX.cpp)
 
-set(HEADERS VideoSyncD3D.h
+set(HEADERS UserModeDriverDDI.h
+            VideoSyncD3D.h
             Win32DPMSSupport.h
             WinEventsWin32.h
             WinSystemWin32.h

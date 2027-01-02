@@ -8,6 +8,7 @@
 
 #include "WinSystemWin32DX.h"
 
+#include "UserModeDriverDDI.h"
 #include "commons/ilog.h"
 #include "rendering/dx/RenderContext.h"
 #include "settings/DisplaySettings.h"
@@ -29,9 +30,6 @@
 #include <windows.h>
 #include <winnt.h>
 #include <winternl.h>
-#pragma warning(disable: 4091)
-#include <d3d10umddi.h>
-#pragma warning(default: 4091)
 #include <detours.h>
 
 using KODI::PLATFORM::WINDOWS::FromW;
