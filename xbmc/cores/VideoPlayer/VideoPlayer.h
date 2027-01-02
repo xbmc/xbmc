@@ -263,6 +263,8 @@ public:
   void Clear(StreamType type, StreamSource source);
   int Source(StreamSource source, const std::string& filename);
   void Update(SelectionStream& s);
+  //! \brief Move the streams of \p type from index \p first to the end to index \p to
+  void MoveLast(StreamType type, int first, int to);
   void Update(const std::shared_ptr<CDVDInputStream>& input, CDVDDemux* demuxer);
   void Update(const std::shared_ptr<CDVDInputStream>& input,
               CDVDDemux* demuxer,
@@ -516,6 +518,10 @@ protected:
   void ProcessAudioID3Data(CDemuxStream* pStream, DemuxPacket* pPacket);
 
   int  AddSubtitleFile(const std::string& filename, const std::string& subfilename = "");
+  //! \brief The subtitle files that belong to the playing item, in the order they are opened
+  std::vector<std::string> FindExternalSubtitles() const;
+  //! \brief Move a subtitle added during playback to its place when the video is opened again
+  int MoveAddedSubtitle(int index);
 
   /*!
    * \brief Propagate enable stream callbacks to demuxers.
