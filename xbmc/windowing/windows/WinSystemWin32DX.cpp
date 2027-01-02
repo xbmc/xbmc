@@ -137,18 +137,8 @@ void CWinSystemWin32DX::OnMove(int x, int y)
   if (!m_hWnd)
     return;
 
-  HMONITOR newMonitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
-  if (newMonitor != m_hMonitor)
-  {
-    MONITOR_DETAILS* details = GetDisplayDetails(newMonitor);
-
-    if (!details)
-      return;
-
-    CDisplaySettings::GetInstance().SetMonitor(KODI::PLATFORM::WINDOWS::FromW(details->MonitorNameW));
-    m_deviceResources->SetMonitor(newMonitor);
-    m_hMonitor = newMonitor;
-  }
+  if (!UpdateMonitor(false))
+    return;
 
   // Save window position if not fullscreen
   if (!IsFullScreen() && (m_nLeft != x || m_nTop != y))
@@ -160,6 +150,32 @@ void CWinSystemWin32DX::OnMove(int x, int y)
     settings->SetInt(SETTING_WINDOW_TOP, y);
     settings->Save();
   }
+}
+
+void CWinSystemWin32DX::OnDisplayChange()
+{
+  UpdateMonitor(true);
+}
+
+bool CWinSystemWin32DX::UpdateMonitor(bool force)
+{
+  if (!m_hWnd)
+    return false;
+
+  HMONITOR newMonitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
+  if (force || newMonitor != m_hMonitor)
+  {
+    MONITOR_DETAILS* details = GetDisplayDetails(newMonitor);
+
+    if (!details)
+      return false;
+
+    CDisplaySettings::GetInstance().SetMonitor(
+        KODI::PLATFORM::WINDOWS::FromW(details->MonitorNameW));
+    m_deviceResources->SetMonitor(newMonitor);
+    m_hMonitor = newMonitor;
+  }
+  return true;
 }
 
 bool CWinSystemWin32DX::DPIChanged(WORD dpi, RECT windowRect) const

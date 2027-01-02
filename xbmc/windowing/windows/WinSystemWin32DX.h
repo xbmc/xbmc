@@ -39,6 +39,7 @@ public:
   void InitHooks(IDXGIOutput* pOutput);
 
   void OnMove(int x, int y) override;
+  void OnDisplayChange();
   void OnResize(int width, int height);
 
   /*!
@@ -88,6 +89,7 @@ public:
   bool SupportsVideoSuperResolution() override;
 
 protected:
+  bool UpdateMonitor(bool force);
   void SetDeviceFullScreen(bool fullScreen, RESOLUTION_INFO& res) override;
   void ReleaseBackBuffer() override;
   void CreateBackBuffer() override;
