@@ -66,18 +66,50 @@ using namespace KODI;
 CNetworkWin10::CNetworkWin10() : CNetworkBase()
 {
   queryInterfaceList();
-  NetworkInformation::NetworkStatusChanged([this](auto&&) { queryInterfaceList(); });
+
+  m_statusListener->network = this;
+  m_statusToken = NetworkInformation::NetworkStatusChanged(
+      [listener = m_statusListener](auto&&)
+      {
+        std::unique_lock lock(listener->mutex);
+        if (listener->network)
+          listener->network->queryInterfaceList();
+      });
 }
 
-CNetworkWin10::~CNetworkWin10(void) = default;
+CNetworkWin10::~CNetworkWin10(void)
+{
+  NetworkInformation::NetworkStatusChanged(m_statusToken);
+
+  // Waits for a handler that is already running.
+  std::unique_lock lock(m_statusListener->mutex);
+  m_statusListener->network = nullptr;
+}
 
 std::unique_ptr<CNetworkBase> CNetworkBase::GetNetwork()
 {
   return std::make_unique<CNetworkWin10>();
 }
 
+// NetworkStatusChanged can come before an address is added, e.g. the global IPv6 address of an
+// interface that was just connected. The address, interface and route change notifications are only
+// declared in netioapi.h for desktop apps, so requery at most every 5 s as well.
+void CNetworkWin10::UpdateInterfaces()
+{
+  std::unique_lock lock(m_queryMutex);
+  if (m_refreshTimer.GetElapsedSeconds() >= 5.0f)
+    queryInterfaceListLocked();
+}
+
 void CNetworkWin10::queryInterfaceList()
 {
+  std::unique_lock lock(m_queryMutex);
+  queryInterfaceListLocked();
+}
+
+void CNetworkWin10::queryInterfaceListLocked()
+{
+  m_refreshTimer.StartZero();
   GetInterfaces().SetInterfaces(PLATFORM::WINDOWS::GetAdapterInterfaces());
 }
 
