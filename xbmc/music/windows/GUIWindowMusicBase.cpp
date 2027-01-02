@@ -12,7 +12,6 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "GUIInfoManager.h"
-#include "GUIPassword.h"
 #include "GUIUserMessages.h"
 #include "PartyModeManager.h"
 #include "PlayListPlayer.h"
@@ -489,7 +488,7 @@ void CGUIWindowMusicBase::GetContextButtons(int itemNumber, CContextButtons &but
 
     // enable CDDB lookup if the current dir is CDDA
     if (CServiceBroker::GetMediaManager().IsDiscInDrive() && MUSIC::IsCDDA(*m_vecItems) &&
-        (profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser))
+        (profileManager->CanWriteDatabases()))
     {
       buttons.Add(CONTEXT_BUTTON_CDDB, 16002);
     }

@@ -285,11 +285,8 @@ void CGUIDialogVideoInfo::UpdateRefreshButton()
   const bool isVersion{VIDEO::IsVideoAssetFile(*m_movieItem) ||
                        (tag->GetMediaType() == MEDIA::TYPE::MOVIE && tag->m_iDbId > 0 &&
                         !tag->IsDefaultVideoVersion())};
-  const bool userCanWrite{CServiceBroker::GetSettingsComponent()
-                              ->GetProfileManager()
-                              ->GetCurrentProfile()
-                              .canWriteDatabases() ||
-                          g_passwordManager.bMasterUser};
+  const bool userCanWrite{
+      CServiceBroker::GetSettingsComponent()->GetProfileManager()->CanWriteDatabases()};
   CONTROL_ENABLE_ON_CONDITION(CONTROL_BTN_REFRESH, m_refreshEnabled && !isVersion && userCanWrite);
 }
 
@@ -304,8 +301,7 @@ void CGUIDialogVideoInfo::OnInitWindow()
 
   const std::shared_ptr<CProfileManager> profileManager =
       CServiceBroker::GetSettingsComponent()->GetProfileManager();
-  const bool userCanWrite =
-      profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser;
+  const bool userCanWrite = profileManager->CanWriteDatabases();
 
   UpdateRefreshButton();
 

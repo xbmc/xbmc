@@ -61,9 +61,11 @@ static int LogOff(const std::vector<std::string>& params)
  */
 static int MasterMode(const std::vector<std::string>& params)
 {
-  if (g_passwordManager.bMasterUser)
+  const std::shared_ptr<CProfileManager> profileManager{
+      CServiceBroker::GetSettingsComponent()->GetProfileManager()};
+  if (profileManager->IsMasterMode())
   {
-    g_passwordManager.bMasterUser = false;
+    profileManager->SetMasterMode(false);
     g_passwordManager.LockSources(true);
 
     // master mode turned OFF => refresh favourites due to possible visibility changes
@@ -77,7 +79,7 @@ static int MasterMode(const std::vector<std::string>& params)
   else if (g_passwordManager.IsMasterLockUnlocked(true)) // prompt user for code
   {
     g_passwordManager.LockSources(false);
-    g_passwordManager.bMasterUser = true;
+    profileManager->SetMasterMode(true);
 
     // master mode turned ON => refresh favourites due to possible visibility changes
     CServiceBroker::GetFavouritesService().RefreshFavourites();
