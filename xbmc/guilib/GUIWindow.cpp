@@ -467,9 +467,13 @@ bool CGUIWindow::OnAction(const CAction &action)
   }
   else
   {
-    // no control has focus?
-    // set focus to the default control then
-    CGUIMessage msg(GUI_MSG_SETFOCUS, GetID(), m_defaultControl);
+    // No control has focus. Resume from the last focused control if it is still
+    // focusable, otherwise set focus to the default control. That control gets
+    // the next action, not this one. Back, info and menu are still handled below.
+    int focusControl = m_focusedControl ? m_focusedControl : m_lastFocusedControl;
+    if (!focusControl || focusControl == GetID() || !GetFirstFocusableControl(focusControl))
+      focusControl = m_defaultControl;
+    CGUIMessage msg(GUI_MSG_SETFOCUS, GetID(), focusControl);
     OnMessage(msg);
   }
 
@@ -546,9 +550,15 @@ EVENT_RESULT CGUIWindow::OnMouseAction(const CAction &action)
     }
   }
 
+  const int focusedControl = m_focusedControl;
   UnfocusFromPoint(mousePoint);
 
-  return SendMouseEvent(mousePoint, event);
+  const EVENT_RESULT result = SendMouseEvent(mousePoint, event);
+  // Remember the last focused control when a pointer event handles nothing,
+  // so keyboard navigation can return to it from empty space.
+  if (result == EVENT_RESULT_UNHANDLED && m_focusedControl == 0 && focusedControl != 0)
+    m_lastFocusedControl = focusedControl;
+  return result;
 }
 
 EVENT_RESULT CGUIWindow::OnMouseEvent(const CPoint& point, const MOUSE::CMouseEvent& event)
@@ -668,7 +678,7 @@ bool CGUIWindow::OnMessage(CGUIMessage& message)
 
   case GUI_MSG_FOCUSED:
     { // a control has been focused
-      const int previousFocusID = m_focusedControl;
+      const int previousFocusID = m_focusedControl ? m_focusedControl : m_lastFocusedControl;
       const int newFocusID = message.GetControlId();
       m_focusedControl = newFocusID;
       // Overlapping controls can be focused through the mouse in turn. Clear the focus flag of
@@ -884,6 +894,7 @@ void CGUIWindow::ClearAll()
   ++m_controlsGeneration;
   OnWindowUnload();
   CGUIControlGroup::ClearAll();
+  m_lastFocusedControl = 0;
   m_windowLoaded = false;
   m_dynamicResourceAlloc = true;
   m_visibleCondition.reset();
@@ -987,9 +998,14 @@ bool CGUIWindow::ControlGroupHasFocus(int groupID, int controlID)
 
 void CGUIWindow::SaveControlStates()
 {
+  int focusedControlID = GetFocusedControlID();
+  if (!focusedControlID)
+    focusedControlID = m_lastFocusedControl;
+  if (focusedControlID == GetID())
+    focusedControlID = 0;
   ResetControlStates();
   if (!m_defaultAlways)
-    m_lastControlID = GetFocusedControlID();
+    m_lastControlID = focusedControlID;
   for (iControls it = m_children.begin(); it != m_children.end(); ++it)
     (*it)->SaveStates(m_controlStates);
 }
@@ -1003,11 +1019,14 @@ void CGUIWindow::RestoreControlStates()
   }
   int focusControl = (!m_defaultAlways && m_lastControlID) ? m_lastControlID : m_defaultControl;
   SET_CONTROL_FOCUS(focusControl, 0);
+  if (focusControl != m_defaultControl && !GetFocusedControl())
+    SET_CONTROL_FOCUS(m_defaultControl, 0);
 }
 
 void CGUIWindow::ResetControlStates()
 {
   m_lastControlID = 0;
+  m_lastFocusedControl = 0;
   m_focusedControl = 0;
   m_controlStates.clear();
 }
