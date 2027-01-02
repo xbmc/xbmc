@@ -401,9 +401,15 @@ float LinearToSrgbComponent(float c)
   c = std::clamp(c, 0.0f, 1.0f);
   return (c <= 0.0031308f) ? (12.92f * c) : (1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f);
 }
+
+float SrgbToLinearComponent(float c)
+{
+  c = std::clamp(c, 0.0f, 1.0f);
+  return (c <= 0.04045f) ? (c / 12.92f) : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
 } // namespace
 
-void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette)
+void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette, float referenceWhiteCode)
 {
   // Linear BT.2020 -> linear BT.709/sRGB primaries, D65 both ends;
   // numerically confirmed to map (1,1,1) to (1,1,1).
@@ -413,7 +419,8 @@ void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette)
       {-0.018150763f, -0.100578897f, 1.118729660f},
   };
 
-  constexpr float whiteScale = 10000.0f / 203.0f; // ITU-R BT.2408 reference white
+  // Reference white (203 nits, ITU-R BT.2408) is drawn at the sRGB code referenceWhiteCode.
+  const float whiteScale = 10000.0f / 203.0f * SrgbToLinearComponent(referenceWhiteCode);
 
   for (uint32_t& entry : palette)
   {
@@ -431,8 +438,8 @@ void ConvertPQPaletteToSRGB(std::vector<uint32_t>& palette)
                        BT2020_TO_709[i][2] * linearPQ[2],
                    0.0f);
 
-    // A colour brighter than reference white is scaled down until its
-    // brightest channel is white, so its hue is kept.
+    // A colour brighter than white is scaled down until its brightest
+    // channel is white, so its hue is kept.
     const float maxChannel = std::max({linear709[0], linear709[1], linear709[2]});
     if (maxChannel > 1.0f)
       for (float& c : linear709)
