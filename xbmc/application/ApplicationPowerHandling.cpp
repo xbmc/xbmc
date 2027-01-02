@@ -317,14 +317,6 @@ void CApplicationPowerHandling::CheckScreenSaverAndDPMS()
     m_screensaverInhibitor.Release();
   }
 
-  // Has the screen saver window become active?
-  if (maybeScreensaver &&
-      CServiceBroker::GetGUI()->GetWindowManager().IsWindowActive(WINDOW_SCREENSAVER))
-  {
-    m_screensaverActive = true;
-    maybeScreensaver = false;
-  }
-
   if (m_screensaverActive && haveIdleActivity)
   {
     WakeUpScreenSaverAndDPMS();
