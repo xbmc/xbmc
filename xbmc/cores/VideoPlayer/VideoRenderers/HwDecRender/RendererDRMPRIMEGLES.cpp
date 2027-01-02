@@ -236,8 +236,6 @@ bool CRendererDRMPRIMEGLES::Configure(const VideoPicture& picture,
               sourceFourcc);
     const auto rangeSettings = CServiceBroker::GetSettingsComponent()->GetSettings();
     rangeSettings->SetBool(CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE, false);
-    if (rangeSettings->GetSetting("videoscreen.colorrange"))
-      rangeSettings->SetInt("videoscreen.colorrange", 0);
   }
 
   winSystem->SetColorimetry(&picture);

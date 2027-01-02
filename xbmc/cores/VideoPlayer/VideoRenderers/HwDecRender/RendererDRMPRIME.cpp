@@ -48,6 +48,7 @@ CRendererDRMPRIME::~CRendererDRMPRIME()
   winSystem->SetGuiCompositing(false);
   winSystem->SetHDR(nullptr);
   winSystem->SetColorimetry(nullptr);
+  winSystem->SetDirectToPlaneActive(false);
 }
 
 CBaseRenderer* CRendererDRMPRIME::Create(CVideoBuffer* buffer)
@@ -126,6 +127,10 @@ bool CRendererDRMPRIME::Configure(const VideoPicture& picture, float fps, unsign
              GetFlagsColorMatrix(picture.color_space, picture.iWidth, picture.iHeight) |
              GetFlagsColorPrimaries(picture.color_primaries) |
              GetFlagsStereoMode(picture.stereoMode);
+
+  // before SetGuiCompositing(), which builds its shader for the range in use
+  if (auto* winSystem = static_cast<CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
+    winSystem->SetDirectToPlaneActive(true);
 
   // Signal source colorimetry and HDR metadata on the scanout via the DRM
   // Colorspace and HDR_OUTPUT_METADATA connector properties. The direct-to-
