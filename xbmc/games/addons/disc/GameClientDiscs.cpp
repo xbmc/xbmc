@@ -80,6 +80,7 @@ void CGameClientDiscs::Initialize(const std::string& gamePath)
   // Disc state is per running game session. Always reset the in-memory model
   // for the game being started.
   ResetSessionState();
+  m_isDiscBased = false;
 
   const auto supportedExtensions = GetSupportedExtensions(m_gameClient);
 
@@ -270,6 +271,8 @@ void CGameClientDiscs::RefreshDiscState()
 
   CGameClientDiscModel coreModel;
   LoadModelFromCore(coreModel);
+  if (!coreModel.Empty())
+    m_isDiscBased = true;
   if (m_preserveSlotTopology)
   {
     // Libretro can clear media without shrinking its physical slot array.
@@ -292,7 +295,8 @@ bool CGameClientDiscs::IsTrayEmpty() const
 {
   std::unique_lock lock(m_clientAccess);
 
-  return m_discModel->IsSelectedNoDisc();
+  return SupportsDiscControl() && m_discModel->IsSelectedNoDisc() &&
+         (m_isDiscBased || !m_discModel->Empty());
 }
 
 bool CGameClientDiscs::SetEjected(bool ejected)
@@ -485,6 +489,7 @@ void CGameClientDiscs::ResetSessionState()
   ++m_restoreGeneration;
   m_discModel->Clear();
   m_isEjected = false;
+  m_isDiscBased = true;
   m_preserveSlotTopology = false;
   m_restoredImageCount.reset();
 }

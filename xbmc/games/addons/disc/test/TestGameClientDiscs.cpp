@@ -100,6 +100,13 @@ struct ClientGamePath
 };
 template struct TestMemberAccess<ClientGamePath, &CGameClient::m_gamePath>;
 
+struct ClientDiscControl
+{
+  using Type = bool CGameClient::*;
+  friend Type GetMember(ClientDiscControl);
+};
+template struct TestMemberAccess<ClientDiscControl, &CGameClient::m_supportsDiscControl>;
+
 struct PlaybackMemory
 {
   using Type =
@@ -826,6 +833,65 @@ TEST_F(TestGameClientDiscs, NewSessionStartsFromItsOwnMedia)
   ASSERT_EQ(current.Size(), 2U);
   EXPECT_EQ(current.GetSelectedDiscIndex(), 0U);
   EXPECT_FALSE(current.IsEjected());
+}
+
+TEST_F(TestGameClientDiscs, CartridgeHasNoEmptyTray)
+{
+  m_client->Discs().Initialize("/games/cartridge.md");
+  m_client->Discs().RefreshDiscState();
+  EXPECT_FALSE(m_client->Discs().IsTrayEmpty());
+
+  // Opening and closing the tray doesn't make it a disc game
+  ASSERT_TRUE(m_client->Discs().SetEjected(true));
+  ASSERT_TRUE(m_client->Discs().SetEjected(false));
+  EXPECT_FALSE(m_client->Discs().IsTrayEmpty());
+}
+
+TEST_F(TestGameClientDiscs, NoEmptyTrayWithoutDiscControl)
+{
+  TestMember<ClientDiscControl>(*m_client) = false;
+  EXPECT_FALSE(m_client->Discs().IsTrayEmpty());
+}
+
+TEST_F(TestGameClientDiscs, TrayIsEmptyAfterRemovingTheOnlyDisc)
+{
+  const std::string disc = "/games/disc.chd";
+  m_core.slots = {disc};
+  m_core.compactRemoval = true;
+  m_client->Discs().Initialize(disc);
+  m_client->Discs().RefreshDiscState();
+  EXPECT_FALSE(m_client->Discs().IsTrayEmpty());
+
+  ASSERT_TRUE(m_client->Discs().SetEjected(true));
+  ASSERT_TRUE(m_client->Discs().RemoveDiscByIndex(0));
+  ASSERT_TRUE(m_client->Discs().SetEjected(false));
+  EXPECT_TRUE(m_client->Discs().GetDiscs().Empty());
+  EXPECT_TRUE(m_client->Discs().IsTrayEmpty());
+
+  // The next game starts afresh
+  m_core.slots.clear();
+  m_client->Discs().Deinitialize();
+  m_client->Discs().Initialize("/games/cartridge.md");
+  m_client->Discs().RefreshDiscState();
+  EXPECT_FALSE(m_client->Discs().IsTrayEmpty());
+}
+
+TEST_F(TestGameClientDiscs, TrayIsEmptyWithoutAGame)
+{
+  m_client->Discs().RefreshDiscState();
+  EXPECT_TRUE(m_client->Discs().IsTrayEmpty());
+}
+
+TEST_F(TestGameClientDiscs, TrayIsEmptyWithRestoredDiscsAndNoneInserted)
+{
+  m_client->Discs().Initialize("/games/cartridge.md");
+  m_client->Discs().RefreshDiscState();
+
+  CGameClientDiscModel saved;
+  saved.AddDisc("/games/disc.chd");
+  saved.SetSelectedNoDisc();
+  m_client->Discs().SetDiscModel(saved);
+  EXPECT_TRUE(m_client->Discs().IsTrayEmpty());
 }
 
 TEST_F(TestGameClientDiscs, DeserializePreparesMediaAfterEmptyPlaylist)
