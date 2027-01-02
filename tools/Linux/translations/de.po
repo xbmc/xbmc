@@ -7,9 +7,9 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 16:42+0000\n"
-"PO-Revision-Date: 2027-01-01 16:49+0000\n"
-"Last-Translator: razze <razze@kodi.tv>\n"
+"POT-Creation-Date: 2027-01-02 09:39+0000\n"
+"PO-Revision-Date: 2027-01-02 11:27+0000\n"
+"Last-Translator: Kai Sommerfeld <ksooo@users.noreply.kodi.weblate.cloud>\n"
 "Language-Team: German <https://kodi.weblate.cloud/projects/kodi-core/"
 "appstream/de_de/>\n"
 "Language: de\n"
@@ -42,14 +42,13 @@ msgstr ""
 
 #: tools/Linux/kodi.metainfo.xml.in:32
 msgid "audio"
-msgstr "audio"
+msgstr "Audio"
 
 #: tools/Linux/kodi.metainfo.xml.in:33
 msgid "video"
-msgstr "video"
+msgstr "Video"
 
 #: tools/Linux/kodi.metainfo.xml.in:34
-#, fuzzy
 msgid "media"
 msgstr "Medien"
 
