@@ -2003,7 +2003,7 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         CDemuxStreamAudioFFmpeg* st = new CDemuxStreamAudioFFmpeg(pStream);
         stream = st;
         int codecparChannels = pStream->codecpar->ch_layout.nb_channels;
-        int codecparChannelLayout = pStream->codecpar->ch_layout.u.mask;
+        uint64_t codecparChannelLayout = pStream->codecpar->ch_layout.u.mask;
         st->iChannels = codecparChannels;
         st->iChannelLayout = codecparChannelLayout;
         st->iSampleRate = pStream->codecpar->sample_rate;
