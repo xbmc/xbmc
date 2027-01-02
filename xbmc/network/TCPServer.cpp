@@ -12,6 +12,7 @@
 #include "interfaces/AnnouncementManager.h"
 #include "interfaces/json-rpc/JSONRPC.h"
 #include "network/Network.h"
+#include "network/SocketOptions.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/Variant.h"
@@ -58,6 +59,9 @@ using namespace JSONRPC;
 namespace
 {
 constexpr size_t maxBufferLength = 64 * 1024;
+// A client is dropped when a send to it makes no progress for this long. Announce
+// holds m_connectionsCritSection while it sends, so until then every client waits.
+constexpr auto sendTimeout = 5s;
 }
 
 CTCPServer *CTCPServer::ServerInstance = NULL;
@@ -121,6 +125,20 @@ void CTCPServer::Process()
       // the select() call below since it sleeps up to 1s and would otherwise
       // starve Announce.
       std::unique_lock lock(m_connectionsCritSection);
+
+      // A client that stopped reading may never become readable, so it is dropped here
+      for (auto it = m_connections.begin(); it != m_connections.end();)
+      {
+        if ((*it)->Closing())
+        {
+          CLog::Log(LOGINFO, "JSONRPC Server: Disconnection detected");
+          (*it)->Disconnect();
+          delete *it;
+          it = m_connections.erase(it);
+        }
+        else
+          ++it;
+      }
 
       for (auto& it : m_servers)
       {
@@ -227,6 +245,8 @@ void CTCPServer::Process()
           else
           {
             CLog::Log(LOGINFO, "JSONRPC Server: New connection added");
+            if (!KODI::NETWORK::SetSendTimeout(newconnection->m_socket, sendTimeout))
+              CLog::Log(LOGWARNING, "JSONRPC Server: Unable to set a send timeout");
             m_connections.push_back(newconnection);
           }
         }
@@ -574,11 +594,30 @@ void CTCPServer::CTCPClient::Send(const char *data, unsigned int size)
 {
   // Announce can send from another thread, so a message goes out whole
   std::unique_lock lock(m_critSection);
+  if (m_sendFailed || m_socket == INVALID_SOCKET)
+    return;
+
   unsigned int sent = 0;
-  do
+  while (sent < size)
   {
-    sent += send(m_socket, data + sent, size - sent, 0);
-  } while (sent < size);
+    // A slow client that still reads makes progress, so it is never dropped
+    const int result = send(m_socket, data + sent, size - sent, 0);
+    if (result > 0)
+    {
+      sent += static_cast<unsigned int>(result);
+      continue;
+    }
+#if !defined(TARGET_WINDOWS)
+    if (result < 0 && errno == EINTR)
+      continue;
+#endif
+    // The send timed out or failed, so the peer is gone or not reading.
+    // Process drops the client, and nothing is sent to it again.
+    CLog::Log(LOGINFO, "JSONRPC Server: Send failed after {} of {} bytes, dropping the connection",
+              sent, size);
+    m_sendFailed = true;
+    return;
+  }
 }
 
 void CTCPServer::CTCPClient::PushBuffer(CTCPServer *host, const char *buffer, int length)
@@ -676,6 +715,7 @@ void CTCPServer::CTCPClient::Copy(const CTCPClient& client)
   m_beginChar         = client.m_beginChar;
   m_endChar           = client.m_endChar;
   m_buffer            = client.m_buffer;
+  m_sendFailed = client.m_sendFailed.load();
 }
 
 CTCPServer::CWebSocketClient::CWebSocketClient(CWebSocket *websocket)

@@ -16,6 +16,7 @@
 #else
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #endif
 #endif
 
@@ -37,6 +38,13 @@ bool SetIPv6Only(SOCKET sock, int v6only)
 {
   (void)sock;
   (void)v6only;
+  return true;
+}
+
+bool SetSendTimeout(SOCKET sock, std::chrono::milliseconds timeout)
+{
+  (void)sock;
+  (void)timeout;
   return true;
 }
 
@@ -63,6 +71,23 @@ bool SetIPv6Only(SOCKET sock, int v6only)
 #else
   int opt = v6only;
   return setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &opt, sizeof(opt)) == 0;
+#endif
+}
+
+bool SetSendTimeout(SOCKET sock, std::chrono::milliseconds timeout)
+{
+#if defined(WINSOCK_VERSION)
+  DWORD milliseconds = static_cast<DWORD>(timeout.count());
+  return setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&milliseconds),
+                    sizeof(milliseconds)) == 0;
+#else
+  const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(timeout);
+  const auto microseconds =
+      std::chrono::duration_cast<std::chrono::microseconds>(timeout - seconds);
+  timeval tv{};
+  tv.tv_sec = static_cast<decltype(tv.tv_sec)>(seconds.count());
+  tv.tv_usec = static_cast<decltype(tv.tv_usec)>(microseconds.count());
+  return setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) == 0;
 #endif
 }
 
