@@ -784,6 +784,12 @@ void CCurlFile::SetRequestHeaders(CReadState* state)
     g_curlInterface.easy_setopt(state->m_easyHandle, CURLOPT_HTTPHEADER, state->m_curlHeaderList);
 }
 
+bool CCurlFile::HasCustomRange() const
+{
+  return std::ranges::any_of(m_requestheaders, [](const auto& header)
+                             { return StringUtils::EqualsNoCase(header.first, "Range"); });
+}
+
 void CCurlFile::SetCorrectHeaders(CReadState* state)
 {
   CHttpHeader& h = state->m_httpheader;
@@ -1147,7 +1153,7 @@ bool CCurlFile::Open(const CURL& url)
   SetCommonOptions(m_state,
                    m_failOnError && !CServiceBroker::GetLogging().CanLogComponent(LOGCURL));
   SetRequestHeaders(m_state);
-  m_state->m_sendRange = m_seekable;
+  m_state->m_sendRange = m_seekable && !HasCustomRange();
   m_state->m_bRetry = m_allowRetry;
 
   m_httpresponse = m_state->Connect(m_bufferSize);
@@ -1628,7 +1634,7 @@ long CCurlFile::Reconnect(int64_t pos)
   SetRequestHeaders(m_state);
 
   m_state->m_filePos = pos;
-  m_state->m_sendRange = true;
+  m_state->m_sendRange = !HasCustomRange();
   m_state->m_bRetry = m_allowRetry;
 
   return m_state->Connect(m_bufferSize);

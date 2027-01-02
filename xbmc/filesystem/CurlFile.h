@@ -149,6 +149,10 @@ namespace XFILE
       void ParseAndCorrectUrl(CURL &url);
       void SetCommonOptions(CReadState* state, bool failOnError = true);
       void SetRequestHeaders(CReadState* state);
+      /*! \brief Check for a custom Range header.
+       libcurl up to 8.24.0 can send the range of an earlier request on a reused handle if
+       CURLOPT_RANGE is combined with a custom Range header. */
+      bool HasCustomRange() const;
       void SetCorrectHeaders(CReadState* state);
       /*! \brief Connect the current state at \p pos.
        \return The HTTP response code, see CReadState::Connect() */
