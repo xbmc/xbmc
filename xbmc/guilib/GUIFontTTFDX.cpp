@@ -194,17 +194,12 @@ void CGUIFontTTFDX::LastEnd()
     }
 
     // calculate the fractional offset to the ideal position
-    float fractX =
-        context.ScaleFinalXCoord(m_vertexTrans[i].m_translateX, m_vertexTrans[i].m_translateY);
-    float fractY =
-        context.ScaleFinalYCoord(m_vertexTrans[i].m_translateX, m_vertexTrans[i].m_translateY);
-    fractX = -fractX + std::round(fractX);
-    fractY = -fractY + std::round(fractY);
+    const CPoint pixelOffset = m_vertexTrans[i].GetPixelAlignmentOffset(context);
 
     // The multiplication order below is important and the reverse of the GL/GLES chain because of
     // column-major vs row-major differences
     // proj * model * gui * scroll * translation * scaling * correction factor
-    const XMMATRIX correction = XMMatrixTranslation(fractX, fractY, 0.0f);
+    const XMMATRIX correction = XMMatrixTranslation(pixelOffset.x, pixelOffset.y, 0.0f);
     const XMMATRIX translation =
         XMMatrixTranslation(m_vertexTrans[i].m_translateX, m_vertexTrans[i].m_translateY, 0.0f);
     const XMMATRIX offset =

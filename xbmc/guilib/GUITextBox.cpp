@@ -185,6 +185,13 @@ void CGUITextBox::Process(unsigned int currentTime, CDirtyRegionList &dirtyregio
   }
   m_lastRenderTime = currentTime;
 
+  // An interruption between lines can leave the last frame at a fractional position.
+  if (m_renderedScrolling && !IsScrolling())
+  {
+    MarkDirtyRegion();
+    m_renderedScrolling = false;
+  }
+
   if (m_pageControl)
   {
     CGUIMessage msg(GUI_MSG_ITEM_SELECT, GetID(), m_pageControl,
@@ -196,6 +203,15 @@ void CGUITextBox::Process(unsigned int currentTime, CDirtyRegionList &dirtyregio
 
   if (m_autoScrollRepeatAnim)
     CServiceBroker::GetWinSystem()->GetGfxContext().RemoveTransform();
+}
+
+bool CGUITextBox::IsScrolling() const
+{
+  // The speed drops to zero for one frame between automatic line advances.
+  return m_scrollSpeed != 0.0f ||
+         (m_autoScrollTime &&
+          m_autoScrollDelayTime > static_cast<unsigned int>(m_autoScrollDelay) &&
+          m_offset + m_itemsPerPage < m_lines.size());
 }
 
 void CGUITextBox::Render()
@@ -239,6 +255,7 @@ void CGUITextBox::Render()
     {
       m_font->Begin();
       int current = offset;
+      m_renderedScrolling = IsScrolling();
 
       // set the main text color
       if (!m_colors.empty())
@@ -253,7 +270,7 @@ void CGUITextBox::Render()
           align &= ~XBFONT_JUSTIFIED; // last line of a paragraph shouldn't be justified
 
         m_font->DrawVScrollingText(posX, posY, m_colors, m_label.shadowColor, lineString.m_text,
-                                   align, m_width, m_scrollSpeed != 0.0f);
+                                   align, m_width, m_renderedScrolling);
         posY += m_itemHeight;
         current++;
       }

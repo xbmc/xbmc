@@ -250,12 +250,7 @@ void CGUIFontTTFGL::LastEnd()
       }
 
       // calculate the fractional offset to the ideal position
-      float fractX =
-          context.ScaleFinalXCoord(m_vertexTrans[i].m_translateX, m_vertexTrans[i].m_translateY);
-      float fractY =
-          context.ScaleFinalYCoord(m_vertexTrans[i].m_translateX, m_vertexTrans[i].m_translateY);
-      fractX = -fractX + std::round(fractX);
-      fractY = -fractY + std::round(fractY);
+      const CPoint pixelOffset = m_vertexTrans[i].GetPixelAlignmentOffset(context);
 
       // proj * model * gui * scroll * translation * scaling * correction factor
       CMatrixGL matrix = glMatrixProject.Get();
@@ -266,7 +261,7 @@ void CGUIFontTTFGL::LastEnd()
       // the gui matrix messes with the scale. correct it here for now.
       matrix.Scalef(context.GetGUIScaleX(), context.GetGUIScaleY(), 1.0f);
       // the gui matrix doesn't align to exact pixel coords atm. correct it here for now.
-      matrix.Translatef(fractX, fractY, 0.0f);
+      matrix.Translatef(pixelOffset.x, pixelOffset.y, 0.0f);
 
       glUniformMatrix4fv(matrixUniformLoc, 1, GL_FALSE, matrix);
 
