@@ -78,6 +78,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -1386,7 +1387,7 @@ int CVideoDatabase::GetMovieIdInFolder(const std::string& folder, const std::str
   return -1;
 }
 
-int CVideoDatabase::GetTvShowId(const std::string& strPath)
+int CVideoDatabase::GetTvShowId(const std::string& strPath, bool exact /* = false */)
 {
   try
   {
@@ -1411,7 +1412,7 @@ int CVideoDatabase::GetTvShowId(const std::string& strPath)
     if (!m_pDS->eof())
       iFound = 1;
 
-    while (iFound == 0 && URIUtils::GetParentPath(strPath1, strParent))
+    while (!exact && iFound == 0 && URIUtils::GetParentPath(strPath1, strParent))
     {
       strSQL=PrepareSQL("SELECT idShow FROM path INNER JOIN tvshowlinkpath ON tvshowlinkpath.idPath=path.idPath WHERE strPath='%s'",strParent.c_str());
       m_pDS->query(strSQL);
@@ -3610,7 +3611,8 @@ int CVideoDatabase::SetDetailsForTvShow(const std::vector<std::string>& paths,
   {
     for (const auto& path : paths)
     {
-      idTvShow = GetTvShowId(path);
+      // A show below another one's folder is a show of its own
+      idTvShow = GetTvShowId(path, true);
       if (idTvShow > -1)
         break;
     }
@@ -10197,15 +10199,18 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
 
     if (scraper->Content() == ContentType::TVSHOWS)
     {
-      settings.recurse = 0;
-      if(settings.parent_name) // single show
-      {
-        settings.parent_name_root = settings.parent_name = (iFound == 1);
-      }
-      else // show root
-      {
-        settings.parent_name_root = settings.parent_name = (iFound == 2);
-      }
+      // The levels of folders grouping shows below the path, which a source of shows stores: -1 at
+      // a show's folder, and less below it. A single show's source is the show's folder. Of a
+      // source scanned recursively, which stores INT_MAX, only its own folder is known to group
+      // shows.
+      settings.m_recursiveTvShows = !settings.parent_name && settings.recurse == INT_MAX;
+      if (settings.parent_name)
+        settings.recurse = -iFound;
+      else if (settings.m_recursiveTvShows)
+        settings.recurse = iFound == 1 ? INT_MAX : -iFound;
+      else
+        settings.recurse -= iFound - 1;
+      settings.parent_name_root = settings.parent_name = (settings.recurse == -1);
     }
     else if (scraper->Content() == ContentType::MOVIES ||
              scraper->Content() == ContentType::MUSICVIDEOS)
@@ -10296,10 +10301,10 @@ std::string CVideoDatabase::GetContentForPath(const std::string& strPath)
         }
       }
 
-      // If the scraper was set directly on this path, it is a tvshows root
-      // unless the scraper is set for a single tv show in this folder
-      return foundDirectly && !settings.parent_name ? MEDIA::CONTENT::TVSHOWS
-                                                    : MEDIA::CONTENT::SEASONS;
+      // The folder of a source of shows, or one grouping them that isn't a show's itself, holds shows
+      return settings.recurse >= 0 && (foundDirectly || GetTvShowId(strPath, true) < 0)
+                 ? MEDIA::CONTENT::TVSHOWS
+                 : MEDIA::CONTENT::SEASONS;
     }
     return TranslateContent(scraper->Content());
   }

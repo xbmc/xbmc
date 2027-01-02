@@ -39,6 +39,8 @@ public:
   bool GetScanRecursive() const { return m_scanRecursive; }
   bool GetUseDirectoryNames() const { return m_useDirectoryNames; }
   bool GetContainsSingleItem() const { return m_containsSingleItem; }
+  int GetTvShowLevels() const { return m_tvShowLevels; }
+  bool GetRecursiveTvShows() const { return m_recursiveTvShows; }
   bool GetExclude() const { return m_exclude; }
   bool GetNoUpdating() const { return m_noUpdating; }
   bool GetUseAllExternalAudio() const { return m_allExternalAudio; }
@@ -85,6 +87,10 @@ private:
   bool m_scanRecursive = false;
   bool m_useDirectoryNames = false;
   bool m_containsSingleItem = false;
+  //! The levels of folders grouping the tv shows of a source of them
+  int m_tvShowLevels = 0;
+  //! Whether a source of tv shows is scanned recursively, which other sources are by default
+  bool m_recursiveTvShows = false;
   bool m_exclude = false;
   bool m_noUpdating = false;
   bool m_allExternalAudio = false;

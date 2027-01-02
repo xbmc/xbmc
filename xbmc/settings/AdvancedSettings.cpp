@@ -420,6 +420,7 @@ void CAdvancedSettings::Initialize()
   // E02, _E02, -E02, x02 or -02 after an episode. An episode's number has at most three digits, so
   // a date or a codec after one (_2023-11-05, _x264) gives no more episodes.
   m_tvshowMultiPartEnumRegExp = "^([-_]?e|x|-)([0-9]{1,3})(?![0-9])(.*)";
+  m_tvshowSeasonFolderRegExp.clear();
 
   // A title ending in (Disc n), and a folder named Disc n. URIUtils adds the GUI language's word for
   // a disc to both, as the language is loaded after the advanced settings.
@@ -1230,6 +1231,9 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
 
   //tv multipart enumeration regexp
   XMLUtils::GetString(pRootElement, "tvmultipartmatching", m_tvshowMultiPartEnumRegExp);
+
+  // tv show season folder regexp, for sources scanned recursively
+  XMLUtils::GetString(pRootElement, "tvseasonmatching", m_tvshowSeasonFolderRegExp);
 
   // path substitutions
   const TiXmlElement* pPathSubstitution = pRootElement->FirstChildElement("pathsubstitution");
