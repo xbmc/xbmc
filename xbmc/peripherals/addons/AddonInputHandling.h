@@ -19,6 +19,7 @@ namespace KODI
 {
 namespace JOYSTICK
 {
+class CInputHandling;
 class IButtonMap;
 class IDriverReceiver;
 class IInputHandler;
@@ -38,6 +39,7 @@ class IMouseInputHandler;
 namespace PERIPHERALS
 {
 class CPeripheral;
+class CPeripheralJoystick;
 class CPeripherals;
 class CPeripheralAddon;
 
@@ -79,6 +81,8 @@ public:
                     unsigned int range) override;
   void OnInputFrame(void) override;
   void OnMotion(const KODI::JOYSTICK::MotionState& state) override;
+  bool WantsInputReports() const override;
+  void OnInputReport(const KODI::JOYSTICK::JoystickInputReport& report) override;
 
   // implementation of IKeyboardDriverHandler
   bool OnKeyPress(const CKey& key) override;
@@ -103,7 +107,9 @@ private:
   KODI::MOUSE::IMouseInputHandler* const m_mouseInputHandler{nullptr};
 
   // Input parameters
-  std::unique_ptr<KODI::JOYSTICK::IDriverHandler> m_joystickDriverHandler;
+  std::unique_ptr<KODI::JOYSTICK::CInputHandling> m_joystickDriverHandler;
+  CPeripheralJoystick* m_reportJoystick{nullptr};
+  bool m_usingInputReports{false};
   std::unique_ptr<KODI::JOYSTICK::IInputReceiver> m_joystickInputReceiver;
   std::unique_ptr<KODI::KEYBOARD::IKeyboardDriverHandler> m_keyboardDriverHandler;
   std::unique_ptr<KODI::MOUSE::IMouseDriverHandler> m_mouseDriverHandler;

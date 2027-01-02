@@ -397,17 +397,24 @@ bool CPeripheralJoystick::OnHatMotion(unsigned int hatIndex, HAT_STATE state)
   return bHandled;
 }
 
-bool CPeripheralJoystick::OnAxisMotion(unsigned int axisIndex, float position)
+float CPeripheralJoystick::FilterAxis(unsigned int axisIndex,
+                                      float position,
+                                      int& center,
+                                      unsigned int& range) const
 {
-  // Get axis properties
-  int center = 0;
-  unsigned int range = 1;
+  center = 0;
+  range = 1;
   if (m_buttonMap)
     m_buttonMap->GetAxisProperties(axisIndex, center, range);
+  return center == 0 && m_deadzoneFilter ? m_deadzoneFilter->FilterAxis(axisIndex, position)
+                                         : position;
+}
 
-  // Apply deadzone filtering
-  if (center == 0 && m_deadzoneFilter)
-    position = m_deadzoneFilter->FilterAxis(axisIndex, position);
+bool CPeripheralJoystick::OnAxisMotion(unsigned int axisIndex, float position)
+{
+  int center;
+  unsigned int range;
+  position = FilterAxis(axisIndex, position, center, range);
 
   // Avoid sending activated input if the app is in the background
   if (position != static_cast<float>(center) && !g_application.IsAppFocused())
@@ -498,6 +505,26 @@ void CPeripheralJoystick::OnInputFrame(void)
 
   for (auto& it : m_driverHandlers)
     it.handler->OnInputFrame();
+}
+
+bool CPeripheralJoystick::WantsInputReports()
+{
+  std::unique_lock lock(m_handlerMutex);
+  return std::ranges::any_of(m_driverHandlers, [](const DriverHandler& it)
+                             { return it.handler->WantsInputReports(); });
+}
+
+void CPeripheralJoystick::OnInputReport(const JoystickInputReport& report)
+{
+  if (!m_manager.GetInputManager().IsControllerEnabled() || !g_application.IsAppFocused())
+    return;
+
+  std::unique_lock lock(m_handlerMutex);
+  for (const auto& it : m_driverHandlers)
+  {
+    if (it.handler->WantsInputReports())
+      it.handler->OnInputReport(report);
+  }
 }
 
 bool CPeripheralJoystick::SetMotorState(unsigned int motorIndex, float magnitude)

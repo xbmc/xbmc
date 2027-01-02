@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string.h>
 #include <utility>
@@ -482,19 +483,23 @@ bool CPeripheralAddon::ProcessEvents(void)
       }
     }
 
-    std::vector<std::shared_ptr<CPeripheralJoystick>> joysticks;
+    std::vector<std::pair<unsigned int, std::shared_ptr<CPeripheralJoystick>>> joysticks;
     {
       std::unique_lock lock(m_critSection);
       joysticks.reserve(m_peripherals.size());
-      for (const auto& it : m_peripherals)
+      for (const auto& [index, peripheral] : m_peripherals)
       {
-        if (it.second->Type() == PERIPHERAL_JOYSTICK)
-          joysticks.emplace_back(std::static_pointer_cast<CPeripheralJoystick>(it.second));
+        if (peripheral->Type() == PERIPHERAL_JOYSTICK)
+          joysticks.emplace_back(index, std::static_pointer_cast<CPeripheralJoystick>(peripheral));
       }
     }
 
-    for (const auto& joystick : joysticks)
+    for (const auto& [index, joystick] : joysticks)
+    {
+      if (m_ifc.peripheral->toAddon->get_joystick_input_report && joystick->WantsInputReports())
+        SendInputReport(index, *joystick);
       joystick->OnInputFrame();
+    }
 
     m_ifc.peripheral->toAddon->free_events(m_ifc.peripheral, eventCount, pEvents);
 
@@ -502,6 +507,21 @@ bool CPeripheralAddon::ProcessEvents(void)
   }
 
   return false;
+}
+
+void CPeripheralAddon::SendInputReport(unsigned int index, CPeripheralJoystick& joystick)
+{
+  std::optional<JoystickInputReport> report;
+  {
+    std::unique_lock lock(m_critSection);
+    const auto it = m_peripherals.find(index);
+    if (it == m_peripherals.end() || it->second.get() != &joystick)
+      return;
+    report = m_inputReport.Read(*m_ifc.peripheral, index, joystick.ButtonCount(),
+                                joystick.HatCount(), joystick.AxisCount());
+  }
+  if (report)
+    joystick.OnInputReport(*report);
 }
 
 bool CPeripheralAddon::SendRumbleEvent(unsigned int peripheralIndex,
