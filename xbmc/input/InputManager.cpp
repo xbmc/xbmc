@@ -808,6 +808,11 @@ void CInputManager::SetMouseResolution(int maxX, int maxY, float speedX, float s
   m_Mouse.SetResolution(maxX, maxY, speedX, speedY);
 }
 
+bool CInputManager::IsMouseButtonDown() const
+{
+  return m_Mouse.IsButtonDown();
+}
+
 void CInputManager::SetMouseState(MOUSE_STATE mouseState)
 {
   m_Mouse.SetState(mouseState);

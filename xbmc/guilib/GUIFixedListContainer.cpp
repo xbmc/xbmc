@@ -8,13 +8,33 @@
 
 #include "GUIFixedListContainer.h"
 
+#include "GUIComponent.h"
 #include "GUIListItemLayout.h"
 #include "GUIMessage.h"
+#include "GUIWindowManager.h"
+#include "ServiceBroker.h"
+#include "input/InputManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "input/mouse/MouseEvent.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
+
+namespace
+{
+// Speed in rows per second the list scrolls at when the pointer is at its edge.
+constexpr float HOVER_SCROLL_MAX_SPEED = 10.0f;
+// Rows larger than this, in pixels, scroll the list as if they were this large.
+constexpr float HOVER_SCROLL_MAX_ROW_SIZE = 100.0f;
+// Rows at either end of the list in which the pointer scrolls it.
+constexpr float HOVER_SCROLL_EDGE = 1.0f;
+// A longer frame doesn't scroll any further.
+constexpr unsigned int HOVER_SCROLL_MAX_FRAME_TIME = 100;
+// A longer gap between processed frames ends the scrolling, e.g. after the window was hidden.
+constexpr unsigned int HOVER_SCROLL_MAX_GAP = 1000;
+} // namespace
 
 CGUIFixedListContainer::CGUIFixedListContainer(int parentID,
                                                int controlID,
@@ -110,6 +130,57 @@ bool CGUIFixedListContainer::OnMessage(CGUIMessage& message)
   return CGUIBaseContainer::OnMessage(message);
 }
 
+void CGUIFixedListContainer::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)
+{
+  auto& input = CServiceBroker::GetInputManager();
+  if (m_hoverScrolling)
+    UpdateHoverScrolling(currentTime);
+
+  // A hover scroll can end while its last step is still animating.
+  if (m_hoverScrollAnimating && !m_scroller.IsScrolling())
+    m_hoverScrollAnimating = false;
+  else if (m_hoverScrollAnimating && input.IsMouseButtonDown())
+  {
+    m_scroller.Stop();
+    m_hoverPaused = true;
+    m_hoverScrollAnimating = false;
+  }
+
+  if (m_hoverPaused)
+  {
+    if (input.IsMouseButtonDown())
+      MarkDirtyRegion(DIRTY_STATE_CHILD);
+    else
+    {
+      // The list may have stopped between two rows.
+      m_hoverPaused = false;
+      ScrollToOffset(GetOffset());
+    }
+  }
+  CGUIBaseContainer::Process(currentTime, dirtyregions);
+}
+
+void CGUIFixedListContainer::FreeResources(bool immediately)
+{
+  // Stop the scrolling so it doesn't resume from the pointer's last position when the window
+  // is shown again.
+  m_hoverScrolling = false;
+  m_hoverScrollAnimating = false;
+  CGUIBaseContainer::FreeResources(immediately);
+}
+
+EVENT_RESULT CGUIFixedListContainer::OnMouseEvent(const CPoint& point,
+                                                  const KODI::MOUSE::CMouseEvent& event)
+{
+  // Only a move of the pointer goes on with the scrolling.
+  if (event.m_id != ACTION_MOUSE_MOVE)
+  {
+    m_hoverScrolling = false;
+    m_hoverScrollAnimating = false;
+  }
+  return CGUIBaseContainer::OnMouseEvent(point, event);
+}
+
 bool CGUIFixedListContainer::MoveUp(bool wrapAround)
 {
   int item = GetSelectedItem();
@@ -142,6 +213,7 @@ bool CGUIFixedListContainer::MoveDown(bool wrapAround)
 
 void CGUIFixedListContainer::Scroll(int amount)
 {
+  m_hoverScrollAnimating = false;
   // increase or decrease the offset within [-minCursor, m_items.size() - maxCursor]
   int minCursor, maxCursor;
   GetCursorRange(minCursor, maxCursor);
@@ -226,62 +298,143 @@ int CGUIFixedListContainer::GetCursorFromPoint(const CPoint &point, CPoint *item
   return -1;
 }
 
-bool CGUIFixedListContainer::SelectItemFromPoint(const CPoint &point)
+float CGUIFixedListContainer::GetHoverScrollSpeed(const CPoint& point) const
+{
+  if (!m_focusedLayout || !m_layout)
+    return 0.0f;
+
+  const float sizeOfItem = m_layout->Size(m_orientation);
+  // Large rows would take a long way to speed up and then scroll too fast.
+  const float scrollRowSize = std::min(sizeOfItem, HOVER_SCROLL_MAX_ROW_SIZE);
+  const float edge = HOVER_SCROLL_EDGE * sizeOfItem;
+  const float length = (m_orientation == VERTICAL) ? m_height : m_width;
+  int minCursor, maxCursor;
+  GetCursorRange(minCursor, maxCursor);
+  // The cursor can't leave its range, so the list scrolls while the pointer is outside of it.
+  float start = (minCursor + 0.2f) * sizeOfItem;
+  float end = (maxCursor - 0.2f) * sizeOfItem + m_focusedLayout->Size(m_orientation);
+  // A range that reaches an end of the list leaves no row there to scroll it, so the rows
+  // at that end of the container scroll it instead, unless the two areas would overlap.
+  const float edgeStart = (minCursor == 0) ? edge : start;
+  const float edgeEnd = (maxCursor >= m_itemsPerPage - 1) ? length - edge : end;
+  if (edgeStart <= edgeEnd)
+  {
+    start = edgeStart;
+    end = edgeEnd;
+  }
+  const float pos = (m_orientation == VERTICAL) ? point.y : point.x;
+
+  int minOffset, maxOffset;
+  GetOffsetRange(minOffset, maxOffset);
+  float distance; // into the scrolling area, in rows
+  float direction;
+  if (pos < start && GetOffset() > minOffset)
+  {
+    distance = (start - pos) / scrollRowSize;
+    direction = -1.0f;
+  }
+  else if (pos > end && GetOffset() < maxOffset)
+  {
+    distance = (pos - end) / scrollRowSize;
+    direction = 1.0f;
+  }
+  else
+    return 0.0f;
+
+  distance = std::min(distance, 1.0f);
+  return direction * distance * distance * HOVER_SCROLL_MAX_SPEED * scrollRowSize / sizeOfItem;
+}
+
+void CGUIFixedListContainer::UpdateHoverScrolling(unsigned int currentTime)
+{
+  // The list scrolls only while mouse input reaches its window, with no dialog over it.
+  // A gap in processing means the window was hidden, leaving the last point and state stale.
+  auto& windowManager = CServiceBroker::GetGUI()->GetWindowManager();
+  int activeWindow = windowManager.GetTopmostModalDialog();
+  if (activeWindow == WINDOW_INVALID)
+    activeWindow = windowManager.GetActiveWindow();
+  if (windowManager.GetWindow(activeWindow) != windowManager.GetWindow(GetParentID()) ||
+      (m_hoverScrollTime != 0 && currentTime - m_hoverScrollTime > HOVER_SCROLL_MAX_GAP))
+  {
+    m_hoverScrolling = false;
+    return;
+  }
+
+  // The pointer is where it was seen last, as long as it is in use and over the list.
+  const float speed = (HasFocus() && CServiceBroker::GetInputManager().IsMouseActive())
+                          ? GetHoverScrollSpeed(m_hoverPoint)
+                          : 0.0f;
+  if (speed == 0.0f)
+  {
+    m_hoverScrolling = false;
+    return;
+  }
+
+  if (CServiceBroker::GetInputManager().IsMouseButtonDown())
+  {
+    // The list rests while a button is held, so that the click acts on the pressed item.
+    m_scroller.Stop();
+    m_hoverPaused = true;
+  }
+  else if (m_hoverScrollTime != 0)
+  {
+    const unsigned int elapsed =
+        std::min(currentTime - m_hoverScrollTime, HOVER_SCROLL_MAX_FRAME_TIME);
+    m_analogScrollCount += std::abs(speed) * static_cast<float>(elapsed) / 1000.0f;
+    for (; m_analogScrollCount >= 1.0f; m_analogScrollCount -= 1.0f)
+    {
+      ScrollToOffset(GetOffset() + (speed < 0.0f ? -1 : 1));
+      m_hoverScrollAnimating = true;
+    }
+  }
+  m_hoverScrollTime = currentTime;
+  // Keep the window processed until the next row is due.
+  MarkDirtyRegion(DIRTY_STATE_CHILD);
+}
+
+bool CGUIFixedListContainer::SelectItemFromPoint(const CPoint& point)
 {
   if (!m_focusedLayout || !m_layout)
     return false;
 
   MarkDirtyRegion();
 
-  const float mouse_scroll_speed = 0.25f;
-  const float mouse_max_amount = 1.5f;
-  float sizeOfItem = m_layout->Size(m_orientation);
-  int minCursor, maxCursor;
-  GetCursorRange(minCursor, maxCursor);
-  // see if the point is either side of our focus range
-  float start = (minCursor + 0.2f) * sizeOfItem;
-  float end = (maxCursor - 0.2f) * sizeOfItem + m_focusedLayout->Size(m_orientation);
-  float pos = (m_orientation == VERTICAL) ? point.y : point.x;
-  if (pos < start && GetOffset() > -minCursor)
-  { // scroll backward
+  const int cursor = GetCursorFromPoint(point);
+  if (GetHoverScrollSpeed(point) != 0.0f)
+  { // The list scrolls while the pointer stays here, see Process().
     if (!InsideLayout(m_layout, point))
-      return false;
-    float amount = std::min((start - pos) / sizeOfItem, mouse_max_amount);
-    m_analogScrollCount += amount * amount * mouse_scroll_speed;
-    if (m_analogScrollCount > 1)
     {
-      ScrollToOffset(GetOffset() - 1);
-      m_analogScrollCount = 0;
-    }
-    return true;
-  }
-  else if (pos > end && GetOffset() + maxCursor < (int)m_items.size() - 1)
-  {
-    if (!InsideLayout(m_layout, point))
+      m_hoverScrolling = false;
       return false;
-    // scroll forward
-    float amount = std::min((pos - end) / sizeOfItem, mouse_max_amount);
-    m_analogScrollCount += amount * amount * mouse_scroll_speed;
-    if (m_analogScrollCount > 1)
+    }
+    if (!m_hoverScrolling)
     {
-      ScrollToOffset(GetOffset() + 1);
-      m_analogScrollCount = 0;
+      m_analogScrollCount = 0.0f;
+      m_hoverScrollTime = 0;
     }
+    m_hoverScrolling = true;
+    m_hoverPoint = point;
+    // A row inside of the cursor range stays selected as the list scrolls under the pointer.
+    if (cursor >= 0)
+      SetCursor(cursor);
     return true;
   }
-  else
-  { // select the appropriate item
-    int cursor = GetCursorFromPoint(point);
-    if (cursor < 0)
-      return false;
-    // calling SelectItem() here will focus the item and scroll, which isn't really what we're after
-    SetCursor(cursor);
-    return true;
-  }
+
+  m_hoverScrolling = false;
+  // Select the appropriate item
+  if (cursor < 0)
+    return false;
+  // Calling SelectItem() here will focus the item and scroll, which isn't really what we're after.
+  SetCursor(cursor);
+  return true;
 }
 
 bool CGUIFixedListContainer::SelectItemFromClick(const CPoint& point)
 {
+  // A touch stops the scrolling the pointer started, like a click does.
+  m_hoverScrolling = false;
+  m_hoverScrollAnimating = false;
+
   if (!m_focusedLayout || !m_layout)
     return false;
 
@@ -321,6 +474,7 @@ bool CGUIFixedListContainer::SelectItemFromClick(const CPoint& point)
 
 void CGUIFixedListContainer::SelectItem(int item)
 {
+  m_hoverScrollAnimating = false;
   // Check that GetOffset() is valid
   ValidateOffset();
   // only select an item if it's in a valid range

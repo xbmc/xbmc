@@ -131,6 +131,10 @@ public:
     m_scroller.SetValue(scrollValue);
   }
 
+  void SetOffsetForTest(int offset) { SetOffset(offset); }
+
+  float GetHoverScrollSpeedForTest(const CPoint& point) const { return GetHoverScrollSpeed(point); }
+
   EVENT_RESULT OnMouseEventForTest(const CPoint& point, const KODI::MOUSE::CMouseEvent& event)
   {
     return OnMouseEvent(point, event);
@@ -421,4 +425,26 @@ TEST(TestGUIFixedListContainer, CursorRangeEndsAtLastFullyVisibleRow)
   EXPECT_EQ(container.GetSelectedItemForTest(), 3);
   EXPECT_EQ(container.GetCursorForTest(), 2);
   EXPECT_EQ(container.GetOffsetForTest(), 1);
+}
+
+TEST(TestGUIFixedListContainer, HoverScrollSpeedAtEdgesAndEnds)
+{
+  TestGUIFixedListContainer container(0, 400, 0, 400, 100, 100, 1, 1, 2);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+
+  ASSERT_EQ(container.GetItemsPerPageForTest(), 4);
+
+  container.SetOffsetForTest(5);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(200, 50)), 0.0f);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(0, 50)), -10.0f);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(400, 50)), 10.0f);
+
+  container.SetOffsetForTest(0);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(50, 50)), 0.0f);
+  EXPECT_GT(container.GetHoverScrollSpeedForTest(CPoint(350, 50)), 0.0f);
+
+  container.SetOffsetForTest(16);
+  EXPECT_FLOAT_EQ(container.GetHoverScrollSpeedForTest(CPoint(350, 50)), 0.0f);
+  EXPECT_LT(container.GetHoverScrollSpeedForTest(CPoint(50, 50)), 0.0f);
 }
