@@ -120,8 +120,7 @@ bool IsBlurayPlaylist(const std::string& path)
 } // unnamed namespace
 
 /*!
- * \brief Decides whether a (subtitle) SelectionStream can match the user settings, and so is
- * relevant: operator() returns false for a relevant subtitle.
+ * \brief Tests a subtitle against the user settings. operator() returns false for a match.
  */
 class PredicateSubtitleFilter
 {
@@ -323,24 +322,47 @@ public:
 class PredicateSubtitlePriority
 {
 private:
-  // Holds the resolved settings this predicate ranks by, and decides whether a stream is
-  // relevant at all
   PredicateSubtitleFilter m_filter;
   int m_subStream;
+  CLanguageTag m_forcedDefaultLanguage;
 
-public:
-  explicit PredicateSubtitlePriority(const CLanguageTag& playedAudioLang, int stream)
-    : m_filter(playedAudioLang, stream),
-      m_subStream(stream)
+  bool IsForcedDefault(const SelectionStream& ss) const
   {
+    constexpr int flags = FLAG_FORCED | FLAG_DEFAULT;
+    return STREAM_SOURCE_MASK(ss.source) == STREAM_SOURCE_DEMUX && (ss.flags & flags) == flags &&
+           IsKnownLanguage(m_forcedDefaultLanguage) && ss.language.Matches(m_forcedDefaultLanguage);
   }
 
-  // Check if a stream can match the user settings
-  bool relevant(const SelectionStream& ss) const { return !m_filter(ss); }
+public:
+  PredicateSubtitlePriority(const CLanguageTag& playedAudioLang,
+                            const CVideoSettings& settings,
+                            const std::vector<SelectionStream>& subtitles)
+    : m_filter(playedAudioLang, settings.m_SubtitleStream),
+      m_subStream(settings.m_SubtitleStream)
+  {
+    // A stream refresh must not undo the forced subtitle choice made on an audio switch.
+    if (settings.m_AudioStream >= 0 || m_subStream >= 0 || !m_filter.IsPreferredForced() ||
+        !settings.m_isDefaultVideoSettings.value_or(true))
+      return;
+
+    // In-band captions can appear late. They do not compete with a sole forced default.
+    const auto tracks = std::ranges::count_if(
+        subtitles, [](const SelectionStream& stream)
+        { return STREAM_SOURCE_MASK(stream.source) != STREAM_SOURCE_VIDEOMUX; });
+    if (tracks != 1)
+      return;
+
+    const auto& language = CLanguage::GetInstance();
+    if (language.AudioPreference().Is(CLanguagePreference::Kind::MediaDefault))
+      m_forcedDefaultLanguage = language.UI();
+  }
+
+  bool relevant(const SelectionStream& ss) const { return !m_filter(ss) || IsForcedDefault(ss); }
 
   bool operator()(const SelectionStream& lh, const SelectionStream& rh) const
   {
     PREDICATE_RETURN(lh.type_index == m_subStream, rh.type_index == m_subStream);
+    PREDICATE_RETURN(IsForcedDefault(lh), IsForcedDefault(rh));
 
     const bool isLexternal = STREAM_SOURCE_MASK(lh.source) == STREAM_SOURCE_DEMUX_SUB ||
                              STREAM_SOURCE_MASK(lh.source) == STREAM_SOURCE_TEXT;
@@ -1164,19 +1186,21 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
   UpdateHasVideoAudio();
 
   // enable or disable subtitles
-  bool visible = m_processInfo->GetVideoSettings().m_SubtitleOn;
-  const bool isDefaultVideosettings =
-      m_processInfo->GetVideoSettings().m_isDefaultVideoSettings.value_or(true);
+  const auto settings = m_processInfo->GetVideoSettings();
+  bool visible = settings.m_SubtitleOn;
+  const bool isDefaultVideosettings = settings.m_isDefaultVideoSettings.value_or(true);
 
   // open subtitle stream
   SelectionStream as = m_SelectionStreams.Get(StreamType::AUDIO, GetAudioStream());
-  PredicateSubtitlePriority psp(as.language, m_processInfo->GetVideoSettings().m_SubtitleStream);
   valid = false;
   // We need to close CC subtitles to avoid conflicts with external sub stream
   if (m_CurrentSubtitle.source == STREAM_SOURCE_VIDEOMUX)
     CloseStream(m_CurrentSubtitle, false);
 
-  for (const auto& stream : m_SelectionStreams.Get(StreamType::SUBTITLE, psp))
+  auto subtitles = m_SelectionStreams.Get(StreamType::SUBTITLE);
+  const PredicateSubtitlePriority psp(as.language, settings, subtitles);
+  std::stable_sort(subtitles.begin(), subtitles.end(), psp);
+  for (const auto& stream : subtitles)
   {
     if (OpenStream(m_CurrentSubtitle, stream.demuxerId, stream.id, stream.source))
     {
