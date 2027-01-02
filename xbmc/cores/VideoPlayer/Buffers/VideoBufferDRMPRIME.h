@@ -44,7 +44,7 @@ public:
 protected:
   explicit CVideoBufferDRMPRIME(int id);
 
-  VideoPicture m_picture;
+  VideoPicture m_picture{};
 };
 
 class CVideoBufferDRMPRIMEFFmpeg : public CVideoBufferDRMPRIME
