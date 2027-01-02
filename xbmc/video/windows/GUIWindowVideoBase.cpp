@@ -753,9 +753,22 @@ bool CGUIWindowVideoBase::UpdateMovieListItem(const std::string& listItemPath,
     listItem->Select(selected);
   }
 
-  listItem->ClearArt();
-  ART::FillInDefaultIcon(*listItem);
-  listItem->FreeMemory(true);
+  // a folder in the files view may only hold the movie
+  const bool isListedMovie{listItem->HasVideoInfoTag() &&
+                           listItem->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::MOVIE &&
+                           listItem->GetVideoInfoTag()->m_iDbId == item.GetVideoInfoTag()->m_iDbId};
+  if (!infoRefreshed && isListedMovie && !VIDEO::IsVideoAssetFile(*listItem))
+  {
+    // clearing the art first would make the unchanged images load again as well
+    listItem->SetArt(item.GetArt());
+    listItem->SetProperty(ITEM::PROPERTY::LIBRARY_ART_FILLED, false);
+  }
+  else
+  {
+    listItem->ClearArt();
+    ART::FillInDefaultIcon(*listItem);
+    listItem->FreeMemory(true);
+  }
 
   if (newItem)
   {

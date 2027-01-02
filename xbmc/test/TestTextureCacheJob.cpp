@@ -26,3 +26,15 @@ TEST(TestTextureCacheJob, MayBeAnImage)
   // Nothing has said what it is, so there is nothing here to rule it in either
   EXPECT_FALSE(CTextureCacheJob::MayBeAnImage(""));
 }
+
+TEST(TestTextureCacheJob, IsCheckedForChanges)
+{
+  EXPECT_TRUE(CTextureCacheJob::IsCheckedForChanges("/movies/poster.jpg"));
+  EXPECT_TRUE(CTextureCacheJob::IsCheckedForChanges("smb://server/movies/poster.jpg"));
+  EXPECT_TRUE(CTextureCacheJob::IsCheckedForChanges("image://%2fmovies%2fposter.jpg/?flipped"));
+  EXPECT_TRUE(CTextureCacheJob::IsCheckedForChanges("image://pvrchannel_tv@%2flogos%2flogo.png/"));
+
+  EXPECT_FALSE(CTextureCacheJob::IsCheckedForChanges("http://server/poster.jpg"));
+  EXPECT_FALSE(CTextureCacheJob::IsCheckedForChanges("https://server/poster.jpg"));
+  EXPECT_FALSE(CTextureCacheJob::IsCheckedForChanges("image://video@%2fmovies%2fmovie.mkv/"));
+}

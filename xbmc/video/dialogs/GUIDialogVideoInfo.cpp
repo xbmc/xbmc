@@ -11,11 +11,14 @@
 #include "ContextMenuManager.h"
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "GUILargeTextureManager.h"
 #include "GUIPassword.h"
 #include "GUIUserMessages.h"
 #include "MediaSource.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
+#include "TextureCacheJob.h"
+#include "TextureDatabase.h"
 #include "Util.h"
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogFileBrowser.h"
@@ -55,6 +58,7 @@
 #include "utils/FileUtils.h"
 #include "utils/ItemProperties.h"
 #include "utils/Map.h"
+#include "utils/RecentlyAddedJob.h"
 #include "utils/SortUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -592,13 +596,6 @@ void CGUIDialogVideoInfo::Update()
     CGUIImage* pImageControl = static_cast<CGUIImage*>(pControl);
     pImageControl->FreeResources();
     pImageControl->SetFileName(m_movieItem->GetArt(ART::TYPE::THUMB));
-  }
-  // tell our GUI to completely reload all controls (as some of them
-  // are likely to have had this image in use so will need refreshing)
-  if (m_hasUpdatedThumb)
-  {
-    CGUIMessage reload(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_REFRESH_THUMBS, 0, m_movieItem);
-    CServiceBroker::GetGUI()->GetWindowManager().SendMessage(reload);
   }
 }
 
@@ -1886,6 +1883,49 @@ private:
   std::vector<std::string> m_remoteArt;
   std::string m_localArt;
 };
+
+//! Caches an image again if its file has changed, no matter when it was last checked
+class CAsyncRecacheArt : private IRunnable
+{
+public:
+  explicit CAsyncRecacheArt(const std::string& url) : m_url(url) {}
+
+  //! \return true if the cached copy was replaced
+  bool Recache()
+  {
+    if (!m_url.empty())
+      CGUIDialogBusy::Wait(this, 100, false);
+    return m_isReplaced;
+  }
+
+private:
+  // IRunnable implementation
+  void Run() override
+  {
+    const std::string cacheKey{IMAGE_FILES::ToCacheKey(m_url)};
+    if (!CTextureCacheJob::IsCheckedForChanges(cacheKey))
+      return;
+
+    CTextureDatabase textureDb;
+    if (!textureDb.Open())
+      return;
+
+    textureDb.InvalidateCachedTexture(cacheKey);
+    CTextureDetails oldDetails;
+    const bool isCached{textureDb.GetCachedTexture(cacheKey, oldDetails)};
+    textureDb.Close();
+    if (!isCached)
+      return;
+
+    CTextureDetails details;
+    m_isReplaced =
+        !CServiceBroker::GetTextureCache()->CacheImage(m_url, nullptr, &details).empty() &&
+        details.hash != oldDetails.hash;
+  }
+
+  const std::string m_url;
+  bool m_isReplaced{false};
+};
 } // unnamed namespace
 
 bool CGUIDialogVideoInfo::ManageVideoItemArtwork(const std::shared_ptr<CFileItem>& item,
@@ -1986,9 +2026,17 @@ bool CGUIDialogVideoInfo::ManageVideoItemArtwork(const std::shared_ptr<CFileItem
     result = file.ToString();
   }
 
+  const bool isFileChanged{CAsyncRecacheArt{result}.Recache()};
+  // an unused texture of the file browser may hold the old picture
+  CServiceBroker::GetGUI()->GetLargeTextureManager().CleanupUnusedImages(true);
+
   // write the selected artwork to the database
   artHandler->PersistArt(result);
 
+  const ART::Artwork oldArt{item->GetArt()};
+  const bool isAlreadyUsed{
+      !result.empty() &&
+      std::ranges::any_of(oldArt, [&result](const auto& art) { return art.second == result; })};
   item->SetArt(artType, result);
 
   if (item->HasProperty(ITEM::PROPERTY::SET_FOLDER_THUMB))
@@ -1999,8 +2047,20 @@ bool CGUIDialogVideoInfo::ManageVideoItemArtwork(const std::shared_ptr<CFileItem
   }
 
   CUtil::DeleteVideoDatabaseDirectoryCache();
-  CGUIMessage msg(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_REFRESH_THUMBS, 0, item);
-  CServiceBroker::GetGUI()->GetWindowManager().SendMessage(msg);
+
+  auto& windowManager{CServiceBroker::GetGUI()->GetWindowManager()};
+  if (isAlreadyUsed || isFileChanged)
+  {
+    // an image showing the old content of the file only loads it again once it is freed
+    CGUIMessage msg(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_REFRESH_THUMBS, 0, item);
+    windowManager.SendMessage(msg);
+  }
+  else
+  {
+    // Home publishes the art of the recently added items as window properties
+    CGUIMessage msg(GUI_MSG_NOTIFY_ALL, WINDOW_HOME, 0, GUI_MSG_REFRESH_THUMBS, Video | Audio);
+    windowManager.SendMessage(msg, WINDOW_HOME);
+  }
 
   return true;
 }

@@ -101,6 +101,12 @@ bool ShouldCheckForChanges(const std::string& specialType, const std::string& ur
 }
 } // namespace
 
+bool CTextureCacheJob::IsCheckedForChanges(const std::string& url)
+{
+  const IMAGE_FILES::CImageFileURL imageURL{url};
+  return ShouldCheckForChanges(imageURL.GetSpecialType(), imageURL.GetTargetFile());
+}
+
 bool CTextureCacheJob::CacheTexture()
 {
   IMAGE_FILES::CImageFileURL imageURL{m_url};
