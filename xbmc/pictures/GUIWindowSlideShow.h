@@ -157,6 +157,8 @@ private:
   void GetCheckedSize(float width, float height, int &maxWidth, int &maxHeight);
   std::string GetPicturePath(CFileItem *item);
   int  GetNextSlide();
+  void UpdateForScreensaver();
+  void SkipScreensaverVideos();
 
   void AnnouncePlayerPlay(const CFileItemPtr& item);
   void AnnouncePlayerPause(const CFileItemPtr& item);
@@ -177,6 +179,8 @@ private:
   bool m_bShuffled;
   bool m_bSlideShow;
   bool m_bPause;
+  //! Opened by a screensaver, so it plays nothing: a video would wake it
+  bool m_forScreensaver = false;
   bool m_bPlayingVideo;
   int m_iVideoSlide = -1;
   bool m_openingVideo = false; //!< The file of a video slide is being resolved

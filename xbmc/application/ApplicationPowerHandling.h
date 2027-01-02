@@ -39,6 +39,8 @@ class CApplicationPowerHandling : public IApplicationComponent, public ISettingC
 
 public:
   bool IsInScreenSaver() const { return m_screensaverActive; }
+  //! Whether a slideshow opened now belongs to a screensaver add-on, and ends with it
+  bool WakeStopsSlideshow() const { return m_screensaverActive && m_wakeStopsSlideshow; }
   bool IsScreenSaverInhibited() const;
   void ResetScreenSaver();
   void SetScreenSaverLockFailed() { m_iScreenSaveLock = -1; }
@@ -92,6 +94,7 @@ protected:
   ADDON::AddonPtr
       m_pythonScreenSaver; // @warning: Fallback for Python interface, for binaries not needed!
   bool m_screensaverActive = false;
+  bool m_wakeStopsSlideshow = false;
   // -1 = failed, 0 = locked, 1 = unlocked, 2 = check in progress
   int m_iScreenSaveLock = 0;
   std::string m_screensaverIdInUse;
