@@ -31,8 +31,7 @@ public class Media implements Serializable
   private String videoUrl = null;
   private String xbmcUrl = null;
   private String category;
-  // Program id / Watch Next id returned from the TV Provider.
-  private long programId;
+  // Watch Next id returned from the TV Provider.
   private long watchNextId;
 
   public static final String MEDIA_TYPE_MOVIE = "movie";
@@ -44,16 +43,6 @@ public class Media implements Serializable
 
   public Media()
   {
-  }
-
-  public long getProgramId()
-  {
-    return programId;
-  }
-
-  public void setProgramId(long programId)
-  {
-    this.programId = programId;
   }
 
   public long getWatchNextId()
@@ -162,9 +151,6 @@ public class Media implements Serializable
     return "Media{"
             + "id="
             + id
-            + ", programId='"
-            + programId
-            + '\''
             + ", watchNextId='"
             + watchNextId
             + '\''

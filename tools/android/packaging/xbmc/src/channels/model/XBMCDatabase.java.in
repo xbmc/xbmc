@@ -19,9 +19,7 @@ import androidx.annotation.Nullable;
 
 import @APP_PACKAGE@.R;
 import @APP_PACKAGE@.channels.util.SharedPreferencesHelper;
-import @APP_PACKAGE@.model.Media;
 
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -154,98 +152,6 @@ public final class XBMCDatabase
       if (subscription.getName().equals(name))
       {
         return subscription;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Overrides the Medias stored in {@link SharedPreferences} for a given subscription.
-   *
-   * @param context   used for accessing shared preferences.
-   * @param channelId of the channel that the Medias are associated with.
-   * @param Medias    to be stored.
-   */
-  public static void saveMedias(Context context, long channelId, List<Media> Medias)
-  {
-    SharedPreferencesHelper.storeMedias(context, channelId, Medias);
-  }
-
-  /**
-   * Removes the list of Medias associated with a channel. Overrides the current list with an
-   * empty list in {@link SharedPreferences}.
-   *
-   * @param context   used for accessing shared preferences.
-   * @param channelId of the channel that the Medias are associated with.
-   */
-  public static void removeMedias(Context context, long channelId)
-  {
-    saveMedias(context, channelId, Collections.<Media>emptyList());
-  }
-
-  /**
-   * Finds Media in subscriptions with channel id and updates it. Otherwise will add the new Media
-   * to the subscription.
-   *
-   * @param context   to access shared preferences.
-   * @param channelId of the subscription that the Media is associated with.
-   * @param Media     to be persisted or updated.
-   */
-  public static void saveMedia(Context context, long channelId, Media Media)
-  {
-    List<Media> Medias = getMedias(context, channelId);
-    int index = findMedia(Medias, Media);
-    if (index == -1)
-    {
-      Medias.add(Media);
-    } else
-    {
-      Medias.set(index, Media);
-    }
-    saveMedias(context, channelId, Medias);
-  }
-
-  private static int findMedia(List<Media> Medias, Media Media)
-  {
-    for (int index = 0; index < Medias.size(); ++index)
-    {
-      Media current = Medias.get(index);
-      if (current.getId() == Media.getId())
-      {
-        return index;
-      }
-    }
-    return -1;
-  }
-
-  /**
-   * Returns Medias stored in {@link SharedPreferences} for a given subscription.
-   *
-   * @param context   used for accessing shared preferences.
-   * @param channelId of the subscription that the Media is associated with.
-   * @return a list of Medias for a subscription
-   */
-  public static List<Media> getMedias(Context context, long channelId)
-  {
-    return SharedPreferencesHelper.readMedias(context, channelId);
-  }
-
-  /**
-   * Finds a Media in a subscription by its id.
-   *
-   * @param context   to access shared preferences.
-   * @param channelId of the subscription that the Media is associated with.
-   * @param MediaId   of the Media.
-   * @return a Media or null if none exist.
-   */
-  @Nullable
-  public static Media findMediaById(Context context, long channelId, long MediaId)
-  {
-    for (Media Media : getMedias(context, channelId))
-    {
-      if (Media.getId() == MediaId)
-      {
-        return Media;
       }
     }
     return null;

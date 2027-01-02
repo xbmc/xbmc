@@ -38,6 +38,7 @@ public:
 
   static void _callNative(JNIEnv *env, jobject context, jlong funcAddr, jlong variantAddr);
   static void runNativeOnUiThread(UiThreadCallback callback, void* variant);
+  static void syncChannels(int delayMillis);
 
   CJNIRect getDisplayRect();
 
