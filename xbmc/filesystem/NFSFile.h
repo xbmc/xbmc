@@ -15,8 +15,11 @@
 #include "threads/CriticalSection.h"
 
 #include <chrono>
+#include <deque>
 #include <list>
 #include <map>
+#include <memory>
+#include <optional>
 
 struct nfs_stat_64;
 
@@ -131,7 +134,7 @@ namespace XFILE
     {
       return request == IOControl::SEEK_POSSIBLE ? 1 : -1;
     }
-    int GetChunkSize() override {return static_cast<int>(gNfsConnection.GetMaxReadChunkSize());}
+    int GetChunkSize() override { return static_cast<int>(m_readChunkSize); }
 
     bool OpenForWrite(const CURL& url, bool bOverWrite = false) override;
     bool Delete(const CURL& url) override;
@@ -143,6 +146,26 @@ namespace XFILE
     struct nfsfh *m_pFileHandle;
     struct nfs_context *m_pNfsContext;//current nfs context
     std::string m_exportPath;
+
+  private:
+    struct ReadAheadSlot;
+
+    // The read-ahead members are used with the connection's lock held.
+    void FillReadAhead(uint64_t position);
+    ssize_t ReadFromReadAhead(uint64_t position, void* lpBuf, size_t uiBufSize);
+    void DiscardReadAhead();
+    static void OnReadAhead(int err, struct nfs_context* nfs, void* data, void* privateData);
+
+    // as it was when the file was opened: the connection's changes when another export is used
+    uint64_t m_readChunkSize = 0;
+    // reads in flight ahead of the position, in file order
+    std::deque<std::unique_ptr<ReadAheadSlot>> m_readAhead;
+    // their size, once the server has given less than a chunk for one
+    std::optional<uint64_t> m_readAheadSize;
+    // where the last read of a whole chunk ended
+    std::optional<uint64_t> m_wholeChunkEnd;
+    // reads left to libnfs that it hasn't answered or failed yet, as on a failed connection
+    std::shared_ptr<unsigned int> m_readsLeftToLibnfs{std::make_shared<unsigned int>(0)};
   };
 }
 

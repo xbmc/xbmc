@@ -1,0 +1,58 @@
+Taking the last call off a queue when it times out left the queue's tail pointing to it. The next call
+was then written to freed memory, which happens with several calls in flight on a lost connection.
+libnfs 6.0 and later don't have this fault. The define tells Kodi that it is fixed.
+
+--- a/include/nfsc/libnfs.h
++++ b/include/nfsc/libnfs.h
+@@ -44,6 +44,7 @@
+ #define LIBNFS_FEATURE_DEBUG
+ #define LIBNFS_FEATURE_UMOUNT
+ #define LIBNFS_FEATURE_MULTITHREADING
++#define KODI_LIBNFS_TIMEOUT_FIX
+ 
+ #define NFS_BLKSIZE 4096
+ #define NFS_PAGECACHE_DEFAULT_TTL 5
+--- a/lib/socket.c
++++ b/lib/socket.c
+@@ -420,6 +420,19 @@
+ 	tmp_cb(rpc, status, rpc->error_string, rpc->connect_data);
+ }
+ 
++/* Corrects the tail of a queue that pdu has just been removed from. */
++static void
++rpc_fix_tail(struct rpc_queue *q, struct rpc_pdu *pdu)
++{
++	if (q->tail != pdu) {
++		return;
++	}
++	q->tail = q->head;
++	while (q->tail && q->tail->next) {
++		q->tail = q->tail->next;
++	}
++}
++
+ static void
+ rpc_timeout_scan(struct rpc_context *rpc)
+ {
+@@ -445,9 +458,7 @@
+ 			continue;
+ 		}
+ 		LIBNFS_LIST_REMOVE(&rpc->outqueue.head, pdu);
+-		if (!rpc->outqueue.head) {
+-			rpc->outqueue.tail = NULL; //done
+-		}
++		rpc_fix_tail(&rpc->outqueue, pdu);
+ 		rpc_set_error(rpc, "command timed out");
+ 		pdu->cb(rpc, RPC_STATUS_TIMEOUT,
+ 			NULL, pdu->private_data);
+@@ -469,9 +480,7 @@
+ 				continue;
+ 			}
+ 			LIBNFS_LIST_REMOVE(&q->head, pdu);
+-			if (!q->head) {
+-				q->tail = NULL;
+-			}
++			rpc_fix_tail(q, pdu);
+                         // qqq move to a temporary queue and process after
+                         // we drop the mutex
+ 			rpc_set_error(rpc, "command timed out");
