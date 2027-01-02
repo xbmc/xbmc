@@ -15,6 +15,7 @@
 #include "utils/Geometry.h" // for CRect/CPoint
 #include "utils/TransformMatrix.h" // for the members m_guiTransform etc.
 
+#include <optional>
 #include <stack>
 #include <string>
 #include <vector>
@@ -90,8 +91,16 @@ public:
   /*!
    * \brief Enter or leave full screen video, switching the video resolution if needed
    * \param abortEvent see SetVideoResolution()
+   * \param gameAdjustRefreshRate The setting to follow until the next entry instead of the
+   * video setting
    */
-  void SetFullScreenVideo(bool bOnOff, CEvent* abortEvent = nullptr);
+  void SetFullScreenVideo(bool bOnOff,
+                          CEvent* abortEvent = nullptr,
+                          std::optional<AdjustRefreshRate> gameAdjustRefreshRate = std::nullopt);
+  /*!
+   * \brief Set whether video is rendered full screen, without changing the display mode
+   */
+  void SetFullScreenVideoRendering(bool bOnOff);
   bool IsFullScreenVideo() const;
   bool IsValidResolution(RESOLUTION res);
   /*!
@@ -347,6 +356,7 @@ protected:
 
   bool m_bFullScreenRoot = true;
   bool m_bFullScreenVideo = false;
+  std::optional<AdjustRefreshRate> m_gameAdjustRefreshRate;
   bool m_bCalibrating = false;
   RESOLUTION m_Resolution = RES_INVALID;
   float m_fFPSOverride = 0.0f;
