@@ -42,6 +42,11 @@ bool AddTagToItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE
   return WithDatabase([&](CVideoDatabase& db) { return db.AddTagToItems(idTag, idItems, type); });
 }
 
+bool AddTagToItems(const std::string& tag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type)
+{
+  return WithDatabase([&](CVideoDatabase& db) { return db.AddTagToItems(tag, idItems, type); });
+}
+
 bool ClearAllBookMarksOfFile(const std::string& strFilenameAndPath)
 {
   return WithDatabase([&](CVideoDatabase& db)

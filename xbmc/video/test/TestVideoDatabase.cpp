@@ -62,6 +62,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1805,6 +1806,34 @@ TEST_F(TestVideoDatabaseClean, RemovesTheExtrasOfAMovieThatHasGone)
 
   EXPECT_EQ(-1, m_db.GetFileIdByMovie(idMovie));
   EXPECT_EQ(0, Rows("files", "idFile", idExtra));
+}
+
+// Until then it is listed nowhere, and an item it is given to gets it under its id
+TEST_F(TestVideoDatabaseClean, RemovesATagThatNoItemHas)
+{
+  const std::string movies{Folder(m_root, "movies")};
+  AddSource(movies, "movies");
+  const int idMovie{AddMovie(File(movies, "Film.mkv"))};
+  ASSERT_GT(idMovie, 0);
+  const int idUsed{m_db.AddTag("Used")};
+  const int idUnused{m_db.AddTag("Unused")};
+  ASSERT_GT(idUsed, 0);
+  ASSERT_GT(idUnused, 0);
+  using KODI::MEDIA::TYPE;
+  for (const int idTag : {idUsed, idUnused})
+    m_db.AddTagToItem(idMovie, idTag, TYPE::MOVIE);
+  m_db.RemoveTagFromItem(idMovie, idUnused, TYPE::MOVIE);
+
+  CFileItemList tags;
+  ASSERT_TRUE(m_db.GetTagsNav("videodb://movies/tags/", tags, VideoDbContentType::MOVIES));
+  ASSERT_EQ(1, tags.Size());
+  EXPECT_EQ("Used", tags[0]->GetLabel());
+  EXPECT_EQ(idUnused, m_db.AddTag("Unused"));
+
+  Clean();
+
+  EXPECT_EQ(1, Rows("tag", "tag_id", idUsed));
+  EXPECT_EQ(0, Rows("tag", "tag_id", idUnused));
 }
 
 TEST_F(TestVideoDatabaseClean, ClearsTheHashOfEveryFolderFilesWentFrom)
@@ -3601,6 +3630,85 @@ TEST_F(TestVideoDatabase, TaggedItemsAreListedByWhetherTheyHaveTheTag)
 
   ASSERT_TRUE(m_db.RemoveTagFromItems(idTag, {idTagged}, KODI::MEDIA::TYPE::MOVIE));
   EXPECT_TRUE(listed(true).empty());
+}
+
+// The clean still runs, in a transaction of its own, which has to end before the tag is looked for.
+// A tag is stored and found by the first 255 bytes of its name.
+TEST_F(TestVideoDatabase, ATagThatACleanRemovesIsAddedAgainForItsItems)
+{
+  for (const std::string& name : {std::string{"heist"}, std::string(300, 'x')})
+  {
+    SCOPED_TRACE(name);
+    const int idMovie{AddMovie("/movies/" + std::to_string(name.size()) + ".mkv")};
+    ASSERT_GT(idMovie, 0);
+    ASSERT_GT(m_db.AddTag(name), 0);
+    CVideoDatabase clean;
+    ASSERT_EQ(CDatabase::ConnectionState::STATE_CONNECTED,
+              clean.Connect(m_name, TestDatabaseSettings(), false));
+    clean.BeginTransaction();
+    ASSERT_TRUE(clean.ExecuteQuery("DELETE FROM tag"));
+    std::thread end{[&clean]
+                    {
+                      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                      clean.CommitTransaction();
+                    }};
+
+    EXPECT_TRUE(m_db.AddTagToItems(name, {idMovie}, KODI::MEDIA::TYPE::MOVIE));
+
+    end.join();
+    clean.Close();
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idMovie));
+    EXPECT_EQ(std::vector<std::string>{name.substr(0, 255)}, tag.m_tags);
+  }
+}
+
+// As over JSON-RPC, which takes the item's link to the tag away first
+TEST_F(TestVideoDatabase, ATagIsSpelledAnewUnlessAnotherItemHasIt)
+{
+  const int idMovie{AddMovie("/movies/Film.mkv")};
+  const int idOther{AddMovie("/movies/Other.mkv")};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(idOther, 0);
+  const int idTag{m_db.AddTag("heist")};
+  ASSERT_GT(idTag, 0);
+  m_db.AddTagToItem(idMovie, idTag, KODI::MEDIA::TYPE::MOVIE);
+  const auto setTag{[this, idMovie](const std::string& tag)
+                    {
+                      CVideoInfoTag details;
+                      ASSERT_TRUE(m_db.GetMovieInfo({}, details, idMovie));
+                      details.SetTags({tag});
+                      ASSERT_EQ(idMovie, m_db.UpdateDetailsForMovie(idMovie, details, {}, {"tag"}));
+                    }};
+
+  setTag("Heist");
+  EXPECT_EQ("Heist", m_db.GetTagById(idTag));
+
+  m_db.AddTagToItem(idOther, idTag, KODI::MEDIA::TYPE::MOVIE);
+  setTag("HEIST");
+  EXPECT_EQ("Heist", m_db.GetTagById(idTag));
+  EXPECT_EQ(2, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM tag_link WHERE tag_id = %i", idTag)));
+}
+
+TEST_F(TestVideoDatabase, ATagDeletedFromEveryTypeIsGone)
+{
+  const int idMovie{AddMovie("/movies/Film.mkv")};
+  const int idShow{AddTvShow("/shows/Show/")};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(idShow, 0);
+  const int idTag{m_db.AddTag("favourites")};
+  ASSERT_GT(idTag, 0);
+  m_db.AddTagToItem(idMovie, idTag, KODI::MEDIA::TYPE::MOVIE);
+  m_db.AddTagToItem(idShow, idTag, KODI::MEDIA::TYPE::TV_SHOW);
+
+  m_db.DeleteTag(idTag, VideoDbContentType::MOVIES);
+  EXPECT_FALSE(m_db.HasTag("favourites", KODI::MEDIA::TYPE::MOVIE));
+  EXPECT_TRUE(m_db.HasTag("favourites", KODI::MEDIA::TYPE::TV_SHOW));
+
+  m_db.DeleteTag(idTag, VideoDbContentType::TVSHOWS);
+  EXPECT_EQ(0, Rows("tag", "tag_id", idTag));
+  EXPECT_EQ("Favourites", m_db.GetTagById(m_db.AddTag("Favourites")));
 }
 
 TEST_F(TestVideoDatabase, ASetMadeForAMovieStartsWithItsArtOnly)

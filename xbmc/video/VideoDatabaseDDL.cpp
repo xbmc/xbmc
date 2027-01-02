@@ -380,11 +380,6 @@ void CVideoDatabaseDDL::CreateTriggers(CDatabase& db)
                   "DELETE FROM art WHERE media_id=old.actor_id AND media_type IN "
                   "('actor','artist','writer','director'); "
                   "END");
-  db.ExecuteQuery(
-      "CREATE TRIGGER delete_tag AFTER DELETE ON tag_link FOR EACH ROW BEGIN "
-      "DELETE FROM tag WHERE tag_id=old.tag_id AND tag_id NOT IN (SELECT DISTINCT tag_id "
-      "FROM tag_link); "
-      "END");
   db.ExecuteQuery("CREATE TRIGGER delete_file AFTER DELETE ON files FOR EACH ROW BEGIN "
                   "DELETE FROM bookmark WHERE idFile=old.idFile; "
                   "DELETE FROM settings WHERE idFile=old.idFile; "

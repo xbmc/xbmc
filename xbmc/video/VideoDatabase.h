@@ -1266,6 +1266,12 @@ public:
   //! \brief Give a tag to items of a type, in one transaction
   bool AddTagToItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type);
 
+  //! \brief The same for a tag that no item may have. It is looked for in that transaction, which
+  //! waits for a library clean that is removing it, and is added again if it is gone.
+  bool AddTagToItems(const std::string& tag,
+                     const std::vector<int>& idItems,
+                     KODI::MEDIA::TYPE type);
+
   //! \brief Take a tag from items of a type, in one transaction
   bool RemoveTagFromItems(int idTag, const std::vector<int>& idItems, KODI::MEDIA::TYPE type);
 
