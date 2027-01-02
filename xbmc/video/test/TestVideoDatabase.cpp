@@ -1025,6 +1025,23 @@ TEST_F(TestVideoDatabaseClean, KeepsThePathsOfAnUnavailableSource)
   EXPECT_EQ("hash", PathHash(other));
 }
 
+// The path the movie was scanned from is no longer in the library
+TEST_F(TestVideoDatabaseClean, KeepsAMovieWithoutAParentPathWhileItsSourceIsUnavailable)
+{
+  const std::string offline{Folder(m_root, "offline", false)};
+  AddSource(offline, "movies");
+  const std::string film{
+      URIUtils::AddFileToFolder(Folder(offline, "Film (2010)", false), "Film (2010).mkv")};
+  const int idMovie{AddMovie(film)};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("UPDATE movie SET c23='999999' WHERE idMovie=%i", idMovie)));
+
+  Clean();
+
+  EXPECT_GT(m_db.GetMovieId(film), 0);
+}
+
 TEST_F(TestVideoDatabaseClean, ClearsTheHashesOfEveryFolderOfAShowThatLosesEpisodes)
 {
   const std::string shows{Folder(m_root, "shows")};
@@ -1203,6 +1220,32 @@ TEST_F(TestVideoDatabaseClean, AnnouncesAnEpisodeOfAShowWithTwoFoldersRemovedOnc
   EXPECT_EQ(1, announcements->CountRemoved("episode", idEpisode));
 }
 
+// The source of the show's other folder is available, but doesn't hold the episode
+TEST_F(TestVideoDatabaseClean, KeepsAnEpisodeInAnUnavailableFolderOfAShow)
+{
+  const std::string shows{Folder(m_root, "shows")};
+  AddSource(shows, "tvshows");
+  const std::string offline{Folder(m_root, "offline", false)};
+  AddSource(offline, "tvshows");
+  const std::string available{Folder(shows, "Show")};
+  const std::string unavailable{Folder(offline, "Show", false)};
+
+  CVideoInfoTag tag;
+  tag.m_strTitle = "Show";
+  tag.m_strPath = available;
+  const int idShow{m_db.SetDetailsForTvShow({available, unavailable}, tag, KODI::ART::Artwork{},
+                                            KODI::ART::SeasonsArtwork{})};
+  ASSERT_GT(idShow, 0);
+  const int idEpisode{
+      AddEpisode(idShow, URIUtils::AddFileToFolder(unavailable, "Show S01E01.mkv"), 1)};
+  ASSERT_GT(idEpisode, 0);
+
+  Clean();
+
+  EXPECT_EQ(1, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM episode WHERE idEpisode=%i", idEpisode)));
+}
+
 TEST_F(TestVideoDatabaseClean, KeepsAVersionOutsideTheSourcesWhileItExists)
 {
   const std::string movies{Folder(m_root, "movies")};
@@ -1378,6 +1421,22 @@ TEST_F(TestVideoDatabaseClean, KeepsThePathOfAFolderStillOnDiskThatLostItsMedia)
   Clean();
 
   EXPECT_GT(m_db.GetPathId(film), 0);
+}
+
+// No path of the source has content set, so the movie's parent path stands in for the source
+TEST_F(TestVideoDatabaseClean, RemovesAMovieThatHasGoneFromASourceWithoutContent)
+{
+  const std::string videos{Folder(m_root, "videos")};
+  CMediaSource source;
+  source.FromNameAndPaths(videos, {videos});
+  CMediaSourceSettings::GetInstance().GetSources("video")->push_back(source);
+  const std::string gone{File(Folder(videos, "Film (2010)"), "Film (2010).mkv")};
+  ASSERT_GT(AddMovie(gone), 0);
+
+  ASSERT_TRUE(XFILE::CFile::Delete(gone));
+  Clean();
+
+  EXPECT_LE(m_db.GetMovieId(gone), 0);
 }
 
 // Media outside the paths being cleaned is not checked, so the entry of its path must stay too
