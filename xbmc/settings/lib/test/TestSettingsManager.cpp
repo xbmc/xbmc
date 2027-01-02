@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -212,10 +213,11 @@ TEST(TestSettingsManager, LocateSettingNull)
 
 namespace
 {
+template<class TSetting>
 class CConcurrentReadCallback : public ISettingCallback
 {
 public:
-  std::shared_ptr<CSettingBool> m_setting;
+  std::shared_ptr<TSetting> m_setting;
   std::atomic<bool> m_readCompleted{false};
 
   bool OnSettingChanging(const std::shared_ptr<const CSetting>& setting) override
@@ -247,7 +249,7 @@ public:
 TEST(TestSettingsManager, ValueIsReadableFromAnotherThreadDuringOnSettingChanging)
 {
   const auto setting = std::make_shared<CSettingBool>("test", nullptr);
-  CConcurrentReadCallback callback;
+  CConcurrentReadCallback<CSettingBool> callback;
   callback.m_setting = setting;
   setting->SetCallback(&callback);
 
@@ -307,4 +309,46 @@ TEST(TestSettingsManager, AWriteDuringARejectedChangeIsNotLost)
   EXPECT_FALSE(firstResult);
   EXPECT_TRUE(secondResult);
   EXPECT_EQ(1, setting->GetValue()) << "the second write reported success but did not survive";
+}
+
+namespace
+{
+std::shared_ptr<CSettingList> CreateIntList(const std::vector<int>& defaults)
+{
+  const auto list =
+      std::make_shared<CSettingList>("test", std::make_shared<CSettingInt>("test.definition"));
+  SettingList values;
+  for (const int value : defaults)
+    values.emplace_back(std::make_shared<CSettingInt>("test", -1, value));
+  list->SetDefault(values);
+  return list;
+}
+} // namespace
+
+// Another thread can change a list while its values are being read.
+TEST(TestSettingsManager, ListValuesStayValidWhenTheListChanges)
+{
+  const auto list = CreateIntList({1, 2});
+
+  const SettingList& values = list->GetValue();
+  ASSERT_TRUE(list->FromString("3"));
+
+  ASSERT_EQ(2u, values.size());
+  EXPECT_EQ("1", values[0]->ToString());
+  EXPECT_EQ("2", values[1]->ToString());
+  EXPECT_EQ("3", list->ToString());
+}
+
+TEST(TestSettingsManager, ListIsReadableFromAnotherThreadDuringReset)
+{
+  const auto list = CreateIntList({1});
+  ASSERT_TRUE(list->FromString("2"));
+  CConcurrentReadCallback<CSettingList> callback;
+  callback.m_setting = list;
+  list->SetCallback(&callback);
+
+  list->Reset();
+
+  EXPECT_TRUE(callback.m_readCompleted.load());
+  EXPECT_EQ("1", list->ToString());
 }
