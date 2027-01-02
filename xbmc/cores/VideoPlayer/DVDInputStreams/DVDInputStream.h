@@ -256,6 +256,10 @@ public:
     CStreamDetails details;
   };
 
+  //! Only a longer playlist/title can be the main title. 5 minutes was chosen to exclude short menu
+  //! clips and trailers/warnings etc.
+  static constexpr std::chrono::minutes MIN_PLAYLIST_DURATION{5};
+
   /*!
   \brief Function shared with DVDInputStreamBluray (for Blurays) and DVDInputStreamNavigator (for DVDs) to save playlist/title details
   \param playedPlaylists vector of played playlists/titles to update

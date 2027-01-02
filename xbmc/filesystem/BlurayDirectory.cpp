@@ -240,6 +240,7 @@ void RemoveDuplicatePlaylists(std::vector<PlaylistInformation>& playlists)
       if (playlists[i].duration == playlists[j].duration &&
           playlists[i].audioStreams == playlists[j].audioStreams &&
           playlists[i].pgStreams == playlists[j].pgStreams &&
+          playlists[i].presentedStreams == playlists[j].presentedStreams &&
           playlists[i].chapters == playlists[j].chapters &&
           playlists[i].clips == playlists[j].clips)
       {

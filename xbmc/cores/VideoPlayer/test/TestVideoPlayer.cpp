@@ -11,6 +11,9 @@
 #include "cores/IPlayerCallback.h"
 #include "cores/VideoPlayer/DVDDemuxers/DVDDemux.h"
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStream.h"
+#if defined(HAVE_LIBBLURAY)
+#include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h"
+#endif
 #include "cores/VideoPlayer/DVDOverlayContainer.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
@@ -234,6 +237,39 @@ TEST_F(TestVideoPlayer, UpdateHasVideoAudioKeepsFlagsWhenStreamsOpen)
   EXPECT_TRUE(player.GetHasVideo());
   EXPECT_TRUE(player.GetHasAudio());
 }
+
+#if defined(HAVE_LIBBLURAY)
+TEST_F(TestVideoPlayer, OnlyNativeBlurayNavigationChangesStoredSubtitleVisibility)
+{
+  class BlurayStream : public CDVDInputStreamBluray
+  {
+  public:
+    explicit BlurayStream(bool native)
+      : CDVDInputStreamBluray(nullptr, CFileItem{"/movies/Film/BDMV/index.bdmv", false})
+    {
+      m_navmode = native;
+    }
+  };
+
+  CTestPlayerCallback callback;
+  CTestVideoPlayer player(callback);
+  auto settings = player.GetVideoSettings();
+  settings.m_SubtitleOn = true;
+  player.SetVideoSettings(settings);
+
+  int visible{0};
+  player.SetInputStream(std::make_shared<BlurayStream>(false));
+  player.OnDiscNavResult(&visible, BD_EVENT_PG_TEXTST);
+  EXPECT_TRUE(player.GetVideoSettings().m_SubtitleOn);
+
+  player.SetInputStream(std::make_shared<BlurayStream>(true));
+  player.OnDiscNavResult(&visible, BD_EVENT_PG_TEXTST);
+  EXPECT_FALSE(player.GetVideoSettings().m_SubtitleOn);
+  visible = 1;
+  player.OnDiscNavResult(&visible, BD_EVENT_PG_TEXTST);
+  EXPECT_TRUE(player.GetVideoSettings().m_SubtitleOn);
+}
+#endif
 
 TEST_F(TestVideoPlayer, CalcTimeOrPercentSeekTargetCompat)
 {
