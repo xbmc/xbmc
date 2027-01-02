@@ -8,9 +8,13 @@
 
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "Util.h"
+#include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/MultiPathDirectory.h"
 #include "interfaces/legacy/WindowInterceptor.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
@@ -2304,6 +2308,39 @@ TEST_F(TestURIUtils, GetBlurayPlaylistFromPath)
                 "bluray://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fpath%252fmovie.iso%2f/BDMV/"
                 "PLAYLIST/00800.mpls"),
             800);
+}
+
+// Kodi loads the language after the settings, as here. The word may hold characters that are special
+// in an expression.
+TEST_F(TestURIUtils, APartNumberIsNamedInTheGuiLanguageOrInEnglish)
+{
+  const std::string folder{"special://temp/TestURIUtilsLanguage/"};
+  ASSERT_TRUE(XFILE::CDirectory::Create(folder));
+  const std::string po{"msgid \"\"\nmsgstr \"\"\n\n"
+                       "msgctxt \"#427\"\nmsgid \"Disc\"\nmsgstr \"Диск (DVD)\"\n"};
+  XFILE::CFile file;
+  ASSERT_TRUE(file.OpenForWrite(folder + "strings.po", true));
+  ASSERT_EQ(static_cast<ssize_t>(po.size()), file.Write(po.data(), po.size()));
+  file.Close();
+  CLocalizeStrings& strings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
+  ASSERT_TRUE(strings.Load(folder, ""));
+  const std::string titleRegex{URIUtils::GetTitleTrailingPartNumberRegex()};
+  const std::string pathRegex{URIUtils::GetTrailingPartNumberRegex()};
+  // Below a folder whose name isn't UTF-8
+  const std::string number{
+      CUtil::GetPartNumberFromPath("/movies/\xE9t\xE9/Movie/Disc 2/Movie.mkv")};
+  strings.Clear();
+
+  CRegExp title{true, CRegExp::autoUtf8, titleRegex.c_str()};
+  EXPECT_EQ(5, title.RegFind("Movie (Диск (DVD) 2)"));
+  EXPECT_EQ(5, title.RegFind("Movie (Disc 2)"));
+  CRegExp path{true, CRegExp::autoUtf8, pathRegex.c_str()};
+  EXPECT_EQ(13, path.RegFind("/movies/Movie/диск (dvd) 2"));
+  EXPECT_EQ("2", path.GetMatch(1));
+  EXPECT_EQ(13, path.RegFind("/movies/Movie/Disc 2"));
+  // An Arabic digit, which the number's users can't convert
+  EXPECT_EQ(-1, path.RegFind("/movies/Movie/Disc ٢"));
+  EXPECT_EQ("2", number);
 }
 
 TEST_F(TestURIUtils, RemovePartNumberFromTitle)
