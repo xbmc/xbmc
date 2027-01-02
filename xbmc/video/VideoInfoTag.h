@@ -273,6 +273,12 @@ public:
   virtual CBookmark GetResumePoint() const;
 
   /*!
+   * @brief Update this video's resume point, if its source can change it, like a PVR backend. This
+   * can block. Call it before deciding whether or where to resume, but not to display the value.
+   */
+  virtual void UpdateResumePoint() const {}
+
+  /*!
    * @brief Set this videos's resume point.
    * @param resumePoint resume point.
    * @return True if resume point was set successfully, false otherwise.

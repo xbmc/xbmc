@@ -419,8 +419,7 @@ private:
 
 bool IsUnwatchedOrInProgress(const CPVRRecording& recording)
 {
-  // Note: Calling GetResumePoint() could involve a PVR add-on backend call!
-  return recording.GetPlayCount() == 0 || recording.GetLocalResumePoint().IsPartWay() ||
+  return recording.GetPlayCount() == 0 || recording.GetResumePoint().IsPartWay() ||
          recording.IsInProgress();
 }
 
@@ -494,9 +493,7 @@ void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
     {
       item->IncrementProperty(KODI::ITEM::PROPERTY::WATCHED_EPISODES, 1);
     }
-    // Note: Calling GetResumePoint() could involve a PVR add-on backend call!
-    // So we fetch the the locally cached resume point here for performance reasons.
-    if (recording->GetLocalResumePoint().IsPartWay())
+    if (recording->GetResumePoint().IsPartWay())
     {
       item->IncrementProperty(KODI::ITEM::PROPERTY::IN_PROGRESS_EPISODES, 1);
     }
@@ -551,6 +548,9 @@ bool CPVRGUIDirectory::GetRecordingsDirectoryInfo(CFileItem& item)
       else
         item.IncrementProperty(KODI::ITEM::PROPERTY::WATCHED_EPISODES, 1);
 
+      // The in-progress count decides whether the folder can be resumed.
+      // Note: This could involve a PVR add-on backend call!
+      recording->UpdateResumePoint();
       if (recording->GetResumePoint().IsPartWay())
         item.IncrementProperty(KODI::ITEM::PROPERTY::IN_PROGRESS_EPISODES, 1);
 
@@ -616,6 +616,7 @@ public:
           continue;
 
         // Note: This could involve a PVR add-on backend call!
+        recording->UpdateResumePoint();
         if (recording->GetResumePoint().IsPartWay())
           inProgressEpisodes++;
       }

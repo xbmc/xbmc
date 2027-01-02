@@ -2590,7 +2590,10 @@ CBookmark CFileItem::GetResumePoint() const
     const std::shared_ptr<CFileItem> loadedItem{
         CServiceBroker::GetPVRManager().Get<PVR::GUI::Utils>().LoadItem(*this)};
     if (loadedItem)
+    {
+      loadedItem->GetVideoInfoTag()->UpdateResumePoint();
       return loadedItem->GetResumePoint();
+    }
   }
 
   return CBookmark();

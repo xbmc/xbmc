@@ -141,22 +141,15 @@ public:
                       const std::string& playerState) override;
 
   /*!
-   * @brief Get this recording's resume point. The value will be obtained from the backend if it supports server-side resume points.
-   * @return the resume point.
+   * @brief Update this recording's resume point. The value will be obtained from the backend if it supports server-side resume points, at most every 10 seconds.
    */
-  CBookmark GetResumePoint() const override;
+  void UpdateResumePoint() const override;
 
   /*!
    * @brief Update this recording's size. The value will be obtained from the backend if it supports server-side size retrieval.
    * @return true if the the updated value is different, false otherwise.
    */
   bool UpdateRecordingSize();
-
-  /*!
-   * @brief Get this recording's local resume point. The value will not be obtained from the backend even if it supports server-side resume points.
-   * @return the resume point.
-   */
-  CBookmark GetLocalResumePoint() const { return CVideoInfoTag::GetResumePoint(); }
 
   /*!
    * @brief Retrieve the edit decision list (EDL) of a recording on the backend.
@@ -580,6 +573,7 @@ private:
   int m_iGenreType = 0; /*!< genre type */
   int m_iGenreSubType = 0; /*!< genre subtype */
   mutable XbmcThreads::EndTime<> m_resumePointRefetchTimeout;
+  mutable CCriticalSection m_resumePointUpdateSection;
   unsigned int m_iFlags = 0; /*!< the flags applicable to this recording */
   mutable XbmcThreads::EndTime<> m_recordingSizeRefetchTimeout;
   int64_t m_sizeInBytes = 0; /*!< the size of the recording in bytes */
