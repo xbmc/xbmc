@@ -802,7 +802,7 @@ CVideoPlayer::CVideoPlayer(IPlayerCallback& callback)
     m_CurrentRadioRDS(StreamType::RADIO_RDS, VideoPlayer_RDS),
     m_CurrentAudioID3(StreamType::AUDIO_ID3, VideoPlayer_ID3),
     m_messenger("player"),
-    m_outboundEvents(std::make_unique<CJobQueue>(false, 1, CJob::PRIORITY_NORMAL)),
+    m_outboundEvents(std::make_unique<CJobQueue>(false, 1, CJob::PRIORITY_DEDICATED)),
     m_pInputStream(nullptr),
     m_pDemuxer(nullptr),
     m_pSubtitleDemuxer(nullptr),
