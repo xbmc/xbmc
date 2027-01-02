@@ -43,6 +43,7 @@ protected:
   bool AllowResettingSettings() const override { return false; }
   bool Save() override;
   void SetupView() override;
+  void FrameMove() override;
 
   // specialization of CGUIDialogSettingsManualBase
   void InitializeSettings() override;
@@ -50,4 +51,5 @@ protected:
 private:
   int m_videoStream;
   bool m_viewModeChanged = false;
+  bool m_hwScalingShown = false; //!< state the scaling method control was built for
 };

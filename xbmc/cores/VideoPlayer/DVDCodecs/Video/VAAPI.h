@@ -9,6 +9,7 @@
 #pragma once
 
 #include "DVDVideoCodec.h"
+#include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "cores/VideoSettings.h"
 #include "threads/CriticalSection.h"
@@ -20,6 +21,7 @@
 
 #include "platform/linux/sse4/DllLibSSE4.h"
 
+#include <atomic>
 #include <cstdint>
 #include <list>
 #include <map>
@@ -206,6 +208,11 @@ struct CVaapiConfig
   // pictures so the renderer can pick its sampling path per-fourcc without
   // re-inspecting the surface.
   std::int32_t pixelFormat{};
+  // VPP output size. 0/0 disables scaling.
+  int scaleWidth{};
+  int scaleHeight{};
+  // unique per CDecoder, to tell its draw sizes from those of other videos
+  unsigned int decoderId{};
   // owned by CDecoder; a plain pointer as the config is passed as a raw message payload
   CVaapiDeintLabelGate* deintLabelGate{nullptr};
 };
@@ -253,6 +260,8 @@ struct CVaapiProcessedPicture
     source = rhs.source;
     crop = rhs.crop;
     fourcc = rhs.fourcc;
+    outWidth = rhs.outWidth;
+    outHeight = rhs.outHeight;
     return *this;
   };
 
@@ -262,9 +271,12 @@ struct CVaapiProcessedPicture
   int id;
   CPostproc *source = nullptr;
   bool crop = false;
-  // VA fourcc of the underlying surface. Set by COutput from
-  // CVaapiConfig::pixelFormat.
+  // VA fourcc of the underlying surface. Set by CVppPostproc to its output format,
+  // else by COutput from CVaapiConfig::pixelFormat.
   std::int32_t fourcc{};
+  // Actual output surface size. 0/0 uses the decoded picture size.
+  unsigned int outWidth{0};
+  unsigned int outHeight{0};
 };
 
 class CVaapiRenderPicture : public CVideoBuffer
@@ -276,6 +288,7 @@ public:
   VideoPicture DVDPic;
   CVaapiProcessedPicture procPic;
   AVFrame *avFrame = nullptr;
+  unsigned int decoderId{0};
 
   bool valid = false;
   VADisplay vadsp;
@@ -299,6 +312,8 @@ public:
     DRAIN,
     PRECLEANUP,
     TIMEOUT,
+    // Scale target changed (display mode or picture geometry); payload is SScaleTarget.
+    SETSCALETARGET,
   };
   enum InSignal
   {
@@ -307,6 +322,13 @@ public:
     STATS,
     DRAINED,
   };
+};
+
+// Payload for SETSCALETARGET.
+struct SScaleTarget
+{
+  int width;
+  int height;
 };
 
 class COutputDataProtocol : public Protocol
@@ -351,7 +373,7 @@ public:
   COutput(CDecoder &decoder, CEvent *inMsgEvent);
   ~COutput() override;
   void Start();
-  void Dispose();
+  void Dispose(bool force = false);
   COutputControlProtocol m_controlPort;
   COutputDataProtocol m_dataPort;
 protected:
@@ -369,6 +391,9 @@ protected:
   void ProcessReturnProcPicture(int id);
   void ProcessSyncPicture();
   void ReleaseProcessedPicture(CVaapiProcessedPicture &pic);
+  void ReleaseOutstandingPictures();
+  bool WantsHwScaling() const;
+  bool IsHwScalingBlocked();
   bool Init();
   bool Uninit();
   void Flush();
@@ -394,6 +419,10 @@ protected:
   CPostproc *m_pp;
   std::list<std::shared_ptr<CPostproc>> m_discardedPostprocs;
   SDiMethods m_diMethods;
+  bool m_scaleTargetChanged{false};
+  bool m_hwScalingSuppressed{false};
+  bool m_hwScalingRetryPending{false};
+  CPostproc* m_hwScalingRetryDiscardedPp{nullptr};
 };
 
 //-----------------------------------------------------------------------------
@@ -550,13 +579,11 @@ public:
 // VAAPI main class
 //-----------------------------------------------------------------------------
 
-class CDecoder
- : public IHardwareDecoder
+class CDecoder : public IHardwareDecoder
 {
    friend class CVaapiBufferPool;
 
 public:
-
   explicit CDecoder(CProcessInfo& processInfo);
   ~CDecoder() override;
 
@@ -589,8 +616,16 @@ public:
 protected:
   void SetWidthHeight(int width, int height);
   bool ConfigVAAPI();
+
+  // Returns the VPP scaling target (width, height), or 0/0 if disabled. This is the size
+  // the renderer draws the frame at, or before it has, a fit of initialAspect to the screen.
+  std::pair<int, int> GetScaleTarget() const;
+  // Display aspect by the player's rule: a forced stream aspect wins over frame SAR.
+  double GetInitialAspect(AVRational sar, int width, int height) const;
+  void UpdateScaleTarget();
+
   bool CheckStatus(VAStatus vdp_st, int line);
-  void FiniVAAPIOutput();
+  void FiniVAAPIOutput(bool force = false);
   void ReturnRenderPicture(CVaapiRenderPicture *renderPic);
   long ReleasePicReference();
   bool CheckSuccess(VAStatus status, const std::string& function);
@@ -611,6 +646,11 @@ protected:
   CVaapiConfig  m_vaapiConfig;
   CVideoSurfaces m_videoSurfaces;
   int m_getBufferError;
+
+  // Video thread only
+  double m_initialAspect{0.0};
+  CDataCacheCore::VideoDrawSize m_drawSize;
+  bool m_hwScalingEnabled{false};
 
   COutput m_vaapiOutput;
   CVaapiBufferStats m_bufferStats;
@@ -666,6 +706,7 @@ public:
   virtual bool DrainBlocked() const { return false; }
   virtual bool DoesSync() = 0;
   virtual bool WantsPic() {return true;}
+  virtual bool IsHwScaling() const { return false; }
   virtual bool UseVideoSurface() = 0;
   virtual void Discard(COutput* output, ReadyToDispose cb) { (output->*cb)(this); }
 
@@ -715,6 +756,7 @@ public:
   bool Drain() override;
   bool DrainBlocked() const override { return m_drainBlocked; }
   bool DoesSync() override;
+  bool IsHwScaling() const override { return m_scalingRequested; }
   bool WantsPic() override;
   bool UseVideoSurface() override;
   void Discard(COutput *output, ReadyToDispose cb) override;
@@ -734,6 +776,15 @@ protected:
   int m_drainIdx = -1;
   bool m_drainBlocked = false;
   EINTERLACEMETHOD m_vppMethod;
+  // Output surface size used by the VPP pipeline.
+  int m_scaleWidth{0};
+  int m_scaleHeight{0};
+  bool m_scalingRequested{false};
+  // The driver takes CICP code points for both VPP input and output.
+  bool m_explicitColorStandard{false};
+  // VA_FILTER_SCALING_* flags for the scaling VPP, read from settings in PreInit.
+  unsigned int m_scalingFilterFlags{VA_FILTER_SCALING_DEFAULT};
+  std::int32_t m_outFourcc{0};
   ReadyToDispose m_cbDispose = nullptr;
   COutput *m_pOut = nullptr;
 };

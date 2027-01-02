@@ -69,7 +69,9 @@ bool CVaapi2Texture::Import(CVaapiRenderPicture* pic)
     return failImport();
   }
 
-  m_textureSize.Set(pic->DVDPic.iWidth, pic->DVDPic.iHeight);
+  // Use the actual surface size when VPP scaling is active.
+  m_textureSize.Set(pic->procPic.outWidth ? pic->procPic.outWidth : pic->DVDPic.iWidth,
+                    pic->procPic.outHeight ? pic->procPic.outHeight : pic->DVDPic.iHeight);
 
   for (uint32_t layerNo = 0; layerNo < surface.num_layers; layerNo++)
   {
@@ -216,8 +218,8 @@ namespace
 {
 
 // separate-layers export: one plane per layer, keyed like the DRMPRIME path.
-// width/height are the picture dims because CVaapi2Texture::Import sizes the
-// EGL images from those, not from the aligned surface dims.
+// width/height are the size CVaapi2Texture::Import gives the EGL images: the VPP
+// output size when scaled, else the picture size, never the aligned surface size.
 std::optional<DRMPRIME::DmaBufIdentity> IdentityFromVaDescriptor(
     const VADRMPRIMESurfaceDescriptor& surface, uint32_t width, uint32_t height)
 {
@@ -271,7 +273,9 @@ CVaapi2Texture* CVaapiTexturePool::Get(CVaapiRenderPicture* pic,
   }
 
   // this export only identifies the memory; Import on a miss re-exports its own fds
-  const auto identity = IdentityFromVaDescriptor(surface, pic->DVDPic.iWidth, pic->DVDPic.iHeight);
+  const auto identity = IdentityFromVaDescriptor(
+      surface, pic->procPic.outWidth ? pic->procPic.outWidth : pic->DVDPic.iWidth,
+      pic->procPic.outHeight ? pic->procPic.outHeight : pic->DVDPic.iHeight);
   for (uint32_t i = 0; i < surface.num_objects; i++)
     close(surface.objects[i].fd);
   if (!identity)
