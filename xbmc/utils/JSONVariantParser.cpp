@@ -10,6 +10,13 @@
 
 #include <nlohmann/json.hpp>
 
+namespace
+{
+// Bounds recursion in CVariant copy, comparison and serialization, which
+// are all proportional to nesting depth.
+constexpr std::size_t MAX_NESTING_DEPTH = 512;
+} // namespace
+
 class CJSONVariantParserHandler : public nlohmann::json::json_sax_t
 {
 public:
@@ -102,6 +109,9 @@ bool CJSONVariantParserHandler::binary(binary_t& b)
 
 bool CJSONVariantParserHandler::start_object(std::size_t elements)
 {
+  if (m_parse.size() >= MAX_NESTING_DEPTH)
+    return false;
+
   PushObject(CVariant::VariantTypeObject);
 
   return true;
@@ -123,6 +133,9 @@ bool CJSONVariantParserHandler::end_object()
 
 bool CJSONVariantParserHandler::start_array(std::size_t elements)
 {
+  if (m_parse.size() >= MAX_NESTING_DEPTH)
+    return false;
+
   PushObject(CVariant::VariantTypeArray);
 
   return true;
@@ -189,7 +202,7 @@ void CJSONVariantParserHandler::PopObject()
   }
   else
   {
-    m_parsedObject = *variant;
+    m_parsedObject = std::move(*variant);
     m_status = PARSE_STATUS::Variable;
   }
 }

@@ -309,7 +309,69 @@ CVariant::~CVariant()
 
 void CVariant::cleanup()
 {
-  m_data = Null{};
+  if (!isArray() && !isObject())
+  {
+    m_data = Null{};
+    return;
+  }
+
+  bool hasNestedContainers = false;
+  if (isArray())
+  {
+    for (const auto& child : std::get<VariantArray>(m_data))
+    {
+      if (child.isArray() || child.isObject())
+      {
+        hasNestedContainers = true;
+        break;
+      }
+    }
+  }
+  else
+  {
+    for (const auto& entry : std::get<VariantMap>(m_data))
+    {
+      if (entry.second.isArray() || entry.second.isObject())
+      {
+        hasNestedContainers = true;
+        break;
+      }
+    }
+  }
+
+  if (!hasNestedContainers)
+  {
+    m_data = Null{};
+    return;
+  }
+
+  // Nulling a container destroys its children, so descendants must be
+  // cleared before their ancestors to keep teardown off the call stack.
+  std::vector<CVariant*> containers;
+  containers.push_back(this);
+  for (std::size_t i = 0; i < containers.size(); ++i)
+  {
+    CVariant* node = containers[i];
+    if (node->isArray())
+    {
+      for (auto& child : std::get<VariantArray>(node->m_data))
+      {
+        if (child.isArray() || child.isObject())
+          containers.push_back(&child);
+      }
+    }
+    else
+    {
+      for (auto& entry : std::get<VariantMap>(node->m_data))
+      {
+        if (entry.second.isArray() || entry.second.isObject())
+          containers.push_back(&entry.second);
+      }
+    }
+  }
+
+  for (auto it = containers.rbegin(); it != containers.rend(); ++it)
+    (*it)->m_data = Null{};
 }
 
 bool CVariant::isInteger() const
