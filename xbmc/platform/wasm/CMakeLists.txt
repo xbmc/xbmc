@@ -8,6 +8,7 @@ set(SOURCES CPUInfoWasm.cpp
             WasmWebApis.cpp)
 
 set(HEADERS CPUInfoWasm.h
+            EmeBridge.h
             GPUInfoWasm.h
             MseBridge.h
             PlatformWasm.h

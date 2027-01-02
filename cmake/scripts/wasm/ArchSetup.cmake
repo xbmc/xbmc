@@ -75,6 +75,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     # Player, which is unused outside Samsung TVs.
     "SHELL:--js-library ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/media_layer.js"
     "SHELL:--js-library ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/mse_bridge.js"
+    "SHELL:--js-library ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/eme_bridge.js"
     "SHELL:--js-library ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/tizen_emss.js"
   )
 

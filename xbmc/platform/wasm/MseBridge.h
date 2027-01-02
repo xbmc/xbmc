@@ -57,6 +57,10 @@ extern "C"
   int mse_create(MseState* state);
   void mse_destroy(int handle);
 
+  // Gives the <video> element the keys of a session of EmeBridge.h, for tracks with
+  // encrypted samples. Returns 0, or -1.
+  int mse_set_media_keys(int handle, int emeSession);
+
   // Adds the video (video != 0) or audio track once the source is open. The bridge adds
   // timestampOffset to the timestamps of the data. Returns 0, or -1.
   int mse_add_track(int handle, int video, const char* type, double timestampOffset);

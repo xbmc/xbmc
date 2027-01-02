@@ -8,9 +8,11 @@
 
 #include "MediaBackendMse.h"
 
+#include "Interface/DemuxCrypto.h"
 #include "Interface/DemuxPacket.h"
 #include "Interface/TimingConstants.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
+#include "utils/StringUtils.h"
 #include "utils/log.h"
 
 #include "platform/wasm/TizenEmss.h"
@@ -20,8 +22,10 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <string_view>
 
 #include <emscripten/threading.h>
 
@@ -48,6 +52,65 @@ constexpr const char* FLAC_MIME = "audio/mp4; codecs=\"flac\"";
 constexpr const char* OPUS_MIME = "audio/mp4; codecs=\"opus\"";
 constexpr int OPUS_SAMPLE_RATE = 48000;
 constexpr int OPUS_BITRATE_PER_CHANNEL = 64000;
+
+// How an add-on names a key session of EmeBridge.h in a crypto session:
+// eme_<handle>:<cenc or cbcs>:<default key ID, 32 hexadecimal digits>
+constexpr std::string_view EME_SESSION_PREFIX = "eme_";
+// DEMUX_CRYPTO_INFO::mode of 'cenc' and of 'cbcs' samples.
+constexpr uint16_t CRYPTO_MODE_AES_CTR = 1;
+constexpr uint16_t CRYPTO_MODE_AES_CBC = 2;
+
+//! \return the handle of the key session, 0 if the crypto session has none.
+int EmeSession(const DemuxCryptoSession& session)
+{
+  if (!session.sessionId.starts_with(EME_SESSION_PREFIX))
+    return 0;
+  return std::atoi(session.sessionId.c_str() + EME_SESSION_PREFIX.size());
+}
+
+//! \return what the crypto session of the stream tells of its protection, if it has one.
+std::optional<CENC::SampleInfo> TrackProtection(const CDVDStreamInfo& hint, bool video)
+{
+  if (!hint.cryptoSession)
+    return {};
+  CENC::SampleInfo track;
+  const std::vector<std::string> fields = StringUtils::Split(hint.cryptoSession->sessionId, ':');
+  track.cbcs = fields.size() > 1 && fields[1] == "cbcs";
+  if (track.cbcs && video)
+  {
+    // The usual pattern, until a sample tells.
+    track.cryptBlocks = 1;
+    track.skipBlocks = 9;
+  }
+  if (fields.size() > 2 && fields[2].size() == 2 * track.kid.size())
+  {
+    for (size_t i = 0; i < track.kid.size(); ++i)
+      track.kid[i] =
+          static_cast<uint8_t>(std::strtoul(fields[2].substr(2 * i, 2).c_str(), nullptr, 16));
+  }
+  return track;
+}
+
+CENC::SampleInfo ProtectionOf(const IMediaBackendWasm::Packet& packet)
+{
+  CENC::SampleInfo info;
+  info.size = static_cast<uint32_t>(packet.size);
+  if (!packet.crypto)
+  {
+    info.encrypted = false;
+    return info;
+  }
+  info.cbcs = packet.crypto->mode == CRYPTO_MODE_AES_CBC;
+  info.cryptBlocks = packet.crypto->cryptBlocks;
+  info.skipBlocks = packet.crypto->skipBlocks;
+  std::copy_n(packet.crypto->kid, info.kid.size(), info.kid.begin());
+  std::copy_n(packet.crypto->iv, info.iv.size(), info.iv.begin());
+  for (uint16_t i = 0; i < packet.crypto->numSubSamples; ++i)
+    info.subsamples.push_back({packet.crypto->clearBytes[i], packet.crypto->cipherBytes[i]});
+  if (info.subsamples.size() == 1 && info.subsamples[0].clear == 0)
+    info.subsamples.clear();
+  return info;
+}
 
 // Samsung TVs report FLAC as supported but never decode it.
 bool PlaysFlac()
@@ -319,7 +382,7 @@ bool CMediaBackendMse::SupportsVideo(const CDVDStreamInfo& hint)
   // Samsung TVs report H.264 above High profile (High 10 and up) as supported but cannot
   // decode it through MSE.
   if (hint.codec == AV_CODEC_ID_H264 && (hint.profile & 0xff) > AV_PROFILE_H264_HIGH &&
-      tizen_emss_available())
+      !(hint.cryptoSession && hint.profile == AV_PROFILE_UNKNOWN) && tizen_emss_available())
     return false;
 
   const std::string codec =
@@ -330,6 +393,11 @@ bool CMediaBackendMse::SupportsVideo(const CDVDStreamInfo& hint)
   const bool supported = mse_is_type_supported(mime.c_str()) == 1;
   CLog::LogF(LOGDEBUG, "{}: {}", mime, supported);
   return supported;
+}
+
+bool CMediaBackendMse::SupportsEncryption(const DemuxCryptoSession& session)
+{
+  return EmeSession(session) > 0;
 }
 
 IMediaBackendWasm::AudioPath CMediaBackendMse::GetAudioPath(const CDVDStreamInfo& hint)
@@ -369,6 +437,16 @@ std::string CMediaBackendMse::Open(const CDVDStreamInfo& video,
     return {};
   }
 
+  const DemuxCryptoSession* crypto = video.cryptoSession.get();
+  if (!crypto && audio)
+    crypto = audio->cryptoSession.get();
+  if (crypto && mse_set_media_keys(m_handle, EmeSession(*crypto)) != 0)
+  {
+    CLog::LogF(LOGERROR, "No keys for the crypto session {}", crypto->sessionId);
+    Close();
+    return {};
+  }
+
   m_dolbyVision = BrowserPlaysDolbyVision(video);
   m_video.codec =
       m_dolbyVision ? DolbyVisionCodecString(video) : WASM_MEDIA::VideoCodecString(video);
@@ -379,7 +457,8 @@ std::string CMediaBackendMse::Open(const CDVDStreamInfo& video,
     return {};
   }
   FillVideoParameters(video, m_dolbyVision, *parameters);
-  bool added = m_video.writer.Open(*parameters) && AddTrack(m_video, Mime(true, m_video.codec));
+  bool added = m_video.writer.Open(*parameters, TrackProtection(video, true)) &&
+               AddTrack(m_video, Mime(true, m_video.codec));
   avcodec_parameters_free(&parameters);
 
   m_withAudio = audio != nullptr;
@@ -405,7 +484,8 @@ std::string CMediaBackendMse::Open(const CDVDStreamInfo& video,
       m_audio.codec = AudioCodecString(*audio);
       m_audioCodec = audio->codec;
     }
-    added = added && parameters && m_audio.writer.Open(*parameters) &&
+    added = added && parameters &&
+            m_audio.writer.Open(*parameters, TrackProtection(*audio, false)) &&
             AddTrack(m_audio, Mime(false, m_audio.codec));
     avcodec_parameters_free(&parameters);
   }
@@ -450,6 +530,10 @@ void CMediaBackendMse::Close()
 
 bool CMediaBackendMse::CanChangeVideo(const CDVDStreamInfo& from, const CDVDStreamInfo& to) const
 {
+  // The <video> has the keys of all sessions of one key system.
+  if (!from.cryptoSession != !to.cryptoSession ||
+      (to.cryptoSession && from.cryptoSession->keySystem != to.cryptoSession->keySystem))
+    return false;
   // A SourceBuffer takes another initialisation segment of its codec.
   return from.codec == to.codec && from.hdrType == to.hdrType &&
          BrowserPlaysDolbyVision(to) == m_dolbyVision;
@@ -461,7 +545,7 @@ bool CMediaBackendMse::ChangeVideo(const CDVDStreamInfo& video)
   if (!parameters)
     return false;
   FillVideoParameters(video, m_dolbyVision, *parameters);
-  const bool changed = m_video.writer.Change(*parameters);
+  const bool changed = m_video.writer.Change(*parameters, TrackProtection(video, true));
   avcodec_parameters_free(&parameters);
   if (!changed)
     return false;
@@ -529,8 +613,9 @@ IMediaBackendWasm::AppendResult CMediaBackendMse::AppendVideo(const Packet& pack
 IMediaBackendWasm::AppendResult CMediaBackendMse::AppendAudio(const Packet& packet)
 {
   // MP4 takes raw AAC frames.
-  const size_t header =
-      m_audioCodec == AV_CODEC_ID_AAC ? AdtsHeaderSize(packet.data, packet.size) : 0;
+  const size_t header = m_audioCodec == AV_CODEC_ID_AAC && !packet.crypto
+                            ? AdtsHeaderSize(packet.data, packet.size)
+                            : 0;
   if (header == 0)
     return Write(m_audio, packet);
   if (!m_adtsConfigured)
@@ -659,9 +744,12 @@ CMediaBackendMse::CFragmentWriter::~CFragmentWriter()
   Close();
 }
 
-bool CMediaBackendMse::CFragmentWriter::Open(const AVCodecParameters& parameters)
+bool CMediaBackendMse::CFragmentWriter::Open(const AVCodecParameters& parameters,
+                                             const std::optional<CENC::SampleInfo>& protection)
 {
   Close();
+  m_encrypted = protection.has_value();
+  m_trackProtection = protection.value_or(CENC::SampleInfo{});
   m_parameters = avcodec_parameters_alloc();
   if (!m_parameters || avcodec_parameters_copy(m_parameters, &parameters) < 0)
   {
@@ -678,8 +766,10 @@ void CMediaBackendMse::CFragmentWriter::Close()
   avcodec_parameters_free(&m_changed);
 }
 
-bool CMediaBackendMse::CFragmentWriter::Change(const AVCodecParameters& parameters)
+bool CMediaBackendMse::CFragmentWriter::Change(const AVCodecParameters& parameters,
+                                               const std::optional<CENC::SampleInfo>& protection)
 {
+  m_changedProtection = protection.value_or(CENC::SampleInfo{});
   avcodec_parameters_free(&m_changed);
   m_changed = avcodec_parameters_alloc();
   return m_changed && avcodec_parameters_copy(m_changed, &parameters) >= 0;
@@ -745,12 +835,16 @@ bool CMediaBackendMse::CFragmentWriter::Start()
     Stop();
     return false;
   }
+  // FFmpeg refuses a first AAC packet that starts like an ADTS header, and encrypted data can.
+  if (m_encrypted)
+    stream->nb_frames = 1;
   return true;
 }
 
 void CMediaBackendMse::CFragmentWriter::Stop()
 {
   av_packet_free(&m_held);
+  m_protection.clear();
   m_started = false;
   if (m_context)
   {
@@ -784,6 +878,13 @@ bool CMediaBackendMse::CFragmentWriter::Write(const Packet& packet, std::vector<
     return false;
   }
   std::memcpy(sample->data, packet.data, packet.size);
+  if (m_encrypted && packet.crypto && packet.crypto->mode != CRYPTO_MODE_AES_CTR &&
+      packet.crypto->mode != CRYPTO_MODE_AES_CBC)
+  {
+    CLog::LogF(LOGERROR, "Encryption mode {} is not supported", packet.crypto->mode);
+    av_packet_free(&sample);
+    return false;
+  }
   sample->pts = std::llround((packet.pts + TIMESTAMP_OFFSET) * DVD_TIME_BASE);
   sample->dts = std::llround((packet.dts + TIMESTAMP_OFFSET) * DVD_TIME_BASE);
   sample->duration = std::llround(packet.duration * DVD_TIME_BASE);
@@ -800,12 +901,16 @@ bool CMediaBackendMse::CFragmentWriter::Write(const Packet& packet, std::vector<
     avcodec_parameters_free(&m_parameters);
     m_parameters = m_changed;
     m_changed = nullptr;
+    m_trackProtection = m_changedProtection;
     if (!finished || !Restart())
     {
       av_packet_free(&sample);
       return false;
     }
   }
+
+  if (m_encrypted)
+    m_protection.push_back(ProtectionOf(packet));
 
   // MP4 needs decode times that rise in the track's time scale.
   if (m_started && sample->dts <= m_lastDts)
@@ -845,6 +950,14 @@ bool CMediaBackendMse::CFragmentWriter::WriteSample(AVPacket* sample, std::vecto
   if (result < 0)
   {
     CLog::LogF(LOGERROR, "Cannot mux a packet at {}: {}", dts, result);
+    m_bytes.clear();
+    return false;
+  }
+  if (m_encrypted && !m_bytes.empty() &&
+      !CENC::Protect(m_bytes, m_protection, m_parameters->codec_type == AVMEDIA_TYPE_VIDEO,
+                     m_trackProtection))
+  {
+    CLog::LogF(LOGERROR, "Cannot mark the fragment at {} as protected", dts);
     m_bytes.clear();
     return false;
   }

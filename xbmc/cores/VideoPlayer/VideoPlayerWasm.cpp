@@ -50,7 +50,16 @@ void CVideoPlayerWasm::CreatePlayers()
 {
   // The backend depends on the file and on a setting, so it can change between files.
   std::unique_ptr<IMediaBackendWasm> backend;
-  for (auto& candidate : IMediaBackendWasm::Create())
+  const auto isEncrypted = [this](const SelectionStream& stream)
+  {
+    const CDemuxStream* demux =
+        m_pDemuxer ? m_pDemuxer->GetStream(stream.demuxerId, stream.id) : nullptr;
+    return demux && demux->cryptoSession;
+  };
+  const bool encrypted =
+      std::ranges::any_of(m_SelectionStreams.Get(StreamType::VIDEO), isEncrypted) ||
+      std::ranges::any_of(m_SelectionStreams.Get(StreamType::AUDIO), isEncrypted);
+  for (auto& candidate : IMediaBackendWasm::Create(encrypted))
   {
     if (CanUseMediaPipeline(*candidate))
     {
@@ -137,6 +146,15 @@ void CVideoPlayerWasm::FlushStreamPlayers(const bool sync, std::optional<double>
     m_mediaPipeline->ForgetResync();
   if (m_mediaPipeline && seekPts)
     m_mediaPipeline->SetPosition(*seekPts);
+}
+
+void CVideoPlayerWasm::OnStreamOpening(const CDVDStreamInfo& hint)
+{
+  // An input stream add-on only tells that a stream is encrypted when it opens it, after
+  // the players were chosen.
+  if (!hint.cryptoSession || m_CurrentVideo.id >= 0 || m_CurrentAudio.id >= 0)
+    return;
+  CreatePlayers();
 }
 
 bool CVideoPlayerWasm::CanTempo()

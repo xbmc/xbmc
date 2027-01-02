@@ -504,6 +504,8 @@ protected:
 
   /** @brief Called before changing the selected audio or video stream. */
   virtual void OnStreamChange() {}
+  //! Called with the hint of a demuxer stream before a stream player opens it.
+  virtual void OnStreamOpening(const CDVDStreamInfo& hint) {}
 
   bool CheckIsCurrent(const CCurrentStream& current, CDemuxStream* stream, DemuxPacket* pkg);
   bool IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet);
