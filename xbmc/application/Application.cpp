@@ -178,7 +178,6 @@
 
 #include <array>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -2571,7 +2570,7 @@ double CApplication::GetTotalTime() const
 
   if (appPlayer->IsPlaying())
   {
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
       rc = static_cast<double>(stackHelper->GetStackTotalTime().count()) / 1000.0;
     else
       rc = static_cast<double>(appPlayer->GetTotalTime()) / 1000.0;
@@ -2592,7 +2591,7 @@ double CApplication::GetTime() const
 
   if (appPlayer->IsPlaying())
   {
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
     {
       uint64_t startOfCurrentFile =
           static_cast<uint64_t>(stackHelper->GetCurrentStackPartStartTime().count());
@@ -2620,34 +2619,33 @@ void CApplication::SeekTime( double dTime )
     if (!appPlayer->CanSeek())
       return;
 
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    const auto timeMs = CUtil::ConvertSeekTimeToMs(dTime);
+    if (stackHelper->CanUseStackTimes())
     {
       // find the item in the stack we are seeking to, and load the new
       // file if necessary, and calculate the correct seek within the new
-      // file.  Otherwise, just fall through to the usual routine if the
-      // time is higher than our total time.
-      int partNumberToPlay = stackHelper->GetStackPartNumberAtTime(
-          std::chrono::milliseconds(static_cast<int64_t>(dTime * 1000.0)));
+      // file.
+      const auto totalMs = stackHelper->GetStackTotalTime().count();
+      const auto stackMs = CUtil::ClampStackTimeMs(timeMs, totalMs);
+      int partNumberToPlay =
+          stackHelper->GetStackPartNumberAtTime(std::chrono::milliseconds(stackMs));
       uint64_t startOfNewFile = stackHelper->GetStackPartStartTime(partNumberToPlay).count();
       if (partNumberToPlay == stackHelper->GetCurrentPartNumber())
-        appPlayer->SeekTime(static_cast<int64_t>(dTime * 1000.0) -
-                            static_cast<int64_t>(startOfNewFile));
+        appPlayer->SeekTime(stackMs - static_cast<int64_t>(startOfNewFile));
       else
       {
         // seeking to a new file
         stackHelper->SetStackPartAsCurrent(partNumberToPlay);
         stackHelper->SetSeekingParts(true);
         CFileItem* item = new CFileItem(stackHelper->GetCurrentStackPart());
-        item->SetStartOffset(static_cast<int64_t>(dTime * 1000.0) -
-                             static_cast<int64_t>(startOfNewFile));
+        item->SetStartOffset(stackMs - static_cast<int64_t>(startOfNewFile));
         // don't just call "PlayFile" here, as we are quite likely called from the
         // player thread, so we won't be able to delete ourselves.
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 1, 0, static_cast<void*>(item));
       }
       return;
     }
-    // convert to milliseconds and perform seek
-    appPlayer->SeekTime(static_cast<int64_t>(dTime * 1000.0));
+    appPlayer->SeekTime(timeMs);
   }
 }
 
@@ -2666,7 +2664,7 @@ float CApplication::GetPercentage() const
         return (float)(GetTime() / tag.GetDuration() * 100);
     }
 
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
     {
       double totalTime = GetTotalTime();
       if (totalTime > 0.0)
@@ -2710,7 +2708,7 @@ void CApplication::SeekPercentage(float percent)
   {
     if (!appPlayer->CanSeek())
       return;
-    if (stackHelper->IsPlayingRegularStack() || stackHelper->IsPlayingResolvedDiscStack())
+    if (stackHelper->CanUseStackTimes())
       SeekTime(static_cast<double>(percent) * 0.01 * GetTotalTime());
     else
       appPlayer->SeekPercentage(percent);

@@ -78,6 +78,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <map>
@@ -6090,8 +6091,8 @@ CVideoInfoTag CVideoDatabase::GetDetailsForMovie(const dbiplus::sql_record* cons
   details.SetPlayCount(record->at(VIDEODB_DETAILS_MOVIE_PLAYCOUNT).get_asInt());
   details.m_lastPlayed.SetFromDBDateTime(record->at(VIDEODB_DETAILS_MOVIE_LASTPLAYED).get_asString());
   details.m_dateAdded.SetFromDBDateTime(record->at(VIDEODB_DETAILS_MOVIE_DATEADDED).get_asString());
-  details.SetResumePoint(record->at(VIDEODB_DETAILS_MOVIE_RESUME_TIME).get_asInt(),
-                         record->at(VIDEODB_DETAILS_MOVIE_TOTAL_TIME).get_asInt(),
+  details.SetResumePoint(record->at(VIDEODB_DETAILS_MOVIE_RESUME_TIME).get_asDouble(),
+                         record->at(VIDEODB_DETAILS_MOVIE_TOTAL_TIME).get_asDouble(),
                          record->at(VIDEODB_DETAILS_MOVIE_PLAYER_STATE).get_asString());
   details.m_iUserRating = record->at(VIDEODB_DETAILS_MOVIE_USER_RATING).get_asInt();
   details.SetRating(record->at(VIDEODB_DETAILS_MOVIE_RATING).get_asFloat(),
@@ -6294,8 +6295,8 @@ CVideoInfoTag CVideoDatabase::GetDetailsForEpisode(const dbiplus::sql_record* co
   details.SetOriginalLanguage(
       record->at(VIDEODB_DETAILS_EPISODE_TVSHOW_ORIGINAL_LANGUAGE).get_asString());
 
-  details.SetResumePoint(record->at(VIDEODB_DETAILS_EPISODE_RESUME_TIME).get_asInt(),
-                         record->at(VIDEODB_DETAILS_EPISODE_TOTAL_TIME).get_asInt(),
+  details.SetResumePoint(record->at(VIDEODB_DETAILS_EPISODE_RESUME_TIME).get_asDouble(),
+                         record->at(VIDEODB_DETAILS_EPISODE_TOTAL_TIME).get_asDouble(),
                          record->at(VIDEODB_DETAILS_EPISODE_PLAYER_STATE).get_asString());
 
   details.SetRating(record->at(VIDEODB_DETAILS_EPISODE_RATING).get_asFloat(),
@@ -6355,8 +6356,8 @@ CVideoInfoTag CVideoDatabase::GetDetailsForMusicVideo(const dbiplus::sql_record*
   details.SetPlayCount(record->at(VIDEODB_DETAILS_MUSICVIDEO_PLAYCOUNT).get_asInt());
   details.m_lastPlayed.SetFromDBDateTime(record->at(VIDEODB_DETAILS_MUSICVIDEO_LASTPLAYED).get_asString());
   details.m_dateAdded.SetFromDBDateTime(record->at(VIDEODB_DETAILS_MUSICVIDEO_DATEADDED).get_asString());
-  details.SetResumePoint(record->at(VIDEODB_DETAILS_MUSICVIDEO_RESUME_TIME).get_asInt(),
-                         record->at(VIDEODB_DETAILS_MUSICVIDEO_TOTAL_TIME).get_asInt(),
+  details.SetResumePoint(record->at(VIDEODB_DETAILS_MUSICVIDEO_RESUME_TIME).get_asDouble(),
+                         record->at(VIDEODB_DETAILS_MUSICVIDEO_TOTAL_TIME).get_asDouble(),
                          record->at(VIDEODB_DETAILS_MUSICVIDEO_PLAYER_STATE).get_asString());
   details.m_iUserRating = record->at(VIDEODB_DETAILS_MUSICVIDEO_USER_RATING).get_asInt();
   details.SetUniqueID(record->at(VIDEODB_DETAILS_MUSICVIDEO_UNIQUEID_VALUE).get_asString(),
@@ -7342,8 +7343,8 @@ bool CVideoDatabase::GetStackTimes(const std::string& filePath,
       times.clear();
       for (const auto &i : timeString)
       {
-        const std::chrono::milliseconds partTime{static_cast<int64_t>(
-            std::stod(i) * 1000.0)}; // Convert from seconds to milliseconds keeping fractional part
+        // Convert from seconds to milliseconds keeping fractional part
+        const std::chrono::milliseconds partTime{std::llround(std::stod(i) * 1000.0)};
         times.emplace_back(partTime);
         timeTotal += partTime;
       }
@@ -7378,7 +7379,7 @@ void CVideoDatabase::SetStackTimes(const std::string& filePath,
     // add the items
     std::string timeString;
     for (auto time : times)
-      timeString += StringUtils::Format("{:.3f},", static_cast<float>(time.count()) / 1000.0f);
+      timeString += StringUtils::Format("{:.3f},", static_cast<double>(time.count()) / 1000.0);
     timeString.pop_back(); // remove trailing comma
 
     m_pDS->exec( PrepareSQL("insert into stacktimes (idFile,times) values (%i,'%s')\n", idFile, timeString.c_str()) );
@@ -7677,8 +7678,8 @@ bool CVideoDatabase::GetPlayCounts(const std::string &strPath, CFileItemList &it
         if (!pluginItem || !item->GetVideoInfoTag()->IsPlayCountSet())
           item->GetVideoInfoTag()->SetPlayCount(m_pDS->fv(1).get_asInt());
         if (!item->GetVideoInfoTag()->GetResumePoint().IsSet())
-          item->GetVideoInfoTag()->SetResumePoint(m_pDS->fv(2).get_asInt(),
-                                                  m_pDS->fv(3).get_asInt(), "");
+          item->GetVideoInfoTag()->SetResumePoint(m_pDS->fv(2).get_asDouble(),
+                                                  m_pDS->fv(3).get_asDouble(), "");
       }
       m_pDS->close();
     }
@@ -7706,7 +7707,8 @@ bool CVideoDatabase::GetPlayCounts(const std::string &strPath, CFileItemList &it
 
           if (!item->GetVideoInfoTag()->GetResumePoint().IsSet())
           {
-            item->GetVideoInfoTag()->SetResumePoint(m_pDS->fv(2).get_asInt(), m_pDS->fv(3).get_asInt(), "");
+            item->GetVideoInfoTag()->SetResumePoint(m_pDS->fv(2).get_asDouble(),
+                                                    m_pDS->fv(3).get_asDouble(), "");
           }
         }
         m_pDS->next();

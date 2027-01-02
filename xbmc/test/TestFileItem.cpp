@@ -1668,3 +1668,16 @@ TEST(TestFileItemList, AddSortMethodLeavesTheSortOrderToTheView)
   for (const auto& sort : details)
     EXPECT_EQ(SortOrder::NONE, sort.m_sortDescription.sortOrder);
 }
+
+TEST(TestFileItem, ResumingDoesNotStartAfterTheSavedTime)
+{
+  CFileItem item{"/movies/Film.mkv", false};
+  item.GetVideoInfoTag()->SetResumePoint(1234.7, 7200.0, "");
+
+  EXPECT_DOUBLE_EQ(1234.7, item.GetCurrentResumeTime());
+
+  int64_t startOffset{0};
+  int partNumber{0};
+  ASSERT_TRUE(item.GetCurrentResumeTimeAndPartNumber(startOffset, partNumber));
+  EXPECT_EQ(1234, startOffset);
+}

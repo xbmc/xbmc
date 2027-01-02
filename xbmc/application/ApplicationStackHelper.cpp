@@ -12,6 +12,7 @@
 #include "FileItemList.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "Util.h"
 #include "cores/IPlayer.h"
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "filesystem/Directory.h"
@@ -230,8 +231,7 @@ void CApplicationStackHelper::GetStackPartAndOptions(CFileItem& item,
       if (KODI::VIDEO::LIBRARY::GetResumeBookMark(path, bookmark))
       {
         updated = ProcessNextPartInBookmark(item, bookmark);
-        start = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::duration<double>(bookmark.timeInSeconds));
+        start = std::chrono::milliseconds(CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds));
         options.starttime = bookmark.timeInSeconds;
         options.state = bookmark.playerState;
         item.SetStartOffset(STARTOFFSET_RESUME);
@@ -242,6 +242,9 @@ void CApplicationStackHelper::GetStackPartAndOptions(CFileItem& item,
   // Find stack part at this absolute time
   if (!updated)
   {
+    if (m_knownStackParts == m_originalStackItems.Size())
+      start = std::chrono::milliseconds(
+          CUtil::ClampStackTimeMs(start.count(), m_stackTotalTime.count()));
     m_currentStackPosition = GetStackPartNumberAtTime(start);
 
     // Disc stack parts beyond those already played have no times, so use the requested part
@@ -249,6 +252,18 @@ void CApplicationStackHelper::GetStackPartAndOptions(CFileItem& item,
                                                             startPart >= m_knownStackParts &&
                                                             startPart < m_originalStackItems.Size())
       m_currentStackPosition = startPart;
+    else if (startPart == 0 && m_knownStackParts > 0 &&
+             m_knownStackParts < m_originalStackItems.Size() && start >= m_stackTotalTime)
+    {
+      // The saved duration ends at the start of the first untimed part.
+      m_currentStackPosition = m_knownStackParts;
+      options.state.clear();
+      const auto& path = m_stackPaths[m_currentStackPosition];
+      if (URIUtils::IsDiscImage(path) || URIUtils::IsDVDFile(path) || URIUtils::IsBDFile(path))
+        start = 0ms; // Let the user select a title.
+      else
+        start -= m_stackTotalTime;
+    }
 
     item = *m_originalStackItems.Get(m_currentStackPosition);
     options.starttime =
@@ -365,6 +380,12 @@ bool CApplicationStackHelper::IsPlayingResolvedDiscStack() const
 
   // All parts of stack up to the current have been resolved
   return true;
+}
+
+bool CApplicationStackHelper::CanUseStackTimes() const
+{
+  return m_currentStackPosition < m_knownStackParts &&
+         (IsPlayingRegularStack() || IsPlayingResolvedDiscStack());
 }
 
 bool CApplicationStackHelper::HasDiscParts() const

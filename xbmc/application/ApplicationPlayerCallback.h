@@ -53,8 +53,8 @@ bool UpdateDiscStackBookmark(CBookmark& bookmark,
                              const std::shared_ptr<CApplicationStackHelper>& stackHelper);
 
 /*!
- \brief Update the bookmark of a part closed by the player for the whole stack, of which all parts
- are timed.
+ \brief Update the bookmark of a part closed by the player for the whole stack. The part has a
+ time, or is a video file that starts where the known times end.
  \param bookmark The player's bookmark, relative to the part
  \param file The part closed
  \param stackHelper The stack being played
@@ -65,7 +65,8 @@ void UpdateTimedStackBookmark(CBookmark& bookmark,
 
 /*!
  \brief Check if a file is part of a disc stack with parts that have no time yet, so the stack's
- total time doesn't cover the whole stack.
+ total time doesn't cover the whole stack. A last video file that starts where the known times end
+ supplies its own length, so the stack doesn't count as partly timed when that file closes.
  \param file The part
  \param stackHelper The stack being played
  \return true if the stack is partly timed, false otherwise

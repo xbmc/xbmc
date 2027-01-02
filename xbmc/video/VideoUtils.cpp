@@ -452,6 +452,12 @@ std::optional<std::string> GetNextPartPlayerStateFromBookmark(const CBookmark& b
   return std::string{state};
 }
 
+static size_t GetStackPartCount(const std::string& path)
+{
+  std::vector<std::string> parts;
+  return XFILE::CStackDirectory::GetPaths(path, parts) ? parts.size() : 0;
+}
+
 std::optional<std::tuple<int64_t, unsigned int>> GetStackResumeOffsetAndPartNumber(
     const CFileItem& item)
 {
@@ -465,23 +471,28 @@ std::optional<std::tuple<int64_t, unsigned int>> GetStackResumeOffsetAndPartNumb
       {
         // Resumes within the part (time relative to it) or from its start
         const int64_t offset{GetNextPartPlayerStateFromBookmark(bookmark)
-                                 ? CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds)
+                                 ? CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)
                                  : 0};
         return std::make_optional(
             std::make_tuple(offset, static_cast<unsigned int>(*nextPart + 1)));
       }
 
-      int64_t offset{CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds)};
+      int64_t offset{CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)};
       unsigned int partNumber{1};
       std::vector<std::chrono::milliseconds> times;
-      if (LIBRARY::GetStackTimes(path, times))
+      if (LIBRARY::GetStackTimes(path, times) && !times.empty())
       {
+        // A disc stack can have timings for only the parts already played.
+        const auto partCount = GetStackPartCount(path);
+        if (times.size() == partCount)
+          offset = CUtil::ClampStackTimeMs(offset, times.back().count());
+
         // Look backwards through the parts to find the part we are in
         const auto index{std::ranges::distance(
             std::ranges::find_if(times | std::views::reverse, [offset](auto t)
                                  { return t <= std::chrono::milliseconds(offset); }),
             times.rend())};
-        if (index >= 0 && index < static_cast<int>(times.size()))
+        if (index >= 0 && index < static_cast<int>(partCount))
           partNumber = static_cast<unsigned int>(index + 1);
       }
       return std::make_optional(std::make_tuple(offset, partNumber));
@@ -506,7 +517,7 @@ int64_t GetStackPartResumeOffset(const CFileItem& item, unsigned int partNumber)
           return 0;
 
         return GetNextPartPlayerStateFromBookmark(bookmark)
-                   ? CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds)
+                   ? CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)
                    : 0;
       }
 
@@ -514,12 +525,14 @@ int64_t GetStackPartResumeOffset(const CFileItem& item, unsigned int partNumber)
       if (LIBRARY::GetStackTimes(path, times) && partNumber <= times.size())
       {
         offset = 0;
-        const int64_t offsetToCheck{CUtil::ConvertSecsToMilliSecs(bookmark.timeInSeconds)};
+        int64_t offsetToCheck{CUtil::ConvertSeekTimeToMs(bookmark.timeInSeconds)};
+        if (times.size() == GetStackPartCount(path))
+          offsetToCheck = CUtil::ClampStackTimeMs(offsetToCheck, times.back().count());
         const uint64_t partBegin{
             partNumber == 1 ? 0 : static_cast<uint64_t>(times[partNumber - 2].count())};
         const uint64_t partEnd{static_cast<uint64_t>(times[partNumber - 1].count())};
-        if (static_cast<uint64_t>(offsetToCheck) <= partEnd &&
-            static_cast<uint64_t>(offsetToCheck) > partBegin)
+        if (static_cast<uint64_t>(offsetToCheck) < partEnd &&
+            static_cast<uint64_t>(offsetToCheck) >= partBegin)
         {
           offset = offsetToCheck;
         }
@@ -563,7 +576,8 @@ ResumeInformation GetItemResumeInformation(const CFileItem& item)
 
   int64_t startOffset{0};
   int partNumber{0};
-  if (item.GetCurrentResumeTimeAndPartNumber(startOffset, partNumber) && startOffset > 0)
+  if (item.GetCurrentResumeTimeAndPartNumber(startOffset, partNumber) &&
+      item.GetCurrentResumeTime() > 0.0)
   {
     ResumeInformation resumeInfo;
     // Take a stack's part from its stack times (or next part bookmark) as the resume choice does
@@ -577,7 +591,7 @@ ResumeInformation GetItemResumeInformation(const CFileItem& item)
     }
     else
     {
-      resumeInfo.startOffset = CUtil::ConvertSecsToMilliSecs(startOffset);
+      resumeInfo.startOffset = CUtil::ConvertSeekTimeToMs(item.GetCurrentResumeTime());
       resumeInfo.partNumber = partNumber;
     }
     resumeInfo.isResumable = true;

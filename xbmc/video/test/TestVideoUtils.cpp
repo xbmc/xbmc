@@ -623,6 +623,16 @@ TEST(TestVideoUtils, StackPartResumeOffsetOfNextPartBookmark)
   EXPECT_EQ(VIDEO::UTILS::GetStackPartResumeOffset(item, 1), 0);
 }
 
+TEST(TestVideoUtils, ItemSavedInItsFirstSecondIsResumable)
+{
+  CFileItem item("/movies/Film.mkv", false);
+  item.GetVideoInfoTag()->SetResumePoint(0.75, 7200.0, "");
+
+  const VIDEO::UTILS::ResumeInformation info{VIDEO::UTILS::GetItemResumeInformation(item)};
+  EXPECT_TRUE(info.isResumable);
+  EXPECT_EQ(info.startOffset, 750);
+}
+
 TEST(TestVideoUtils, ItemResumeInformationOfNextPartBookmark)
 {
   CFileItem item(

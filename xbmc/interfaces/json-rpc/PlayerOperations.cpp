@@ -619,7 +619,7 @@ void HandleResumeOption(const CVariant& optionResume, CFileItem& item)
   else if (optionResume.isDouble())
     item.SetProperty(ITEM::PROPERTY::START_PERCENT, optionResume);
   else if (optionResume.isObject())
-    item.SetStartOffset(CUtil::ConvertSecsToMilliSecs(ParseTimeInSeconds(optionResume)));
+    item.SetStartOffset(CUtil::ConvertSeekTimeToMs(ParseTimeInSeconds(optionResume)));
 }
 } // unnamed namespace
 
