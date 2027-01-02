@@ -27,6 +27,7 @@ protected:
   bool OnClick(int iItem, const std::string &player = "") override;
   void UpdateButtons() override;
   void OnPrepareFileItems(CFileItemList& items) override;
+  std::vector<CBackgroundInfoLoader*> GetItemLoaders() override { return {&m_thumbLoader}; }
   bool Update(const std::string &strDirectory, bool updateFilterPath = true) override;
   void GetContextButtons(int itemNumber, CContextButtons &buttons) override;
   bool OnContextButton(int itemNumber, CONTEXT_BUTTON button) override;

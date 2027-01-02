@@ -70,6 +70,10 @@ protected:
   bool GetDirectory(const std::string &strDirectory, CFileItemList &items) override;
   virtual void OnRetrieveMusicInfo(CFileItemList& items);
   void OnPrepareFileItems(CFileItemList& items) override;
+  std::vector<CBackgroundInfoLoader*> GetItemLoaders() override
+  {
+    return {&m_musicInfoLoader, &m_thumbLoader};
+  }
   void OnRipCD();
   std::string GetStartFolder(const std::string &dir) override;
   void OnItemLoaded(CFileItem* pItem) override {}
