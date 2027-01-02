@@ -97,10 +97,10 @@ public:
   int GetHeight() const { return m_height; }
 
   /// @brief Set the image distance in meters.
-  void SetDistance(int distance) { m_distance = distance; }
+  void SetDistance(float distance) { m_distance = distance; }
 
   /// @brief Get mage distance in meters.
-  int GetDistance() const { return m_distance; }
+  float GetDistance() const { return m_distance; }
 
   /// @brief Set the image color type.
   ///
@@ -237,8 +237,8 @@ public:
     }
     else
     {
-      m_latitude_ref = 0.0f;
-      m_longitude_ref = 0.0f;
+      m_latitude_ref = ' ';
+      m_longitude_ref = ' ';
       for (int i = 0; i < 3; i++)
         latitude[i] = longitude[i] = 0.0f;
       m_altitude_ref = 0;
