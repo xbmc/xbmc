@@ -25,8 +25,8 @@
 #include "filesystem/AddonsPaths.h"
 #ifdef HAVE_LIBBLURAY
 #include "filesystem/BlurayDirectory.h"
-#include "filesystem/BlurayDiscCache.h"
 #endif
+#include "filesystem/DiscCache.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
 #include "guilib/GUIComponent.h"
@@ -1378,20 +1378,37 @@ bool CMediaManager::IsPlayingFromDrive(const std::string& translatedDevicePath)
     return false;
 
   // Played from the drive's device, or from wherever the OS mounted the disc
-  std::vector<std::string> roots{translatedDevicePath};
-#ifndef TARGET_WINDOWS
-  const std::vector<std::string> mountPoints{GetDiscMountPoints(translatedDevicePath)};
-  roots.insert(roots.end(), mountPoints.begin(), mountPoints.end());
-#endif
+  const std::vector<std::string> roots{GetDrivePaths(translatedDevicePath)};
 
   // A stack is played a part at a time, and the parts are what is on the disc
   const CFileItem& item{g_application.CurrentUnstackedItem()};
   return IsPathOnDrive(item.GetPath(), roots) || IsPathOnDrive(item.GetDynPath(), roots);
 }
 
+std::vector<std::string> CMediaManager::GetDrivePaths(const std::string& translatedDevicePath)
+{
+  std::vector<std::string> roots{translatedDevicePath};
+#ifndef TARGET_WINDOWS
+  const std::vector<std::string> mountPoints{GetDiscMountPoints(translatedDevicePath)};
+  roots.insert(roots.end(), mountPoints.begin(), mountPoints.end());
+#endif
+  return roots;
+}
+
+bool CMediaManager::IsOnDrive(const std::string& path)
+{
+#ifdef TARGET_WINDOWS
+  return URIUtils::IsDOSPath(path) && URIUtils::IsOnDVD(path);
+#else
+  const std::string drive{TranslateDevicePath("")};
+  return !drive.empty() && IsPathOnDrive(path, GetDrivePaths(drive));
+#endif
+}
+
 bool CMediaManager::IsPathOnDrive(std::string path, const std::vector<std::string>& roots)
 {
-  if (URIUtils::IsBlurayPath(path))
+  // A disc url names its disc, which is on the drive only if its file is
+  if (URIUtils::IsDiscUrl(path))
     path = URIUtils::GetDiscFile(path);
 
   // These name a drive, where no drive means the first one, or wrap a disc image that may be on one
@@ -1433,8 +1450,9 @@ std::vector<std::string> CMediaManager::GetDiscMountPoints(const std::string& tr
   std::vector<std::string> mountPoints;
   for (const auto& drive : drives)
   {
+    // macOS doesn't tell the device of a disc it has mounted
     if (drive.m_iDriveType == SourceType::OPTICAL_DISC && !drive.strPath.empty() &&
-        IsSameDevice(drive.strDevicePath, translatedDevicePath))
+        (drive.strDevicePath.empty() || IsSameDevice(drive.strDevicePath, translatedDevicePath)))
       mountPoints.push_back(drive.strPath);
   }
   return mountPoints;
@@ -1742,7 +1760,7 @@ UTILS::DISCS::DiscInfo CMediaManager::GetDiscInfo(const std::string& mediaPath)
   // Try finding VIDEO_TS/VIDEO_TS.IFO - this indicates a DVD disc is inserted
   std::string pathVideoTS = URIUtils::AddFileToFolder(mediaPath, "VIDEO_TS", "VIDEO_TS.IFO");
   // correct the filename if needed
-  if (StringUtils::StartsWith(mediaPath, "dvd://") ||
+  if ((StringUtils::StartsWith(mediaPath, "dvd://") && !URIUtils::IsDiscUrl(mediaPath)) ||
       StringUtils::StartsWith(mediaPath, "iso9660://"))
   {
     pathVideoTS = TranslateDevicePath("");
@@ -1776,9 +1794,9 @@ void CMediaManager::RemoveDiscInfo(const std::string& devicePath)
     m_mapDiscInfo.erase(strDevice);
   }
 
-#ifdef HAVE_LIBBLURAY
-  CServiceBroker::GetBlurayDiscCache()->ClearDisc(strDevice);
-#endif
+  // Gone while Kodi quits, when a disc can still be taken out
+  if (const auto cache{CServiceBroker::GetDiscCache()})
+    cache->ClearDisc(strDevice);
 }
 
 bool CMediaManager::playStubFile(const CFileItem& item)

@@ -1106,7 +1106,9 @@ double CDVDDemuxFFmpeg::ConvertTimestamp(int64_t pts, int den, int num)
   double starttime = 0.0;
 
   auto* menuInterface = m_pInput->GetIMenus();
-  if ((!menuInterface || menuInterface->GetSupportedMenuType() != MenuType::NATIVE) &&
+  // The timestamps of a DVD start over within a title, so its first isn't what they start from
+  if (!m_pInput->IsStreamType(DVDSTREAM_TYPE_DVD) &&
+      (!menuInterface || menuInterface->GetSupportedMenuType() != MenuType::NATIVE) &&
       m_pFormatContext->start_time != static_cast<int64_t>(AV_NOPTS_VALUE))
   {
     starttime = static_cast<double>(m_pFormatContext->start_time) / AV_TIME_BASE;

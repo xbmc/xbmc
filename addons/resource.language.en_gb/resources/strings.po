@@ -8496,19 +8496,15 @@ msgctxt "#14101"
 msgid "Processing"
 msgstr ""
 
-#. Name of a setting for Blu-ray playback mode
-#: system/settings/settings.xml
-msgctxt "#14102"
-msgid "Blu-ray playback mode"
-msgstr ""
+#empty string with id 14102
 
-#. Playback mode option for Blu-ray
+#. Playback mode option for DVDs and Blu-rays
 #: system/settings/settings.xml
 msgctxt "#14103"
 msgid "Play main movie"
 msgstr ""
 
-#. Playback mode option for Blu-ray
+#. Playback mode option for DVDs and Blu-rays
 #: system/settings/settings.xml
 msgctxt "#14104"
 msgid "Show simplified menu"
@@ -17105,12 +17101,7 @@ msgctxt "#25002"
 msgid "Select from all titles ..."
 msgstr ""
 
-#. A Blu-ray playback mode and a option in the simplified Blu-ray menu
-#: xbmc/filesystem/BlurayDirectory.cpp
-#: system/settings/settings.xml
-msgctxt "#25003"
-msgid "Show Blu-ray menu"
-msgstr ""
+#empty string with id 25003
 
 #: xbmc/filesystem/BlurayDirectory.cpp
 msgctxt "#25004"
@@ -17219,7 +17210,26 @@ msgctxt "#25023"
 msgid "used by extra"
 msgstr ""
 
-#empty strings from id 25024 to 29800
+#. Name of a setting for how DVDs and Blu-rays are played
+#: system/settings/settings.xml
+msgctxt "#25024"
+msgid "Disc playback mode"
+msgstr ""
+
+#. Description of setting #25024 "Disc playback mode". The names in brackets are those of its options (#25018, #14104, #25026 and #14103)
+#: system/settings/settings.xml
+msgctxt "#25025"
+msgid "Specifies how DVDs and Blu-rays should be opened.[CR][Automatic menu selection] Shows the simplified menu until a title has been chosen, which is played from then on.[CR][Show simplified menu] Always shows a list of the titles to choose from.[CR][Show disc menu] Shows the disc's own menu. Note: Some disc menus are not fully supported and may cause problems.[CR][Play main movie] Plays the main title, or that of the chosen episode, without a menu."
+msgstr ""
+
+#. A playback mode for DVDs and Blu-rays, and an option in the simplified menu of a disc
+#: xbmc/filesystem/DiscDirectoryHelper.cpp
+#: system/settings/settings.xml
+msgctxt "#25026"
+msgid "Show disc menu"
+msgstr ""
+
+#empty strings from id 25027 to 29800
 
 #: unused
 msgctxt "#29801"
@@ -23631,11 +23641,7 @@ msgctxt "#37030"
 msgid "Unlimited"
 msgstr ""
 
-#. Description of setting #14102 Blu-ray playback mode
-#: system/settings/settings.xml
-msgctxt "#37031"
-msgid "Specifies how Blu-rays should be opened / played back. Note: Some disc menus are not fully supported and may cause problems."
-msgstr ""
+#empty string with id 37031
 
 #. Title of accessibility menu group
 #: system/settings/settings.xml
@@ -24948,11 +24954,7 @@ msgctxt "#39125"
 msgid "Enable tag reading in file view"
 msgstr ""
 
-#. Label for component level debug logging setting
-#: xbmc/utils/log.cpp
-msgctxt "#39126"
-msgid "Verbose logging for the [B]Bluray[/B] component"
-msgstr ""
+#empty string with id 39126
 
 #: system/settings/settings.xml
 msgctxt "#39127"
@@ -25020,7 +25022,11 @@ msgctxt "#39138"
 msgid "The amount of artwork automatically selected - [Maximum] all local images and remote art; [Basic] save space on limited devices or when using a simple skin; [Custom] configured by user for detailed control; [None] no art"
 msgstr ""
 
-#empty string with id 39139
+#. Label for component level debug logging setting
+#: xbmc/utils/log.cpp
+msgctxt "#39139"
+msgid "Verbose logging for the [B]Bluray and DVD[/B] component"
+msgstr ""
 
 #. Value of setting with label #39137 "Artwork level"
 #: system/settings/settings.xml

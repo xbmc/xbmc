@@ -14,14 +14,18 @@
 #if defined(HAVE_LIBBLURAY)
 #include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h"
 #endif
+#include "cores/VideoPlayer/DVDInputStreams/DVDInputStreamNavigator.h"
 #include "cores/VideoPlayer/DVDOverlayContainer.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/VideoPlayer.h"
 #include "filesystem/File.h"
+#include "filesystem/dvd/IFOReader.h"
 #include "interfaces/AnnouncementEvents.h"
 #include "interfaces/AnnouncementManager.h"
 #include "jobs/JobManager.h"
+#include "language/Language.h"
 #include "language/LanguageTag.h"
+#include "media/MediaType.h"
 #include "messaging/ApplicationMessenger.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
@@ -32,6 +36,7 @@
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
+#include "video/VideoInfoTag.h"
 
 #include <cmath>
 #include <memory>
@@ -42,6 +47,7 @@
 #include <thread>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -153,12 +159,37 @@ public:
     s.source = source;
     m_SelectionStreams.m_Streams.emplace_back(s);
   }
+  void AddDVDStream(StreamType type, const char* language, StreamFlags flags = FLAG_NONE)
+  {
+    SelectionStream s;
+    s.type = type;
+    s.type_index = m_SelectionStreams.CountType(type);
+    s.id = s.type_index;
+    s.source = STREAM_SOURCE_NAV;
+    s.language = KODI::LANGUAGE::CLanguageTag::Parse(language);
+    s.flags = flags;
+    m_SelectionStreams.m_Streams.emplace_back(s);
+  }
+  void InvokeOpenDefaultStreams() { OpenDefaultStreams(); }
+  int InvokeAddSubtitleFile(const std::string& path) { return AddSubtitleFile(path); }
+  void InvokeUpdateContent()
+  {
+    UpdateContent();
+    UpdateContentState();
+  }
+  void SetStateTime(double time, double timeMax = 0.0)
+  {
+    m_State.time = time;
+    m_State.timeMax = timeMax;
+  }
+  double GetStateTime() const { return m_State.time; }
   void SetCurrentSubtitle(int id, int source)
   {
     m_CurrentSubtitle.id = id;
     m_CurrentSubtitle.source = source;
     m_CurrentSubtitle.demuxerId = -1;
   }
+  int GetCurrentSubtitleId() const { return m_CurrentSubtitle.id; }
   void InvokeUpdateContentState() { UpdateContentState(); }
   void InvokeForgetSubtitleSelection() { ForgetSubtitleSelection(); }
   void SetHasVideo(bool hasVideo) { m_HasVideo = hasVideo; }
@@ -183,9 +214,8 @@ public:
   }
 
   //! Whether settings are kept for \p item as it closes
-  bool InvokeUpdateClosingItem(CFileItem& item)
+  bool InvokeUpdateClosingItem(CFileItem& item, bool closed = true)
   {
-    bool closed{true};
     return UpdateClosingItem(item, closed);
   }
 
@@ -1012,7 +1042,7 @@ TEST_F(TestVideoPlayer, ADiscClosedByOpeningAnotherFileIsSavedAsTheTitleItPlayed
   CClosedFileCallback callback;
   CTestVideoPlayer player(callback);
   CFileItem item{disc, false};
-  item.SetDynPath(URIUtils::GetBlurayMenuPath(disc));
+  item.SetDynPath(URIUtils::GetDiscMenuPath(disc));
   player.SetItem(item);
   player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, title));
 
@@ -1042,6 +1072,22 @@ TEST_F(TestVideoPlayer, ABlurayPlaylistClosedInPlaceIsSavedAsOpened)
   EXPECT_EQ(playlist, callback.m_settingsFor);
 }
 
+// A DVD's title may open no subtitle of its own, so that of the video before it would stay open
+TEST_F(TestVideoPlayer, ASubtitleIsClosedWhenAnotherItemOpensInPlace)
+{
+  CClosedFileCallback callback;
+  CTestVideoPlayer player(callback);
+  const CFileItem item{"/movies/Film/Film.mkv", false};
+  player.SetItem(item);
+  player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, ""));
+  player.SetCurrentSubtitle(3, STREAM_SOURCE_DEMUX_SUB);
+
+  player.InvokeOpenFileInPlace(CFileItem{"dvd://%2fmovies%2fFilm%2f/title/04", false});
+
+  ASSERT_TRUE(callback.m_closedEvent.Wait(5s));
+  EXPECT_EQ(-1, player.GetCurrentSubtitleId());
+}
+
 // What a disc's menu would play isn't known, so no settings are kept for a disc closed in it
 TEST_F(TestVideoPlayer, NoSettingsAreSavedForADiscClosedBeforeATitlePlayed)
 {
@@ -1049,7 +1095,7 @@ TEST_F(TestVideoPlayer, NoSettingsAreSavedForADiscClosedBeforeATitlePlayed)
   CClosedFileCallback callback;
   CTestVideoPlayer player(callback);
   CFileItem item{disc, false};
-  item.SetDynPath(URIUtils::GetBlurayMenuPath(disc));
+  item.SetDynPath(URIUtils::GetDiscMenuPath(disc));
   player.SetItem(item);
   player.SetInputStream(std::make_shared<CTestDiscInputStream>(item, ""));
 
@@ -1088,6 +1134,357 @@ TEST_F(TestVideoPlayer, ADvdClosedBeforeALongTitlePlayedKeepsItsSettings)
 
   CFileItem closing{item};
   EXPECT_TRUE(player.InvokeUpdateClosingItem(closing));
+}
+
+namespace
+{
+//! A disc of half an hour, a length that only the input stream knows
+class CTestTimedInputStream : public CTestInputStream, public CDVDInputStream::IDisplayTime
+{
+public:
+  using CTestInputStream::CTestInputStream;
+  CDVDInputStream::IDisplayTime* GetIDisplayTime() override { return this; }
+  int GetTotalTime() override { return 1800000; }
+  int GetTime() override { return 0; }
+};
+
+class CTestChapterDemux : public CTestDemux
+{
+public:
+  explicit CTestChapterDemux(std::vector<std::chrono::milliseconds> chapters)
+    : m_chapters(std::move(chapters))
+  {
+  }
+  int GetChapterCount() override { return static_cast<int>(m_chapters.size()); }
+  std::chrono::milliseconds GetChapterPos(int chapter) override { return m_chapters[chapter - 1]; }
+
+private:
+  std::vector<std::chrono::milliseconds> m_chapters;
+};
+} // namespace
+
+// Such as an episode of several in a title, followed by the others
+TEST_F(TestVideoPlayer, TheLastChapterOfADiscIsCutWithTheRestOfIt)
+{
+  struct Case
+  {
+    std::string cut;
+    std::vector<std::chrono::milliseconds> chapters;
+    int left;
+  };
+  const std::vector<Case> cases{
+      {"600 1800 0\n", {0min, 10min, 20min}, 1},
+      // Playback ends at a cut that stops just before the end
+      {"600 1799.99 0\n", {0min, 10min, 20min}, 1},
+      {"600 1799 0\n", {0min, 10min, 20min}, 2},
+      // A chapter that starts where the disc ends holds nothing
+      {"600 1800 0\n", {0min, 10min, 20min, 30min}, 1},
+      {"600 1799.99 0\n", {0min, 10min, 20min, 30min}, 1},
+      {"600 1200 0\n", {0min, 10min, 20min}, 2},
+  };
+
+  for (const auto& [cut, chapters, left] : cases)
+  {
+    SCOPED_TRACE(cut + std::to_string(chapters.size()));
+    XFILE::CFile* cuts{XBMC_CREATETEMPFILE(".edl")};
+    ASSERT_NE(nullptr, cuts);
+    EXPECT_EQ(static_cast<ssize_t>(cut.size()), cuts->Write(cut.data(), cut.size()));
+    cuts->Close();
+    CFileItem item{URIUtils::GetBlurayPlaylistPath("/movies/Film/Film.iso", 800), false};
+    item.SetProperty("edlpath", XBMC_TEMPFILEPATH(cuts));
+
+    CTestPlayerCallback callback;
+    CTestVideoPlayer player(callback);
+    player.SetItem(item);
+    player.SetInputStream(std::make_shared<CTestTimedInputStream>(DVDSTREAM_TYPE_FILE, item));
+    player.SetDemuxer(std::make_unique<CTestChapterDemux>(chapters));
+    ASSERT_TRUE(player.ReadEdits(item));
+    player.InvokeUpdatePlayState();
+
+    EXPECT_EQ(left, player.GetChapterCount());
+    EXPECT_TRUE(XBMC_DELETETEMPFILE(cuts));
+  }
+}
+
+namespace
+{
+//! A DVD's title opened on its own, which records the streams chosen and lacks one of its audio
+class CTestDVDTitle : public CDVDInputStreamNavigator
+{
+public:
+  explicit CTestDVDTitle(int missingAudio = -1)
+    : CDVDInputStreamNavigator(nullptr, CFileItem{"dvd://%2fmovies%2fFilm%2f/title/04", false}),
+      m_missingAudio(missingAudio)
+  {
+    m_title.emplace(OpenedTitle{.number = 4,
+                                .follower = {1, {1}},
+                                .titleSet = {},
+                                .timeline = {XFILE::DVD::TitleSet{}, XFILE::DVD::Title{}}});
+  }
+  bool SetActiveAudioStream(int id) override
+  {
+    if (id == m_missingAudio)
+      return false;
+    m_audio = id;
+    return true;
+  }
+  bool SetActiveSubtitleStream(int id) override
+  {
+    m_subtitle = id;
+    return true;
+  }
+  void EnableSubtitleStream(bool enable) override { m_subtitleOn = enable; }
+
+  int m_audio{-1};
+  int m_subtitle{-1};
+  std::optional<bool> m_subtitleOn;
+
+private:
+  int m_missingAudio;
+};
+
+class TestVideoPlayerDVDTitle : public TestVideoPlayer
+{
+protected:
+  void SetUp() override
+  {
+    m_player.AddDVDStream(StreamType::AUDIO, "fr");
+    m_player.AddDVDStream(StreamType::AUDIO, "en");
+    m_player.AddDVDStream(StreamType::AUDIO, "en");
+    m_player.AddDVDStream(StreamType::SUBTITLE, "fr");
+    m_player.AddDVDStream(StreamType::SUBTITLE, "en");
+  }
+  void TearDown() override { SetLanguages("mediadefault", "forced_only"); }
+
+  static void SetLanguages(const char* audio, const char* subtitle)
+  {
+    KODI::LANGUAGE::CLanguage::GetInstance().SetAudio(audio);
+    KODI::LANGUAGE::CLanguage::GetInstance().SetSubtitle(subtitle);
+  }
+  void Open(const std::shared_ptr<CTestDVDTitle>& title)
+  {
+    m_player.SetInputStream(title);
+    m_player.InvokeOpenDefaultStreams();
+  }
+
+  CTestPlayerCallback m_callback;
+  CTestVideoPlayer m_player{m_callback};
+};
+} // namespace
+
+TEST_F(TestVideoPlayerDVDTitle, StreamsAreChosenByTheLanguageSettings)
+{
+  SetLanguages("en", "fr");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+
+  EXPECT_EQ(1, title->m_audio);
+  EXPECT_EQ(0, title->m_subtitle);
+  EXPECT_EQ(true, title->m_subtitleOn);
+}
+
+// Subtitles show by default, which is for the settings to narrow
+TEST_F(TestVideoPlayerDVDTitle, SubtitlesNotWantedAreHidden)
+{
+  for (const char* subtitle : {"forced_only", "none"})
+  {
+    SCOPED_TRACE(subtitle);
+    SetLanguages("en", subtitle);
+    const auto title{std::make_shared<CTestDVDTitle>()};
+    Open(title);
+
+    EXPECT_EQ(1, title->m_audio);
+    EXPECT_EQ(false, title->m_subtitleOn);
+  }
+}
+
+TEST_F(TestVideoPlayerDVDTitle, AForcedSubtitleIsShownWhenOnlyThoseAreWanted)
+{
+  m_player.AddDVDStream(StreamType::SUBTITLE, "en", FLAG_FORCED);
+  SetLanguages("en", "forced_only");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+
+  EXPECT_EQ(2, title->m_subtitle);
+  EXPECT_EQ(true, title->m_subtitleOn);
+}
+
+TEST_F(TestVideoPlayerDVDTitle, StreamsChosenBeforeAreKept)
+{
+  SetLanguages("en", "forced_only");
+  CVideoSettings settings{m_player.GetVideoSettings()};
+  settings.m_isDefaultVideoSettings = false;
+  settings.m_AudioStream = 0;
+  settings.m_SubtitleStream = 1;
+  settings.m_SubtitleOn = true;
+  m_player.SetVideoSettings(settings);
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+
+  EXPECT_EQ(0, title->m_audio);
+  EXPECT_EQ(1, title->m_subtitle);
+  EXPECT_EQ(true, title->m_subtitleOn);
+}
+
+// A disc lists the streams of all the titles that share its files
+TEST_F(TestVideoPlayerDVDTitle, AStreamTheTitleLacksIsPassedOver)
+{
+  SetLanguages("en", "none");
+  const auto title{std::make_shared<CTestDVDTitle>(1)};
+  Open(title);
+
+  EXPECT_EQ(2, title->m_audio);
+}
+
+// The five minutes a title must last to be taken for the main one are for those a menu plays
+TEST_F(TestVideoPlayerDVDTitle, AShortTitleKeepsWhereItWasLeft)
+{
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  m_player.SetInputStream(title);
+  m_player.SetStateTime(50000.0, 90000.0);
+
+  const std::string path{"dvd://%2fmovies%2fFilm%2f/title/04"};
+  CFileItem closing{path, false};
+  EXPECT_TRUE(m_player.InvokeUpdateClosingItem(closing));
+  EXPECT_EQ(50000.0, m_player.GetStateTime());
+  EXPECT_EQ(path, closing.GetDynPath());
+}
+
+// As for a Blu-ray, a trailer picked from a movie's disc doesn't make the movie watched. It is saved
+// as the movie's file, so the movie plays it from then on.
+TEST_F(TestVideoPlayerDVDTitle, AShortTitleOfAMovieIsNotItsMainTitle)
+{
+  const std::string path{"dvd://%2fmovies%2fFilm%2f/title/04"};
+  CFileItem picked{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO", false};
+  picked.SetDynPath(path);
+  picked.SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH, picked.GetPath());
+  CFileItem movie{path, false};
+  movie.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+  CFileItem episode{path, false};
+  episode.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::EPISODE);
+
+  constexpr double SHORT{90000.0};
+  constexpr double LONG{5400000.0};
+  const auto timeKept{[this](CFileItem item, double timeMax)
+                      {
+                        m_player.SetInputStream(std::make_shared<CTestDVDTitle>());
+                        m_player.SetStateTime(timeMax, timeMax);
+                        EXPECT_TRUE(m_player.InvokeUpdateClosingItem(item));
+                        return m_player.GetStateTime();
+                      }};
+  EXPECT_EQ(0.0, timeKept(picked, SHORT));
+  EXPECT_EQ(0.0, timeKept(movie, SHORT));
+  EXPECT_EQ(SHORT, timeKept(episode, SHORT));
+  EXPECT_EQ(LONG, timeKept(picked, LONG));
+  EXPECT_EQ(LONG, timeKept(movie, LONG));
+}
+
+// A stack goes on to its next part, or is watched, once a part of it has ended
+TEST_F(TestVideoPlayerDVDTitle, ATitleStoppedIsNotTakenForOneThatEnded)
+{
+  m_player.SetInputStream(std::make_shared<CTestDVDTitle>());
+  m_player.SetStateTime(2000000.0, 5400000.0);
+  const auto stoppedBeforeEnd{
+      [this](bool closed)
+      {
+        CFileItem item{"dvd://%2fmovies%2fFilm%2f/title/04", false};
+        EXPECT_TRUE(m_player.InvokeUpdateClosingItem(item, closed));
+        return item.GetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END).asBoolean(false);
+      }};
+  EXPECT_TRUE(stoppedBeforeEnd(true));
+  EXPECT_FALSE(stoppedBeforeEnd(false));
+}
+
+namespace
+{
+class TestVideoPlayerDVDTitleSubtitleFile : public TestVideoPlayerDVDTitle
+{
+protected:
+  void SetUp() override
+  {
+    m_file = XBMC_CREATETEMPFILE(".en.srt");
+    ASSERT_NE(nullptr, m_file);
+    const std::string text{"1\n00:00:01,000 --> 00:00:02,000\nText\n\n"};
+    EXPECT_EQ(static_cast<ssize_t>(text.size()), m_file->Write(text.data(), text.size()));
+    m_file->Close();
+    // Found as the disc is opened, so before its streams are known
+    m_index = m_player.InvokeAddSubtitleFile(XBMC_TEMPFILEPATH(m_file));
+    TestVideoPlayerDVDTitle::SetUp();
+  }
+  void TearDown() override
+  {
+    TestVideoPlayerDVDTitle::TearDown();
+    EXPECT_TRUE(XBMC_DELETETEMPFILE(m_file));
+  }
+
+  XFILE::CFile* m_file{nullptr};
+  int m_index{-1};
+};
+} // namespace
+
+TEST_F(TestVideoPlayerDVDTitleSubtitleFile, IsChosenBeforeTheDiscsOwn)
+{
+  SetLanguages("en", "en");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+  m_player.InvokeUpdateContent();
+
+  EXPECT_EQ(m_index, m_player.GetSubtitle());
+  EXPECT_EQ(-1, title->m_subtitle);
+  EXPECT_EQ(true, title->m_subtitleOn);
+  EXPECT_TRUE(m_player.GetSubtitleVisible());
+}
+
+// The disc's streams are reported at each seek, and one that has no subtitles has them hidden. One
+// that has some may hide them as well.
+TEST_F(TestVideoPlayerDVDTitleSubtitleFile, IsNotHiddenByTheDisc)
+{
+  SetLanguages("en", "en");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+  m_player.InvokeUpdateContent();
+
+  for (const int stream : {-1, 0x80})
+  {
+    SCOPED_TRACE(stream);
+    dvdnav_spu_stream_change_event_t hidden{};
+    hidden.physical_wide = stream;
+    m_player.OnDiscNavResult(&hidden, DVDNAV_SPU_STREAM_CHANGE);
+    EXPECT_EQ(true, title->m_subtitleOn);
+    EXPECT_TRUE(m_player.GetSubtitleVisible());
+  }
+}
+
+TEST_F(TestVideoPlayerDVDTitle, TheDiscHidesItsOwnSubtitles)
+{
+  SetLanguages("en", "en");
+  const auto title{std::make_shared<CTestDVDTitle>()};
+  Open(title);
+  ASSERT_EQ(true, title->m_subtitleOn);
+
+  dvdnav_spu_stream_change_event_t hidden{};
+  hidden.physical_wide = 0x80;
+  m_player.OnDiscNavResult(&hidden, DVDNAV_SPU_STREAM_CHANGE);
+  EXPECT_EQ(false, title->m_subtitleOn);
+}
+
+// Whereas a disc opened by its file keeps its state there
+TEST(TestDVDPlayedThroughItsMenu, OneOpenedByItsUrlIsSavedAsTheTitlePlayed)
+{
+  const std::string disc{"dvd://%2fmovies%2fFilm%2f/"};
+  const std::string file{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO"};
+  for (const auto& [opened, saved] : {std::pair{disc + "menu", disc + "title/03"}, {file, file}})
+  {
+    SCOPED_TRACE(opened);
+    std::vector<CDVDInputStream::PlaylistInformation> played{
+        {.playlist = 3, .duration = 90min, .watchedTime = 10min, .details = {}}};
+    CFileItem item{opened, false};
+    bool closed{true};
+    EXPECT_EQ(CDVDInputStream::UpdateState::NONE,
+              CDVDInputStream::UpdateItemFromPlaylistDetails(DVDSTREAM_TYPE_DVD, played, item,
+                                                             600000.0, closed));
+    EXPECT_EQ(saved, item.GetDynPath());
+  }
 }
 
 namespace

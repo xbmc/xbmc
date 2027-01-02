@@ -496,18 +496,18 @@ std::shared_ptr<CDNSNameCache> CServiceBroker::GetDNSNameCache()
   return g_serviceBroker.m_dnsNameCache;
 }
 
-void CServiceBroker::RegisterBlurayDiscCache(const std::shared_ptr<XFILE::CBlurayDiscCache>& cache)
+void CServiceBroker::RegisterDiscCache(const std::shared_ptr<XFILE::CDiscCache>& cache)
 {
-  g_serviceBroker.m_blurayDiscCache = cache;
+  g_serviceBroker.m_discCache = cache;
 }
 
-void CServiceBroker::UnregisterBlurayDiscCache()
+void CServiceBroker::UnregisterDiscCache()
 {
-  g_serviceBroker.m_blurayDiscCache.reset();
+  g_serviceBroker.m_discCache.reset();
 }
 
-std::shared_ptr<XFILE::CBlurayDiscCache> CServiceBroker::GetBlurayDiscCache()
+std::shared_ptr<XFILE::CDiscCache> CServiceBroker::GetDiscCache()
 {
-  return g_serviceBroker.m_blurayDiscCache;
+  return g_serviceBroker.m_discCache;
 }
 

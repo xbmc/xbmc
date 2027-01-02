@@ -30,8 +30,10 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
+#include "storage/MediaManager.h"
 #include "utils/ArtUtils.h"
 #include "utils/Digest.h"
+#include "utils/DiscsUtils.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/FileUtils.h"
 #include "utils/ItemProperties.h"
@@ -82,7 +84,7 @@ std::string FindTrailer(const CFileItem& item,
     strFile = URIUtils::AddFileToFolder(strParent, URIUtils::GetFileName(item.GetPath()));
   }
 
-  if (URIUtils::IsBlurayPath(strFile))
+  if (URIUtils::IsDiscUrl(strFile))
     strFile = URIUtils::GetDiscFile(strFile);
 
   // A disc folder rip's trailer is beside BDMV/VIDEO_TS, named after the movie as its subtitles
@@ -725,6 +727,27 @@ std::string FindEditionInName(const std::string& name, const std::vector<std::st
   return match;
 }
 
+bool IsUnresolvedDisc(const CFileItem& item)
+{
+  const std::string path{item.GetDynPath()};
+  if (URIUtils::IsDiscUrl(path))
+    return false;
+
+#ifdef HAS_OPTICAL_DRIVE
+  //! @todo Store what is played of a DVD in a drive by the disc. Its titles would be stored by the
+  //! drive's path, which all discs share, so it is still played as a whole.
+  if (URIUtils::IsDVDFile(path) && CServiceBroker::GetMediaManager().IsOnDrive(path))
+    return false;
+#endif
+
+  return !::UTILS::DISCS::GetDiscUrl(path).empty();
+}
+
+bool IsOnDiscWithTitles(const CFileItem& item)
+{
+  return URIUtils::IsDiscUrl(item.GetDynPath()) || IsUnresolvedDisc(item);
+}
+
 bool CanSaveDiscPlaylist(const CFileItem& item)
 {
   if (!item.HasVideoInfoTag())
@@ -762,7 +785,7 @@ bool IsDiscMenuPlayable(const CFileItem& item, const std::string& player)
   {
     // The rules that choose the player can go by the path and the stream details
     CFileItem menuItem{item};
-    menuItem.SetDynPath(URIUtils::GetBlurayMenuPath(item.GetDynPath()));
+    menuItem.SetDynPath(URIUtils::GetDiscMenuPath(::UTILS::DISCS::GetDiscUrl(item.GetDynPath())));
     DropStreamDetailsForDiscMenu(menuItem);
     menuPlayer = players.GetDefaultPlayer(menuItem);
   }
@@ -833,7 +856,7 @@ bool SaveDiscPlaylist(CFileItem& item)
 bool FlagMainTitleToSave(CFileItem& item, const std::string& pathBeforePick)
 {
   // An item already stored as a playlist keeps it, as the user may have chosen it
-  if (URIUtils::IsBlurayPath(pathBeforePick) || !URIUtils::IsBlurayPath(item.GetDynPath()) ||
+  if (URIUtils::IsDiscUrl(pathBeforePick) || !URIUtils::IsDiscUrl(item.GetDynPath()) ||
       !CanSaveDiscPlaylist(item))
     return false;
 

@@ -449,13 +449,13 @@ bool CDVDFileInfo::CanExtract(const CFileItem& fileItem)
     return false;
 
   // mostly can't extract from discs and files from discs.
-  if (URIUtils::IsBlurayPath(fileItem.GetPath()) || VIDEO::IsBDFile(fileItem) || fileItem.IsDVD() ||
+  if (URIUtils::IsDiscUrl(fileItem.GetPath()) || VIDEO::IsBDFile(fileItem) || fileItem.IsDVD() ||
       fileItem.IsDiscImage() || VIDEO::IsDVDFile(fileItem, false, true))
     return false;
 
-  // A resolved disc item keeps the disc file in its path while its dynpath is the bluray://
-  // playlist, so the checks above (which look at one or the other) can miss it
-  if (URIUtils::IsBlurayPath(fileItem.GetDynPath()) ||
+  // A resolved disc item keeps the disc file in its path while its dynpath is the disc url of
+  // its title, so the checks above (which look at one or the other) can miss it
+  if (URIUtils::IsDiscUrl(fileItem.GetDynPath()) ||
       URIUtils::IsOpticalMediaFile(fileItem.GetPath()) || URIUtils::IsDiscImage(fileItem.GetPath()))
     return false;
 

@@ -325,7 +325,7 @@ void CURL::Parse(std::string strURL1)
   if (IsProtocol("rss") || IsProtocol("rsss") || IsProtocol("rar") || IsProtocol("apk") ||
       IsProtocol("xbt") || IsProtocol("zip") || IsProtocol("addons") || IsProtocol("image") ||
       IsProtocol("videodb") || IsProtocol("musicdb") || IsProtocol("androidapp") ||
-      IsProtocol("pvr") || IsProtocol("bluray") || IsProtocol("episodes"))
+      IsProtocol("pvr") || IsProtocol("bluray") || IsProtocol("episodes") || IsProtocol("dvd"))
     sep = "?";
   else if (IsProtocolEqual(strProtocol2, "http") || IsProtocolEqual(strProtocol2, "https") ||
            IsProtocolEqual(strProtocol2, "plugin") || IsProtocolEqual(strProtocol2, "rtsp"))
@@ -971,6 +971,12 @@ bool CURL::IsBlurayPath() const
   return IsProtocol("bluray");
 }
 
+bool CURL::IsDiscUrl() const
+{
+  // A dvd:// url with no disc in its host, or with 1, names the first drive
+  return IsBlurayPath() || (IsProtocol("dvd") && !m_strHostName.empty() && m_strHostName != "1");
+}
+
 bool CURL::IsAndroidApp() const
 {
   return IsProtocol("androidapp");
@@ -1027,7 +1033,7 @@ bool CURL::IsPicture() const
 
 bool CURL::HasParentInHostname() const
 {
-  return IsProtocol("zip") || IsProtocol("apk") || IsProtocol("bluray") || IsProtocol("udf") ||
+  return IsProtocol("zip") || IsProtocol("apk") || IsDiscUrl() || IsProtocol("udf") ||
          IsProtocol("iso9660") || IsProtocol("xbt") || IsProtocol("rar") || IsProtocol("archive") ||
          (CServiceBroker::IsAddonInterfaceUp() &&
           CServiceBroker::GetFileExtensionProvider().EncodedHostName(GetProtocol()));

@@ -206,7 +206,7 @@ bool CVideoGUIInfo::GetLabel(std::string& value,
         value = tag->m_strFileNameAndPath;
         if (value.empty())
           value = item->GetPath();
-        if (info.GetInfo() == PLAYER_FILENAME && URIUtils::IsBlurayPath(value))
+        if (info.GetInfo() == PLAYER_FILENAME && URIUtils::IsDiscUrl(value))
           value = URIUtils::GetDiscFile(value);
         value = GUIINFO::GetFileInfoLabelValueFromPath(info.GetInfo(), value);
         return true;
@@ -612,8 +612,8 @@ bool CVideoGUIInfo::GetLabel(std::string& value,
         if (VIDEO::IsVideoDb(*item))
         {
           const std::string& file{tag->m_strFileNameAndPath};
-          value = URIUtils::GetFileName(URIUtils::IsBlurayPath(file) ? URIUtils::GetDiscFile(file)
-                                                                     : file);
+          value =
+              URIUtils::GetFileName(URIUtils::IsDiscUrl(file) ? URIUtils::GetDiscFile(file) : file);
         }
         else if (
             item->HasMusicInfoTag()) // special handling for music videos, which have both a videotag and a musictag

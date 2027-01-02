@@ -665,10 +665,48 @@ void PickPlaylist(CFileItem& item, const std::string& playlist)
 }
 } // namespace
 
+TEST(TestVideoUtils, IsUnresolvedDisc)
+{
+  const auto isUnresolved{[](const std::string& path)
+                          { return VIDEO::UTILS::IsUnresolvedDisc(CFileItem{path, false}); }};
+  const std::string testData{XBMC_REF_FILE_PATH("xbmc/video/test/testdata/")};
+  const std::string bdmv{"/movies/Film/BDMV/index.bdmv"};
+  const std::string dvd{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO"};
+  EXPECT_TRUE(isUnresolved(bdmv));
+  EXPECT_TRUE(isUnresolved(dvd));
+  EXPECT_TRUE(isUnresolved(testData + "moviestack_blurayiso/Movie_(2001)/Movie_(2001)_part1.iso"));
+  EXPECT_TRUE(isUnresolved(testData + "moviestack_dvdiso/Movie_(2001)/Movie_(2001)_dvd1.iso"));
+
+  for (const std::string& path :
+       {URIUtils::GetDiscTitlePath(bdmv, 800), URIUtils::GetDiscTitlePath(dvd, 2),
+        URIUtils::GetDiscMenuPath(dvd),
+        // No url could name the titles of these
+        std::string{"/movies/Film/VIDEO_TS.IFO"}, std::string{"/movies/Film/VIDEO_TS/VTS_01_0.IFO"},
+        // The parts of a stack are discs, but not the stack
+        "stack://" + dvd + " , /movies/Film2/VIDEO_TS/VIDEO_TS.IFO",
+        std::string{"/movies/Film.mkv"}})
+    EXPECT_FALSE(isUnresolved(path)) << path;
+}
+
+TEST(TestVideoUtils, IsOnDiscWithTitles)
+{
+  const auto isOnDisc{[](const std::string& path)
+                      { return VIDEO::UTILS::IsOnDiscWithTitles(CFileItem{path, false}); }};
+  for (const std::string disc :
+       {"/movies/Film/BDMV/index.bdmv", "/movies/Film/VIDEO_TS/VIDEO_TS.IFO"})
+  {
+    EXPECT_TRUE(isOnDisc(disc));
+    EXPECT_TRUE(isOnDisc(URIUtils::GetDiscTitlePath(disc, 2)));
+  }
+  EXPECT_FALSE(isOnDisc("/movies/Film/VIDEO_TS.IFO"));
+  EXPECT_FALSE(isOnDisc("/movies/Film.mkv"));
+}
+
 TEST(TestVideoUtils, FlagMainTitleToSave)
 {
   const std::string image{"/movies/Film (2015)/Film.iso"};
   const std::string bdmv{"/movies/Film (2015)/BDMV/index.bdmv"};
+  const std::string dvd{"/movies/Film (2015)/VIDEO_TS/VIDEO_TS.IFO"};
   const struct
   {
     std::string before;
@@ -677,8 +715,10 @@ TEST(TestVideoUtils, FlagMainTitleToSave)
   } cases[]{
       {image, true, true},
       {bdmv, true, true},
+      {dvd, true, true},
       // Already a playlist, maybe one the user chose, which the main title must not replace
       {URIUtils::GetBlurayPlaylistPath(image, 801), true, false},
+      {URIUtils::GetDiscTitlePath(dvd, 2), true, false},
       // Not in the library (Videos > Files), or a part of a stack, which
       // CApplicationStackHelper::InitializeStack() gives a blank tag. The stack's own file must not
       // be replaced by the playlist of one of its parts.
@@ -696,7 +736,7 @@ TEST(TestVideoUtils, FlagMainTitleToSave)
       tag->m_iDbId = 1;
       tag->m_iFileId = 1;
     }
-    PickPlaylist(item, URIUtils::GetBlurayPlaylistPath(c.before, 800));
+    PickPlaylist(item, URIUtils::GetDiscTitlePath(c.before, 8));
 
     EXPECT_EQ(c.flagged, VIDEO::UTILS::FlagMainTitleToSave(item, c.before));
     EXPECT_EQ(c.flagged, item.HasProperty(ITEM::PROPERTY::NEW_PLAYLIST_PATH));
@@ -817,6 +857,24 @@ TEST_F(TestDiscMainTitleSave, AMovieKeepsTheResumePointOfItsMainTitle)
 
   const CFileItem relisted{Listed(VideoDbContentType::MOVIES, m_idMovie)};
   EXPECT_EQ(Playlist(), relisted.GetVideoInfoTag()->m_strFileNameAndPath);
+  EXPECT_EQ(664.0, relisted.GetVideoInfoTag()->GetResumePoint().timeInSeconds);
+}
+
+TEST_F(TestDiscMainTitleSave, AMovieOnADvdMovesToTheTitlePlayed)
+{
+  m_image = URIUtils::AddFileToFolder(URIUtils::GetDirectory(m_image), "VIDEO_TS", "VIDEO_TS.IFO");
+  ASSERT_GT(AddMovie(), 0);
+  // As closed when its title was played through the disc's menu, which isn't picked or flagged
+  CFileItem item{Listed(VideoDbContentType::MOVIES, m_idMovie)};
+  item.SetDynPath(URIUtils::GetDiscTitlePath(m_image, 2));
+  CBookmark bookmark;
+  bookmark.timeInSeconds = 664.0;
+  bookmark.totalTimeInSeconds = 5208.0;
+  CSaveFileState::DoWork(item, bookmark, false);
+
+  const CFileItem relisted{Listed(VideoDbContentType::MOVIES, m_idMovie)};
+  EXPECT_EQ(URIUtils::GetDiscTitlePath(m_image, 2),
+            relisted.GetVideoInfoTag()->m_strFileNameAndPath);
   EXPECT_EQ(664.0, relisted.GetVideoInfoTag()->GetResumePoint().timeInSeconds);
 }
 

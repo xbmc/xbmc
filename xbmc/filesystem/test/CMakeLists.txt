@@ -5,15 +5,19 @@ set(SOURCES TestAddonsPaths.cpp
             TestDataURI.cpp
             TestDirectory.cpp
             TestDirectoryCache.cpp
+            TestDiscDirectory.cpp
             TestDiscDirectoryHelper.cpp
+            TestDVDDirectory.cpp
             TestFile.cpp
             TestFileCache.cpp
             TestFileDirectoryFactory.cpp
             TestFileFactory.cpp
             TestFTPParse.cpp
+            TestIFOReader.cpp
             TestLibraryPaths.cpp
             TestSmartPlaylistDirectory.cpp
             TestSourcesDirectory.cpp
+            TestTitleConverter.cpp
             TestVideoDatabaseFile.cpp
             TestCurlHttpClient.cpp
             TestCurlFile.cpp
@@ -22,8 +26,8 @@ set(SOURCES TestAddonsPaths.cpp
 
 if(TARGET ${APP_NAME_LC}::Bluray)
   list(APPEND SOURCES TestBlurayDirectory.cpp
-                      TestBlurayDiscCache.cpp
                       TestBlurayPlaylistHints.cpp
+                      TestDiscCache.cpp
                       TestDiscDirectoryHelperProject.cpp
                       TestM2TSParser.cpp
                       TestMovieObjectParser.cpp

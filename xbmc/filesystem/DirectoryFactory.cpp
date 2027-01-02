@@ -14,9 +14,9 @@
 #endif
 #ifdef HAS_OPTICAL_DRIVE
 #include "CDDADirectory.h"
-#include "DVDDirectory.h"
 #endif
 #include "DAVDirectory.h"
+#include "DVDDirectory.h"
 #include "EventsDirectory.h"
 #include "FTPDirectory.h"
 #include "FavouritesDirectory.h"
@@ -193,10 +193,8 @@ IDirectory* CDirectoryFactory::Create(const CURL& url)
 #ifdef HAS_FILESYSTEM_NFS
   if (url.IsProtocol("nfs")) return new CNFSDirectory();
 #endif
-#ifdef HAS_OPTICAL_DRIVE
   if (url.IsProtocol("dvd"))
     return new CDVDDirectory();
-#endif
 
   if (url.IsProtocol("pvr"))
     return new CPVRDirectory();

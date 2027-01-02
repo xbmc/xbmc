@@ -45,8 +45,8 @@ using namespace XFILE;
 
 bool CApplicationPlay::ResolvePath()
 {
-  // Get bluray:// path for resolution if present
-  if (m_item.HasVideoInfoTag() && m_item.GetVideoInfoTag()->GetPath().starts_with("bluray://"))
+  // Get the disc url for resolution if present
+  if (m_item.HasVideoInfoTag() && URIUtils::IsDiscUrl(m_item.GetVideoInfoTag()->GetPath()))
     m_item.SetDynPath(m_item.GetVideoInfoTag()->m_strFileNameAndPath);
 
   // Translate/Resolve the url if needed - recursively, but only limited times.
@@ -193,13 +193,11 @@ MenuDecision GetMenuDecisions(const CFileItem& item,
   if (item.GetProperty(ITEM::PROPERTY::PLAYLIST_CHOSEN).asBoolean(false))
     return NO_ACTION;
 
-  // See if disc image is a Blu-ray (as an image could be a DVD as well) or if the path is a BDMV folder
-  const bool isBluray{::UTILS::DISCS::IsBlurayDiscImage(item) ||
-                      URIUtils::IsBDFile(item.GetDynPath())};
+  const bool isDisc{VIDEO::UTILS::IsUnresolvedDisc(item)};
 
-  // If already a bluray:// path then playlist selection may not be needed
+  // If already a bluray:// or dvd:// path then playlist selection may not be needed
   // Unless overridden by context menu 'Choose Playlist' or 'Simple Menu' in settings
-  const bool isBlurayPath{URIUtils::IsBlurayPath(item.GetDynPath())};
+  const bool isDiscUrl{URIUtils::IsDiscUrl(item.GetDynPath())};
 
   const int playbackSetting{CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
       CSettings::SETTING_DISC_PLAYBACK)};
@@ -210,16 +208,16 @@ MenuDecision GetMenuDecisions(const CFileItem& item,
       item.GetProperty(ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION).asBoolean(false)};
 
   // Choose Playlist has been selected on the context menu, either for an already resolved
-  // playlist or for a disc (BDMV folder or ISO). This overrides the disc playback setting.
-  if (forceSelectionAlways && (isBlurayPath || isBluray))
+  // playlist or for a disc (its folder or ISO). This overrides the disc playback setting.
+  if (forceSelectionAlways && (isDiscUrl || isDisc))
     return SHOW_SIMPLE_MENU;
 
   // An extra stored as one of a disc's playlists plays that playlist rather than the disc menu or
   // main title
-  const auto isExtraPlaylist{[&item, isBlurayPath]
+  const auto isExtraPlaylist{[&item, isDiscUrl]
                              {
                                CVideoDatabase db;
-                               return isBlurayPath && db.Open() &&
+                               return isDiscUrl && db.Open() &&
                                       db.GetVideoVersionInfo(item.GetDynPath()).m_assetType ==
                                           VideoAssetType::EXTRA;
                              }};
@@ -227,24 +225,24 @@ MenuDecision GetMenuDecisions(const CFileItem& item,
   // Show Disc menu
   // This takes priority over the simple menu
   const bool useDiscMenuSetting{playbackSetting == BD_PLAYBACK_DISC_MENU};
-  if ((isBluray || isBlurayPath) && atStart && useDiscMenuSetting && !isExtraPlaylist())
+  if ((isDisc || isDiscUrl) && atStart && useDiscMenuSetting && !isExtraPlaylist())
     return SHOW_DISC_MENU;
 
   // Select main title
   const bool useMainTitleSetting{playbackSetting == BD_PLAYBACK_MAIN_TITLE};
-  if ((isBluray || isBlurayPath) && atStart && useMainTitleSetting && !isExtraPlaylist())
+  if ((isDisc || isDiscUrl) && atStart && useMainTitleSetting && !isExtraPlaylist())
     return GET_MAIN_TITLE;
 
   const bool forceSelectionAtStart{playbackSetting == BD_PLAYBACK_SIMPLE_MENU};
   const bool mainTitle{playbackSetting == BD_PLAYBACK_MAIN_TITLE};
 
   // Show simple menu:
-  // If we don't have a playlist (ie. ISO or BDMV) and we're at the start
-  if (isBluray && atStart && !mainTitle)
+  // If we don't have a playlist (ie. ISO or the disc's folder) and we're at the start
+  if (isDisc && atStart && !mainTitle)
     return SHOW_SIMPLE_MENU;
 
   // If we already have a playlist but we're at the start and simple menu is enabled in settings
-  if (forceSelectionAtStart && isBlurayPath && atStart)
+  if (forceSelectionAtStart && isDiscUrl && atStart)
     return SHOW_SIMPLE_MENU;
 
   return NO_ACTION;
@@ -263,8 +261,8 @@ bool CApplicationPlay::GetPlaylistIfDisc()
       if (m_player.empty())
         m_player = CServiceBroker::GetPlayerCoreFactory().GetDefaultPlayer(m_item);
 
-      // Generate a bluray:// menu path
-      m_item.SetDynPath(URIUtils::GetBlurayMenuPath(m_item.GetDynPath()));
+      // Generate the disc's menu path
+      m_item.SetDynPath(URIUtils::GetDiscMenuPath(::UTILS::DISCS::GetDiscUrl(m_item.GetDynPath())));
       break;
     }
     case SHOW_SIMPLE_MENU:
@@ -286,7 +284,7 @@ bool CApplicationPlay::GetPlaylistIfDisc()
       // A choice the user made is saved now rather than when playback finishes, unless it is the
       // disc's menu. What is played from that is saved at playback end.
       if (menuDecision == SHOW_SIMPLE_MENU && m_item.GetDynPath() != oldPath &&
-          !URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
+          !URIUtils::IsDiscMenuPath(m_item.GetDynPath()))
       {
         if (KODI::VIDEO::UTILS::CanSaveDiscPlaylist(m_item))
         {
@@ -312,7 +310,7 @@ bool CApplicationPlay::GetPlaylistIfDisc()
     }
     case NO_ACTION:
       if (m_item.GetProperty(ITEM::PROPERTY::PLAYLIST_CHOSEN).asBoolean(false) &&
-          URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
+          URIUtils::IsDiscMenuPath(m_item.GetDynPath()))
       {
         // The menu was chosen, so don't start at an episode's bookmark either
         m_options.starttime = m_options.startpercent = 0.0;
@@ -427,7 +425,7 @@ CApplicationPlay::GatherPlaybackDetailsResult CApplicationPlay::GatherPlaybackDe
     return GatherPlaybackDetailsResult::
         RESULT_NO_PLAYLIST_SELECTED; // Playlist needed but none selected (ie. user cancelled) so abort playback
 
-  if (!isStack && URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
+  if (!isStack && URIUtils::IsDiscMenuPath(m_item.GetDynPath()))
     VIDEO::UTILS::DropStreamDetailsForDiscMenu(m_item);
 
   DetermineFullScreen();

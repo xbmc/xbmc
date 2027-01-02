@@ -73,10 +73,10 @@ public:
   ADDON::ScraperPtr GetScraperInfo() { return m_info; }
   const CScraperUrl &ScraperUrl() const { return m_scurl; }
 
-  /*! \brief The bluray playlist given by a <playlist> element, if any.
+  /*! \brief The bluray playlist or dvd title given by a <playlist> element, if any.
    Read from the same (indexed) element as GetDetails(), so multi-version nfos give the playlist
    belonging to the version that was parsed.
-   \return the playlist number, or -1 if the nfo does not specify one
+   \return its number, or -1 if the nfo does not specify one
    */
   int GetBlurayPlaylist() const;
 

@@ -10,7 +10,6 @@
 
 #include "DVDCodecs/Overlay/DVDOverlay.h"
 #include "DVDCodecs/Overlay/DVDOverlayImage.h"
-#include "DVDInputStreams/BlurayDiscImage.h"
 #include "IVideoPlayer.h"
 #include "ServiceBroker.h"
 #include "URL.h"
@@ -19,15 +18,12 @@
 #include "language/LangInfo.h"
 #include "language/Language.h"
 #include "language/LanguageTag.h"
-#include "media/MediaType.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/Geometry.h"
-#include "utils/ItemProperties.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
-#include "utils/Variant.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
@@ -169,7 +165,7 @@ bool CDVDInputStreamBluray::Open()
     openDisc = VIDEO::IsProtectedBlurayDisc(item);
 
     // A disc image is opened by libbluray as a stream
-    const std::string imageRoot{KODI::VIDEO::BLURAY::GetDiscImageRoot(strPath)};
+    const std::string imageRoot{URIUtils::GetDiscImageRoot(strPath)};
     if (!imageRoot.empty())
     {
       CFileItem image(imageRoot, false);
@@ -1854,15 +1850,8 @@ CDVDInputStream::UpdateState CDVDInputStreamBluray::UpdateItemFromSavedStates(CF
   if (!m_navmode && time < 1.0)
     return UpdateState::NOT_PLAYED;
 
-  // A playlist that is the item itself (eg. a short episode or extra) is what played, however short.
-  // One picked from the disc for the item is not, as it could be a trailer picked for a movie. That
-  // is saved as the movie's file, so a library movie is not either.
-  const std::string path{item.GetDynPath()};
-  const bool isMovie{item.HasVideoInfoTag() &&
-                     item.GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::MOVIE};
-  const bool isOwnPlaylist{!isMovie && URIUtils::HasExtension(path, ".mpls") &&
-                           item.GetProperty(ITEM::PROPERTY::UNRESOLVED_PATH).asString(path) ==
-                               path};
+  const bool isOwnPlaylist{URIUtils::HasExtension(item.GetDynPath(), ".mpls") &&
+                           IsItemsOwnTitle(item)};
 
   return UpdateItemFromPlaylistDetails(DVDSTREAM_TYPE_BLURAY, m_playedPlaylists, item, time, closed,
                                        isOwnPlaylist ? 0min : MIN_PLAYLIST_DURATION);

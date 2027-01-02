@@ -76,7 +76,7 @@ public:
 
   /*!
    \brief The folders below a folder the library knows of. The extras of a disc are known only
-   by the paths of its playlists (bluray://), which are taken as the folder holding the disc.
+   by the paths of its playlists or titles, which are taken as the folder holding the disc.
    \param db database connection to use
    \param folder the folder to look below
    \return the folders, each with a slash at its end
@@ -115,7 +115,8 @@ private:
   bool AddDiscExtras(const std::string& disc, int dbId);
 
   /*!
-   \brief Add the versions and extras an exported nfo of a bluray records, each with its playlist.
+   \brief Add the versions and extras an exported nfo of a disc records, each with its playlist or
+   title.
    \param disc path of the disc (index.bdmv or an .iso)
    \param folder the extras folder holding it, whose scraper reads the nfo
    \param dbId the movie

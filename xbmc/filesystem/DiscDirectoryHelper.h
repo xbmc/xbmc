@@ -18,6 +18,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -81,38 +82,6 @@ enum class MenuDecision : uint8_t
   SHOW_SIMPLE_MENU,
   SHOW_DISC_MENU,
   GET_MAIN_TITLE
-};
-
-enum class ENCODING_TYPE : uint8_t
-{
-  // Video
-  VIDEO_MPEG2 = 0x02,
-  VIDEO_VC1 = 0xea,
-  VIDEO_H264 = 0x1b,
-  VIDEO_H264_MVC = 0x20,
-  VIDEO_HEVC = 0x24,
-
-  // Audio
-  AUDIO_LPCM = 0x80,
-  AUDIO_AC3 = 0x81,
-  AUDIO_DTS = 0x82,
-  AUDIO_TRUHD = 0x83,
-  AUDIO_AC3PLUS = 0x84,
-  AUDIO_DTSHD = 0x85,
-  AUDIO_DTSHD_MASTER = 0x86,
-  AUDIO_AC3PLUS_SECONDARY = 0xa1,
-  AUDIO_DTSHD_SECONDARY = 0xa2,
-
-  // Other
-  SUB_PG = 0x90,
-  SUB_IG = 0x91,
-  SUB_TEXT = 0x92,
-};
-
-enum class ASPECT_RATIO : uint8_t
-{
-  RATIO_4_3 = 2,
-  RATIO_16_9 = 3
 };
 
 struct PlaylistInformation
@@ -273,13 +242,13 @@ public:
 
   /*!
    * \brief Populates a CFileItemList with the playlist(s) corresponding to the given episode.
-   * \param url bluray:// episode url
+   * \param url disc url of the episode
    * \param items CFileItemList to populate
-   * \param allTitles CFileItemList of all titles on the disc (populated by CBlurayDirectory). Used for streamdetails.
+   * \param allTitles CFileItemList of all titles on the disc (populated by CDiscDirectory). Used for streamdetails.
    * \param episodeIndex index into episodesOnDisc
    * \param episodesOnDisc vector array of CVideoInfoTags - one for each episode on the disc (populated by GetEpisodesOnDisc)
-   * \param clips map of clips on disc (populated in CBlurayDirectory)
-   * \param playlists map of playlists on disc (populated in CBlurayDirectory)
+   * \param clips map of clips on disc (populated in CDiscDirectory)
+   * \param playlists map of playlists on disc (populated in CDiscDirectory)
    * \return true if at least one playlist is found, otherwise false
    */
   bool GetEpisodePlaylists(const CURL& url,
@@ -292,13 +261,13 @@ public:
 
   /*!
    * \brief Populates a CFileItemList with the playlist(s) corresponding to the given episode.
-   * \param url bluray:// episode url
+   * \param url disc url of the episode
    * \param items CFileItemList to populate
-   * \param allTitles CFileItemList of all titles on the disc (populated by CBlurayDirectory). Used for streamdetails.
+   * \param allTitles CFileItemList of all titles on the disc (populated by CDiscDirectory). Used for streamdetails.
    * \param job determines whether to get all valid episode playlists or the most likely ones
    * \param episodesOnDisc vector array of CVideoInfoTags - one for each episode on the disc (populated by GetEpisodesOnDisc)
-   * \param clips map of clips on disc (populated in CBlurayDirectory)
-   * \param playlists map of playlists on disc (populated in CBlurayDirectory)
+   * \param clips map of clips on disc (populated in CDiscDirectory)
+   * \param playlists map of playlists on disc (populated in CDiscDirectory)
    * \return true if at least one playlist is found, otherwise false
    */
   bool GetAllEpisodePlaylists(const CURL& url,
@@ -311,13 +280,13 @@ public:
 
   /*!
    * \brief Populates a CFileItemList with the playlist(s) corresponding to the main movie.
-   * \param url bluray:// url
+   * \param url disc url
    * \param items CFileItemList to populate
-   * \param allTitles CFileItemList of all titles on the disc (populated by CBlurayDirectory). Used for streamdetails.
+   * \param allTitles CFileItemList of all titles on the disc (populated by CDiscDirectory). Used for streamdetails.
    * \param mainPlaylist the main playlist number (if known, from disc.inf), otherwise -1
    * \param job determines whether to get all possible movie playlists (ie. multiple versions) or just one (for initial library scan)
-   * \param clips map of clips on disc (populated in CBlurayDirectory)
-   * \param playlistMap map of playlists on disc (populated in CBlurayDirectory)
+   * \param clips map of clips on disc (populated in CDiscDirectory)
+   * \param playlistMap map of playlists on disc (populated in CDiscDirectory)
    * \return true if at least one playlist is found, otherwise false
    */
   bool GetMoviePlaylists(const CURL& url,
@@ -331,12 +300,12 @@ public:
   /*!
    * \brief Populates a CFileItemList with the playlists the disc names as extras of its movie.
    * Without hints from the disc nothing is found, as nothing else tells an extra apart.
-   * \param url bluray:// url
+   * \param url disc url
    * \param items CFileItemList to populate
-   * \param allTitles CFileItemList of all titles on the disc (populated by CBlurayDirectory). Used for streamdetails.
+   * \param allTitles CFileItemList of all titles on the disc (populated by CDiscDirectory). Used for streamdetails.
    * \param mainPlaylist the main playlist number (if known, from disc.inf), otherwise -1
-   * \param clips map of clips on disc (populated in CBlurayDirectory)
-   * \param playlistMap map of playlists on disc (populated in CBlurayDirectory)
+   * \param clips map of clips on disc (populated in CDiscDirectory)
+   * \param playlistMap map of playlists on disc (populated in CDiscDirectory)
    * \return true if at least one extra is found, otherwise false
    */
   bool GetMovieExtraPlaylists(const CURL& url,
@@ -350,12 +319,12 @@ public:
    * \brief Populates a CFileItemList with the playlists a disc's titles play that may be extras
    * of its movie - not the movie or one of its versions, not too short, and not the same content
    * as another. They are unnamed, so are for choosing from where the disc names no extras.
-   * \param url bluray:// url
+   * \param url disc url
    * \param items CFileItemList to populate, in the order of the titles
-   * \param allTitles CFileItemList of all titles on the disc (populated by CBlurayDirectory). Used for streamdetails.
+   * \param allTitles CFileItemList of all titles on the disc (populated by CDiscDirectory). Used for streamdetails.
    * \param mainPlaylist the main playlist number (if known, from disc.inf), otherwise -1
-   * \param clips map of clips on disc (populated in CBlurayDirectory)
-   * \param playlistMap map of playlists on disc (populated in CBlurayDirectory)
+   * \param clips map of clips on disc (populated in CDiscDirectory)
+   * \param playlistMap map of playlists on disc (populated in CDiscDirectory)
    * \param titlePlaylists the playlists the disc's titles play, in the order of the titles
    * \return true if at least one playlist is found, otherwise false
    */
@@ -368,8 +337,8 @@ public:
                                    const std::vector<unsigned int>& titlePlaylists);
 
   /*!
-   * \brief Populates a vector array of CVideoInfoTags with information for the episodes on a bluray disc
-   * \param url bluray:// episode url
+   * \brief Populates a vector array of CVideoInfoTags with information for the episodes on a disc
+   * \param url disc url of the episode
    * \return vector array of CVideoInfoTags containing episode information
    */
   static std::vector<CVideoInfoTag> GetEpisodesOnDisc(const CURL& url);
@@ -382,7 +351,7 @@ public:
 
   /*!
    * \brief Add All Titles and, if appropriate, Menu options to the CFileItemList
-   * \param url bluray:// episode url
+   * \param url disc url of the episode
    * \param items CFileItemList to populate
    * \param allTitlesType Determines whether to add All Episodes or All Movies option
    * \param addMenuAndAllTitlesOptions whether to add Disc Menu and All Titles options
@@ -406,9 +375,9 @@ public:
 
   /*!
    * \brief Re-read the details the disc holds for an item whose playlist has already been chosen.
-   * Stream details cannot be extracted from a bluray:// path, so they have to be read from the disc
+   * Stream details cannot be extracted from a disc url, so they have to be read from the disc
    * again whenever the library entry is refreshed.
-   * \param item item with a bluray:// playlist path, updated in place.
+   * \param item item with the disc url of a playlist or title, updated in place.
    * \return true if the playlist was read.
    */
   static bool ReadResolvedPlaylist(CFileItem& item);
@@ -417,7 +386,7 @@ public:
    * \brief Re-read the details the disc holds for an episode whose playlist has already been
    * chosen. Matching the episode against the disc again recovers its own duration and its
    * bookmark within a multi-episode playlist.
-   * \param item episode with a bluray:// playlist path, updated in place.
+   * \param item episode with the disc url of a playlist or title, updated in place.
    * \return true if the playlist was read.
    */
   static bool ReadEpisodePlaylist(CFileItem& item);
@@ -454,6 +423,23 @@ private:
   void FindPlayAllPlaylists(const ClipMap& clips,
                             const PlaylistMap& playlists,
                             const Episodes& episodesOnDisc);
+  // A playlist that plays some of the episodes on the disc, but not all of them
+  struct PartialPlayAll
+  {
+    unsigned int playlist{0};
+    // The playlists of each episode it plays, in that order, and those of each of the others
+    std::vector<std::vector<unsigned int>> played;
+    std::vector<std::vector<unsigned int>> others;
+  };
+  static std::optional<PartialPlayAll> FindPartialPlayAll(
+      const ClipMap& clips,
+      const PlaylistMap& playlists,
+      const Episodes& episodesOnDisc,
+      std::chrono::milliseconds minEpisodeDuration);
+  void UsePartialPlayAllOrder(int episodeIndex,
+                              const Episodes& episodesOnDisc,
+                              const PartialPlayAll& playAll,
+                              const PlaylistMap& playlists);
   void FindGroups(const PlaylistMap& playlists, const Episodes& episodesOnDisc);
   void FindRelaxedPlayAllPlaylists(const PlaylistMap& playlists);
   void UsePlayAllPlaylistMethod(int episodeIndex, const PlaylistMap& playlists);
@@ -487,6 +473,10 @@ private:
                                const Episodes& episodesOnDisc,
                                const ClipMap& clips,
                                const PlaylistMap& playlists);
+  void UseShortEpisodesMethod(int episodeIndex,
+                              const Episodes& episodesOnDisc,
+                              const ClipMap& clips,
+                              const PlaylistMap& playlists);
   void ChooseSingleBestPlaylist(const Episodes& episodesOnDisc);
   void AddIdenticalPlaylists(const PlaylistMap& playlists);
   void FindCandidatePlaylists(const Episodes& episodesOnDisc,

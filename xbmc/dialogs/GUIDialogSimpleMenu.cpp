@@ -46,6 +46,7 @@ void RetypeAsVersion(CFileItem& item)
 
 // Take the chosen playlist away from the library items that have it, reverting them to the disc base
 bool ReassignPlaylist(const CFileItem& item,
+                      const std::string& chosenPath,
                       const std::vector<KODI::VIDEO::DiscPlaylist>& matchingPlaylists)
 {
   CVideoDatabase db;
@@ -88,7 +89,7 @@ bool ReassignPlaylist(const CFileItem& item,
     return false;
 
   std::string base{item.GetDynPath()};
-  if (URIUtils::IsBlurayPath(base))
+  if (URIUtils::IsDiscUrl(base))
     base = URIUtils::GetDiscFile(base);
 
   std::vector<CVideoDatabase::PlaylistRevert> reverted;
@@ -109,7 +110,7 @@ bool ReassignPlaylist(const CFileItem& item,
   {
     CFileItem moved{r.details};
     moved.SetDynPath(base);
-    const std::string oldPath{URIUtils::GetBlurayPlaylistPath(base, r.playlist)};
+    const std::string oldPath{URIUtils::GetDiscTitlePath(chosenPath, r.playlist)};
     VIDEO::UTILS::NotifyItemPathChanged(moved, oldPath, r.oldIdFile);
     if (r.details.GetMediaType() == MEDIA::TYPE::MOVIE)
     {
@@ -169,5 +170,5 @@ bool CGUIDialogSimpleMenu::ShowPlaylistSelection(
                             { return p.mediaType == VideoDbContentType::EPISODES; }) > 1)
     return CGUIDialogYesNo::ShowAndGetInput(CVariant{559}, CVariant{40050});
 
-  return ReassignPlaylist(item, {matching.begin(), matching.end()});
+  return ReassignPlaylist(item, selectedItem.GetDynPath(), {matching.begin(), matching.end()});
 }

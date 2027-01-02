@@ -178,8 +178,8 @@ std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
       return nfoFile;
     }
 
-    // For bluray:// paths, use the real file name (either <movie>.iso or index.bdmv)
-    if (URIUtils::IsBlurayPath(item.GetPath()))
+    // For disc urls, use the real file name (either <movie>.iso or index.bdmv)
+    if (URIUtils::IsDiscUrl(item.GetPath()))
     {
       const std::string path{URIUtils::GetDiscFile(item.GetPath())};
       if (!path.empty())

@@ -123,14 +123,15 @@ std::string HashVideoExtras(const std::string& folder)
   return hash;
 }
 
-//! Whether a movie already has an extra on a bluray, either the whole disc or one of its playlists
+//! Whether a movie already has an extra on a disc, either the whole disc or one of its titles
 bool HasExtraOnDisc(CVideoDatabase& db, const std::string& disc, int dbId)
 {
   if (const VideoAssetInfo whole{db.GetVideoVersionInfo(disc)};
       whole.IsAsset(VideoAssetType::EXTRA) && whole.m_idMedia == dbId)
     return true;
 
-  return std::ranges::any_of(db.GetPlaylistsByPath(URIUtils::GetBlurayPlaylistPath(disc)),
+  const std::string titles{URIUtils::GetDiscTitlePath(::UTILS::DISCS::GetDiscUrl(disc))};
+  return std::ranges::any_of(db.GetPlaylistsByPath(titles),
                              [dbId](const KODI::VIDEO::DiscPlaylist& playlist)
                              {
                                return playlist.mediaType == VideoDbContentType::MOVIES &&
@@ -160,17 +161,17 @@ void CVideoInfoScannerExtras::AddVideoExtras(int dbId, const std::string& path)
         // A movie restored from its nfos has only the extras an export records
         const bool restored{m_restoredFromNfo.contains(dbId)};
 
-        // A bluray is added as the versions and extras its exported nfo records, or as the extras
-        // it names, or failing that as a whole. One already there may since have been given a
-        // playlist, so it is not added as a whole again. Only a refresh reads it again.
-        if (IsBluray(item->GetPath()))
+        // A disc is added as the versions and extras its exported nfo records, or as the extras a
+        // bluray names, or failing that as a whole. One already there may since have been given a
+        // playlist or title, so it is not added as a whole again. Only a refresh reads it again.
+        if (UTILS::IsUnresolvedDisc(*item))
         {
           const bool hasExtra{HasExtraOnDisc(m_database, item->GetPath(), dbId)};
           if ((hasExtra && !m_rereadDiscs) || AddNfoDiscExtras(item->GetPath(), path, dbId) ||
               restored)
             return;
 
-          if (AddDiscExtras(item->GetPath(), dbId))
+          if (IsBluray(item->GetPath()) && AddDiscExtras(item->GetPath(), dbId))
           {
             // An older version added the disc as a whole, before its extras were known
             if (const VideoAssetInfo whole{m_database.GetVideoVersionInfo(item->GetPath())};
@@ -396,7 +397,7 @@ std::vector<std::string> CVideoInfoScannerExtras::GetKnownFolders(CVideoDatabase
   for (const auto& [idPath, path] : paths)
   {
     std::string known{path};
-    if (URIUtils::IsBlurayPath(path))
+    if (URIUtils::IsDiscUrl(path))
     {
       known = URIUtils::GetDiscBasePath(path);
       URIUtils::AddSlashAtEnd(known);
@@ -422,11 +423,11 @@ void CVideoInfoScannerExtras::AddMovieExtras(int dbId, bool useFolderNames)
   {
     // A movie on several discs is stored under its stack, whose discs are read together
     const std::string& file{version->GetDynPath()};
-    const std::string disc{URIUtils::IsBlurayPath(file) ? URIUtils::GetDiscFile(file) : file};
+    const std::string disc{URIUtils::IsDiscUrl(file) ? URIUtils::GetDiscFile(file) : file};
 
     // A scan only looks inside the sources
     std::string first{URIUtils::IsStack(disc) ? CStackDirectory::GetFirstStackedFile(disc) : disc};
-    if (URIUtils::IsBlurayPath(first))
+    if (URIUtils::IsDiscUrl(first))
       first = URIUtils::GetDiscFile(first);
     if (std::string source; !m_database.GetSourcePath(first, source))
       continue;
@@ -443,7 +444,7 @@ void CVideoInfoScannerExtras::AddMovieExtras(int dbId, bool useFolderNames)
     for (std::string path : paths)
     {
       // The folder holding the movie's file, disc structure or archive
-      if (URIUtils::IsBlurayPath(path))
+      if (URIUtils::IsDiscUrl(path))
         path = URIUtils::GetDiscFile(path);
       if (URIUtils::IsInArchive(path))
         path = CURL(path).GetHostName();
@@ -483,7 +484,7 @@ bool CVideoInfoScannerExtras::AddNfoDiscExtras(const std::string& disc,
   const std::shared_ptr<CAdvancedSettings> advancedSettings{
       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
 
-  // The export writes each playlist of the disc as a <movie> of the nfo, and the disc as a whole as
+  // The export writes each title of the disc as a <movie> of the nfo, and the disc as a whole as
   // one without a playlist. They are all read first, as how many there are decides whose the art
   // named after the disc is.
   struct Entry
@@ -514,7 +515,12 @@ bool CVideoInfoScannerExtras::AddNfoDiscExtras(const std::string& disc,
     const VideoAssetType assetType{entry.tag.GetAssetInfo().GetType()};
     const std::string_view kind{assetType == VideoAssetType::VERSION ? "version" : "extra"};
 
-    const std::string path{playlist < 0 ? disc : URIUtils::GetBlurayPlaylistPath(disc, playlist)};
+    const std::string path{playlist < 0 ? disc : ::UTILS::DISCS::GetDiscTitleUrl(disc, playlist)};
+    if (path.empty())
+    {
+      CLog::LogF(LOGDEBUG, "No dvd can have the title {} of the {} '{}'", playlist, kind, title);
+      continue;
+    }
     CFileItem asset{path, false};
     *asset.GetVideoInfoTag() = std::move(entry.tag);
     asset.GetVideoInfoTag()->m_strFileNameAndPath = path;

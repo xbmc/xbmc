@@ -20,6 +20,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
+#include "utils/ItemProperties.h"
 #include "utils/RegExp.h"
 #include "utils/SaveFileStateJob.h"
 #include "utils/URIUtils.h"
@@ -33,6 +34,7 @@
 #include <memory>
 #include <string>
 #include <system_error>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -274,7 +276,25 @@ TEST_F(TestStacks, TestDiscStackPartLeftBySeekKeepsItsPosition)
   EXPECT_EQ(bookmark.timeInSeconds, 590.0);
   EXPECT_EQ(bookmark.totalTimeInSeconds, 1200.0);
 
+  // A DVD's title says that it was stopped. That is neither near the end of the stack, nor barely
+  // begun after a seek back into the first part.
+  for (const auto& [part, current, time, expected] :
+       {std::tuple{part1, 1, 590.0, 590.0}, std::tuple{part2, 0, 60.0, 660.0}})
+  {
+    SCOPED_TRACE(current);
+    CFileItem title{part};
+    title.SetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END, true);
+    stackHelper->SetStackPartAsCurrent(current);
+    bookmark.Reset();
+    bookmark.timeInSeconds = time;
+    bookmark.totalTimeInSeconds = 600.0;
+    EXPECT_TRUE(KODI::APPLICATION::UpdateDiscStackBookmark(bookmark, title, stackHelper));
+    EXPECT_EQ(bookmark.timeInSeconds, expected);
+    EXPECT_EQ(bookmark.totalTimeInSeconds, 1200.0);
+  }
+
   // Without a seek, the end of the last part finishes the stack
+  stackHelper->SetStackPartAsCurrent(1);
   stackHelper->SetSeekingParts(false);
   bookmark.Reset();
   bookmark.timeInSeconds = 599.0;
@@ -843,6 +863,17 @@ TEST_F(TestStacks, TestSameDiscStack)
   EXPECT_TRUE(CStackDirectory::IsSameDiscStack(isoStack, resolvedIsoStack));
   EXPECT_FALSE(CStackDirectory::IsSameDiscStack(resolvedIsoStack, resolvedIsoStackOtherPlaylist));
 
+  // ..and so do DVDs, which name a title
+  const std::string dvdStack{
+      R"(stack://D:\Movies\Movie_PART1\VIDEO_TS\VIDEO_TS.IFO , D:\Movies\Movie_PART2\VIDEO_TS\VIDEO_TS.IFO)"};
+  const std::string resolvedDvdStack{R"(stack://dvd://D%3a%5cMovies%5cMovie_PART1%5c/title/01 , )"
+                                     R"(dvd://D%3a%5cMovies%5cMovie_PART2%5c/title/01)"};
+  const std::string oneTitleDiffers{R"(stack://dvd://D%3a%5cMovies%5cMovie_PART1%5c/title/01 , )"
+                                    R"(dvd://D%3a%5cMovies%5cMovie_PART2%5c/title/02)"};
+  EXPECT_TRUE(CStackDirectory::IsSameDiscStack(dvdStack, resolvedDvdStack));
+  EXPECT_TRUE(CStackDirectory::IsSameDiscStack(dvdStack, oneTitleDiffers));
+  EXPECT_FALSE(CStackDirectory::IsSameDiscStack(resolvedDvdStack, oneTitleDiffers));
+
   // A stack of plain files is compared as it is listed, and is not a stack of these discs
   const std::string fileStack{R"(stack://D:\Movies\Movie.CD1.mkv , D:\Movies\Movie.CD2.mkv)"};
   EXPECT_TRUE(CStackDirectory::IsSameDiscStack(fileStack, fileStack));
@@ -898,16 +929,16 @@ TEST_F(TestStacks, TestStackHasNoBlurayPath)
   const std::string bdStack{
       R"(stack://D:\Movies\Movie_PART1\BDMV\index.bdmv , D:\Movies\Movie_PART2\BDMV\index.bdmv)"};
 
-  EXPECT_TRUE(URIUtils::GetBlurayMainTitlePath(bdStack).empty());
+  EXPECT_TRUE(URIUtils::GetDiscMainTitlePath(bdStack).empty());
   EXPECT_TRUE(URIUtils::GetBlurayPlaylistPath(bdStack).empty());
   EXPECT_TRUE(URIUtils::GetBlurayPlaylistPath(bdStack, 800).empty());
-  EXPECT_TRUE(URIUtils::GetBlurayTitlesPath(bdStack).empty());
-  EXPECT_TRUE(URIUtils::GetBlurayEpisodePath(bdStack, 1, 2).empty());
-  EXPECT_TRUE(URIUtils::GetBlurayAllEpisodesPath(bdStack).empty());
-  EXPECT_TRUE(URIUtils::GetBlurayMenuPath(bdStack).empty());
+  EXPECT_TRUE(URIUtils::GetDiscTitlesPath(bdStack).empty());
+  EXPECT_TRUE(URIUtils::GetDiscEpisodePath(bdStack, 1, 2).empty());
+  EXPECT_TRUE(URIUtils::GetDiscAllEpisodesPath(bdStack).empty());
+  EXPECT_TRUE(URIUtils::GetDiscMenuPath(bdStack).empty());
 
   // A single disc folder is unaffected
-  EXPECT_EQ(URIUtils::GetBlurayMainTitlePath(R"(D:\Movies\Movie_PART1\BDMV\index.bdmv)"),
+  EXPECT_EQ(URIUtils::GetDiscMainTitlePath(R"(D:\Movies\Movie_PART1\BDMV\index.bdmv)"),
             R"(bluray://D%3a%5cMovies%5cMovie_PART1%5c/root/main)");
 }
 
@@ -1122,6 +1153,13 @@ constexpr TestStackData Stacks[] = {
      .basePath = "smb://somepath/movie.iso",
      .firstPath = "bluray://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fmovie%2520disc%25201.iso%2f/"
                   "BDMV/PLAYLIST/01003.mpls"},
+    {.path = "stack://dvd://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fmovie%2520disc%25201.iso%2f/"
+             "title/01 , "
+             "dvd://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fmovie%2520disc%25202.iso%2f/"
+             "title/02",
+     .basePath = "smb://somepath/movie.iso",
+     .firstPath = "dvd://udf%3a%2f%2fsmb%253a%252f%252fsomepath%252fmovie%2520disc%25201.iso%2f/"
+                  "title/01"},
     {.path = "stack://smb://somepath/movie/part 1/movie.iso , smb://somepath/movie/part "
              "2/movie.iso",
      .basePath = "smb://somepath/movie/movie/",

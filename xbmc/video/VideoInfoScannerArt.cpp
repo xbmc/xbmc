@@ -346,14 +346,16 @@ void CVideoInfoScannerArt::GetArtwork(CFileItem* pItem,
           // Only a disc folder rip (index-00800.bdmv) has a folder to itself. An extra of the
           // movie, such as a featurette, shows only its own art, as the plain art is the movie's.
           const std::string directory{URIUtils::GetDirectory(path)};
-          const bool isDiscFolder{URIUtils::HasExtension(path, ".bdmv")};
+          const bool isDiscFolder{URIUtils::HasExtension(path, ".bdmv|.ifo")};
           const bool isExtra{movieDetails.GetAssetInfo().GetType() == VideoAssetType::EXTRA};
           if (!isExtra && (bApplyToDir || isDiscFolder))
             ART::AddLocalItemArtwork(art, artTypes, directory, addAll, exactName, true);
           if (isDiscFolder)
             ART::AddLocalItemArtwork(
                 art, artTypes,
-                URIUtils::AddFileToFolder(directory, StringUtils::Format("{:05}.bdmv", playlist)),
+                URIUtils::AddFileToFolder(
+                    directory,
+                    StringUtils::Format("{:05}{}", playlist, URIUtils::GetExtension(path))),
                 addAll, exactName, false);
           isInFolder = false;
         }

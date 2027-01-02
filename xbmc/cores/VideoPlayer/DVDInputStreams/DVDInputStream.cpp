@@ -13,9 +13,12 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationStackHelper.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
+#include "media/MediaType.h"
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
+#include "utils/Variant.h"
 #include "utils/log.h"
+#include "video/VideoInfoTag.h"
 
 #include <algorithm>
 #include <chrono>
@@ -159,6 +162,14 @@ void ProcessMenuPlaylists(std::vector<CDVDInputStream::PlaylistInformation>& pla
 }
 } // namespace
 
+bool CDVDInputStream::IsItemsOwnTitle(const CFileItem& item)
+{
+  const std::string path{item.GetDynPath()};
+  const bool isMovie{item.HasVideoInfoTag() &&
+                     item.GetVideoInfoTag()->GetMediaType() == KODI::MEDIA::TYPE::MOVIE};
+  return !isMovie && item.GetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH).asString(path) == path;
+}
+
 CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
     DVDStreamType type,
     std::vector<PlaylistInformation>& playedPlaylists,
@@ -258,12 +269,17 @@ CDVDInputStream::UpdateState CDVDInputStream::UpdateItemFromPlaylistDetails(
   item.SetProperty(KODI::ITEM::PROPERTY::BLURAY_PLAYLIST, playlist);
   CLog::LogF(LOGDEBUG, "Main playlist {}", playlist);
 
-  if (type == DVDSTREAM_TYPE_DVD &&
-      item.GetProperty(KODI::ITEM::PROPERTY::UPDATE_STREAM_DETAILS).asBoolean(false) &&
-      item.HasVideoInfoTag())
+  if (type == DVDSTREAM_TYPE_DVD)
   {
     // Update streamdetails for DVD titles (bluray handled when playlist selected)
-    item.GetVideoInfoTag()->m_streamDetails = it3->details;
+    if (item.GetProperty(KODI::ITEM::PROPERTY::UPDATE_STREAM_DETAILS).asBoolean(false) &&
+        item.HasVideoInfoTag())
+      item.GetVideoInfoTag()->m_streamDetails = it3->details;
+
+    // Convert a dvd:// path of the disc's menu to one with the title. A disc opened by its file is
+    // saved as that.
+    if (const std::string path{item.GetDynPath()}; URIUtils::IsDiscUrl(path))
+      item.SetDynPath(URIUtils::GetDiscTitlePath(path, playlist));
   }
   else if (type == DVDSTREAM_TYPE_BLURAY)
   {
@@ -287,8 +303,8 @@ void CDVDInputStream::UpdateStackItem(CFileItem& item, std::chrono::milliseconds
     stackHelper->IncreaseKnownStackParts();
     CLog::LogF(LOGDEBUG, "Playing new stack part");
 
-    // Dynamically update stack for bluray://
-    if (URIUtils::IsProtocol(item.GetDynPath(), "bluray"))
+    // Dynamically update stack for a disc's playlist or title
+    if (URIUtils::IsDiscUrl(item.GetDynPath()))
     {
       std::chrono::milliseconds time{stackHelper->GetStackTotalTime()};
       stackHelper->SetStackTotalTime(time + length);

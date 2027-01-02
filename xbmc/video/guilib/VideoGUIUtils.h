@@ -80,9 +80,9 @@ std::string GetResumeString(const CFileItem& item);
 std::string GetResumeString(int64_t startOffset, unsigned int partNumber);
 
 /*!
- \brief Prompt the user to choose a playlist from a disc, using the simple menu. The item can be a
- disc image, a BDMV folder or an already resolved bluray:// playlist, in which case a different
- playlist can be picked.
+ \brief Prompt the user to choose a playlist from a disc, or a title from a DVD, using the simple
+ menu. The item can be a disc image, a disc's folder or an already resolved bluray:// playlist or
+ dvd:// title, in which case a different one can be picked.
  \param item [in,out] The disc item, pointed on success at the chosen playlist, or at the disc's
  menu if that was chosen. The menu can be played but not stored.
  \param offerMenu [in] Whether to offer the disc's menu too

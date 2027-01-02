@@ -36,6 +36,7 @@
 #include "video/VideoDbPaths.h"
 #include "video/VideoManagerTypes.h"
 #include "video/VideoThumbLoader.h"
+#include "video/VideoUtils.h"
 #include "video/geometry/ContentGeometryScanner.h"
 
 #include <algorithm>
@@ -266,10 +267,10 @@ bool CGUIDialogVideoManagerVersions::AddVideoVersion()
     return false;
   }
 
-  if (m_selectedVideoAsset && m_selectedVideoAsset->IsBluray())
+  if (m_selectedVideoAsset && KODI::VIDEO::UTILS::IsOnDiscWithTitles(*m_selectedVideoAsset))
   {
     // First see if the existing video asset has a playlist
-    if (!URIUtils::IsBlurayPath(m_selectedVideoAsset->GetDynPath()))
+    if (!URIUtils::IsDiscUrl(m_selectedVideoAsset->GetDynPath()))
     {
       const int dlgResult{CGUIDialogYesNo::ShowAndGetInput(CVariant{40030}, CVariant{40041})};
       if (dlgResult == CGUIDialogYesNo::DIALOG_RESULT_YES &&
@@ -727,14 +728,14 @@ std::pair<VersionConversionResult, int> CGUIDialogVideoManagerVersions::ProcessV
       std::string path;
       videodb.GetFilePathById(dbId, path, itemType);
 
-      if (URIUtils::IsBlurayPath(path))
+      if (URIUtils::IsDiscUrl(path))
       {
         if (!CGUIDialogYesNo::ShowAndGetInput(
                 CVariant{40008},
                 StringUtils::Format(
                     CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40042),
                     item.GetVideoInfoTag()->GetTitle(),
-                    std::to_string(URIUtils::GetBlurayPlaylistFromPath(item.GetDynPath())),
+                    std::to_string(URIUtils::GetDiscTitleFromPath(item.GetDynPath())),
                     URIUtils::GetDiscBase(CURL::GetRedacted(item.GetDynPath())),
                     StringUtils::SecondsToTimeString(
                         static_cast<long>(item.GetVideoInfoTag()->GetDuration())))))
@@ -774,7 +775,7 @@ std::pair<VersionConversionResult, int> CGUIDialogVideoManagerVersions::ProcessV
   PostProcessList(list, dbId);
 
   // Remove same disc items (unless there is only 1 other item)
-  if (URIUtils::IsBlurayPath(item.GetDynPath()) && list.Size() > 2)
+  if (URIUtils::IsDiscUrl(item.GetDynPath()) && list.Size() > 2)
   {
     const std::string base{URIUtils::GetDiscBase(item.GetDynPath())};
     erase_if(list,
@@ -971,8 +972,8 @@ bool CGUIDialogVideoManagerVersions::AddSimilarMovieAsVersion(
     return false;
   }
 
-  // Choose playlist for blurays, unless one has already been determined
-  if (itemMovie->IsBluray() && !URIUtils::IsBlurayPath(itemMovie->GetDynPath()) &&
+  // Choose the playlist or title of a disc, unless one has already been determined
+  if (KODI::VIDEO::UTILS::IsUnresolvedDisc(*itemMovie) &&
       !ChoosePlaylist(itemMovie, ReplaceExistingFile::YES))
     return false;
 

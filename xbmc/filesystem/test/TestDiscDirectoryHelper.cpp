@@ -1616,6 +1616,206 @@ TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_PlayAllPlaylist_OfSimilarLen
   EXPECT_TRUE(std::ranges::includes(returned, expected));
 }
 
+// Dad's Army S6D1 UK DVD - title 5 plays all but the first episode, and is no episode itself
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_PartialPlayAllPlaylist)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  PlaylistMap playlists{
+      {3u, MakePlaylist(3u, 1764s, {3u, 4u}, {363s, 361s, 245s, 190s, 366s, 239s})},
+      {5u, MakePlaylist(5u, 7101s, {5u, 6u, 7u, 8u, 9u}, {1786s, 1679s, 1826s, 1810s})},
+      {6u, MakePlaylist(6u, 1786s, {5u, 9u}, {387s, 374s, 323s, 107s, 352s, 243s})},
+      {7u, MakePlaylist(7u, 1679s, {6u, 9u}, {341s, 194s, 208s, 341s, 472s, 123s})},
+      {8u, MakePlaylist(8u, 1826s, {7u, 9u}, {290s, 563s, 217s, 296s, 301s, 159s})},
+      {9u, MakePlaylist(9u, 1810s, {8u, 9u}, {536s, 319s, 213s, 272s, 111s, 359s})},
+  };
+  ClipMap clips{
+      {3u, MakeClip(1764s, {3u})},
+      {4u, MakeClip(0s, {3u})},
+      {5u, MakeClip(1786s, {5u, 6u})},
+      {6u, MakeClip(1679s, {5u, 7u})},
+      {7u, MakeClip(1826s, {5u, 8u})},
+      {8u, MakeClip(1810s, {5u, 9u})},
+      {9u, MakeClip(0s, {5u, 6u, 7u, 8u, 9u})},
+  };
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  static constexpr std::array<unsigned int, 5> EXPECTED{3u, 6u, 7u, 8u, 9u};
+  for (const unsigned int duration : {0u, 1800u})
+  {
+    SCOPED_TRACE(duration);
+    const Episodes episodes{MakeEpisode(6, 1, duration), MakeEpisode(6, 2, duration),
+                            MakeEpisode(6, 3, duration), MakeEpisode(6, 4, duration),
+                            MakeEpisode(6, 5, duration)};
+    for (int episodeIndex = 0; episodeIndex < 5; ++episodeIndex)
+    {
+      CDiscDirectoryHelper helper;
+      EXPECT_TRUE(helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex, episodes, clips,
+                                             playlists))
+          << "episode index " << episodeIndex;
+      EXPECT_EQ(std::set{EXPECTED[episodeIndex]}, GetPlaylists(items));
+    }
+
+    const std::set<unsigned int> expected(EXPECTED.begin(), EXPECTED.end());
+    CDiscDirectoryHelper helper;
+    EXPECT_TRUE(helper.GetEpisodePlaylists(url, items, allTitles, ALL_PLAYLISTS, episodes, clips,
+                                           playlists));
+    EXPECT_EQ(expected, GetPlaylists(items));
+
+    // Nor is it offered as one
+    EXPECT_TRUE(helper.GetAllEpisodePlaylists(url, items, allTitles, GetTitle::MAIN, episodes,
+                                              clips, playlists));
+    EXPECT_EQ(expected, GetPlaylists(items));
+  }
+}
+
+// Hancock's Half Hour S2-3 UK DVD - title 3 plays the first four of the six episodes, which are not
+// in the order of their titles. The last two are swapped, which nothing on the disc tells.
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_PartialPlayAllPlaylist_GivesTheOrder)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+  const Episodes episodes{MakeEpisode(2, 1),  MakeEpisode(3, 5),  MakeEpisode(3, 9),
+                          MakeEpisode(3, 10), MakeEpisode(3, 11), MakeEpisode(3, 12)};
+
+  PlaylistMap playlists{
+      {3u, MakePlaylist(3u, 6831s, {2u, 3u, 4u, 5u}, {1669s, 1603s, 1796s, 1763s})},
+      {4u, MakePlaylist(4u, 1603s, {3u}, {260s, 210s, 136s, 551s, 282s, 164s})},
+      {5u, MakePlaylist(5u, 1669s, {2u}, {260s, 247s, 205s, 279s, 335s, 343s})},
+      {6u, MakePlaylist(6u, 1796s, {4u}, {241s, 298s, 223s, 252s, 213s, 569s})},
+      {7u, MakePlaylist(7u, 1763s, {5u}, {263s, 421s, 226s, 336s, 390s, 127s})},
+      {8u, MakePlaylist(8u, 2631s, {7u}, {344s, 467s, 436s, 576s, 363s, 445s})},
+      {9u, MakePlaylist(9u, 1647s, {8u}, {275s, 184s, 286s, 242s, 271s, 389s})},
+  };
+  ClipMap clips{
+      {2u, MakeClip(1669s, {3u, 5u})}, {3u, MakeClip(1603s, {3u, 4u})},
+      {4u, MakeClip(1796s, {3u, 6u})}, {5u, MakeClip(1763s, {3u, 7u})},
+      {7u, MakeClip(2631s, {8u})},     {8u, MakeClip(1647s, {9u})},
+  };
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  const std::array<std::set<unsigned int>, 6> expected{{{5u}, {4u}, {6u}, {7u}, {}, {}}};
+  for (int episodeIndex = 0; episodeIndex < 6; ++episodeIndex)
+  {
+    CDiscDirectoryHelper helper;
+    EXPECT_EQ(!expected[episodeIndex].empty(),
+              helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex, episodes, clips,
+                                         playlists));
+    EXPECT_EQ(expected[episodeIndex], GetPlaylists(items)) << "episode index " << episodeIndex;
+  }
+}
+
+// Hancock's Half Hour S5D1 UK DVD - title 3 plays the first three episodes. Title 4 is the last
+// one, although it comes before those, so no episode is certain.
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_PartialPlayAllPlaylist_OrderUnknown)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+  const Episodes episodes{MakeEpisode(5, 1, 1800), MakeEpisode(5, 2, 1800), MakeEpisode(5, 3, 1800),
+                          MakeEpisode(5, 4, 1800), MakeEpisode(5, 5, 1800)};
+
+  PlaylistMap playlists{
+      {3u, MakePlaylist(3u, 5317s, {2u, 3u, 4u}, {1800s, 1762s, 1755s})},
+      {4u, MakePlaylist(4u, 1754s, {6u}, {248s, 418s, 392s, 318s, 217s, 161s})},
+      {5u, MakePlaylist(5u, 1800s, {2u}, {285s, 414s, 599s, 179s, 206s, 117s})},
+      {6u, MakePlaylist(6u, 1762s, {3u}, {398s, 99s, 377s, 297s, 393s, 198s})},
+      {7u, MakePlaylist(7u, 1755s, {4u}, {400s, 258s, 199s, 238s, 403s, 257s})},
+      {9u, MakePlaylist(9u, 1773s, {7u}, {473s, 121s, 504s, 252s, 264s, 159s})},
+  };
+  ClipMap clips{
+      {2u, MakeClip(1800s, {3u, 5u})}, {3u, MakeClip(1762s, {3u, 6u})},
+      {4u, MakeClip(1755s, {3u, 7u})}, {6u, MakeClip(1754s, {4u})},
+      {7u, MakeClip(1773s, {9u})},
+  };
+  ASSERT_TRUE(Validate(clips, playlists));
+
+  for (int episodeIndex = ALL_PLAYLISTS; episodeIndex < 5; ++episodeIndex)
+  {
+    CDiscDirectoryHelper helper;
+    EXPECT_FALSE(
+        helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex, episodes, clips, playlists))
+        << "episode index " << episodeIndex;
+  }
+}
+
+// Three episodes, and a playlist playing two of them. The lengths known tell whether its order can
+// be that of the episodes.
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_PartialPlayAllPlaylist_KnownDurations)
+{
+  const auto find{
+      [](unsigned int first, unsigned int second, unsigned int third)
+      {
+        return FindEachEpisode(
+            {{1u, 1800s}, {2u, 2600s}, {3u, 1810s}},
+            {{1u, {2u, 1u}}, {800u, {1u}}, {801u, {2u}}, {802u, {3u}}},
+            {MakeEpisode(1, 1, first), MakeEpisode(1, 2, second), MakeEpisode(1, 3, third)});
+      }};
+  EXPECT_EQ((Found{{801u}, {800u}, {802u}}), find(0, 0, 0));
+  EXPECT_EQ((Found{{801u}, {800u}, {802u}}), find(2600, 0, 0));
+  EXPECT_EQ(Found(3), find(1800, 0, 0));
+  // They are found without it
+  EXPECT_EQ((Found{{800u}, {801u}, {802u}}), find(1800, 2600, 1800));
+}
+
+// Discs with a playlist of several long clips on which the episodes are found without it
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_PartialPlayAllPlaylist_NotNeeded)
+{
+  for (const unsigned int duration : {0u, 1320u})
+  {
+    SCOPED_TRACE(duration);
+    const Episodes episodes{MakeEpisode(1, 1, duration), MakeEpisode(1, 2, duration),
+                            MakeEpisode(1, 3, duration), MakeEpisode(1, 4, duration)};
+
+    // It plays two of four episodes
+    const std::map<unsigned int, std::chrono::seconds> clips{
+        {1u, 1300s}, {2u, 1310s}, {3u, 1320s}, {4u, 1330s}};
+    std::map<unsigned int, std::vector<unsigned int>> playlists{
+        {1u, {1u}}, {2u, {2u}}, {3u, {3u}}, {4u, {4u}}, {800u, {1u, 2u}}};
+    EXPECT_EQ((Found{{1u}, {2u}, {3u}, {4u}}), FindEachEpisode(clips, playlists, episodes));
+
+    // It is the special. The episodes are only found with their durations
+    playlists.erase(800u);
+    playlists[5u] = {3u, 4u};
+    Episodes withSpecial{episodes};
+    withSpecial.insert(withSpecial.begin(), MakeEpisode(0, 1));
+    const Found found{FindEachEpisode(clips, playlists, withSpecial)};
+    EXPECT_TRUE(found[0].contains(5u));
+    EXPECT_EQ(duration > 0 ? (Found{{1u}, {2u}, {3u}, {4u}}) : Found(4),
+              Found(found.begin() + 1, found.end()));
+
+    // It is the first episode, in two segments that have playlists of their own
+    EXPECT_EQ((Found{{1u}, {2u}, {3u}, {4u}}),
+              FindEachEpisode(
+                  {{1u, 660s}, {2u, 661s}, {3u, 1322s}, {4u, 1323s}, {5u, 1324s}},
+                  {{1u, {1u, 2u}}, {2u, {3u}}, {3u, {4u}}, {4u, {5u}}, {11u, {1u}}, {12u, {2u}}},
+                  episodes));
+  }
+}
+
+// Discs with such a playlist on which it doesn't tell which episode is which
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_PartialPlayAllPlaylist_NothingTold)
+{
+  // Two episodes are numbered before it, the first of which is the last one
+  EXPECT_EQ(
+      Found(6),
+      FindEachEpisode(
+          {{1u, 1300s}, {2u, 1310s}, {3u, 1320s}, {4u, 1330s}, {5u, 1340s}, {6u, 2400s}},
+          {{1u, {6u}}, {2u, {1u}}, {3u, {2u, 3u}}, {4u, {2u}}, {5u, {3u}}, {6u, {4u}}, {7u, {5u}}},
+          {MakeEpisode(1, 1, 1320), MakeEpisode(1, 2, 1320), MakeEpisode(1, 3, 1320),
+           MakeEpisode(1, 4, 1320), MakeEpisode(1, 5, 1320), MakeEpisode(1, 6, 2400)}));
+
+  // There is an extra as well that is long enough to be an episode
+  EXPECT_EQ(Found(4),
+            FindEachEpisode(
+                {{1u, 1800s}, {2u, 1380s}, {3u, 1810s}, {4u, 1820s}, {5u, 2400s}},
+                {{3u, {2u, 1u, 3u}}, {4u, {1u}}, {5u, {2u}}, {6u, {3u}}, {7u, {4u}}, {20u, {5u}}},
+                {MakeEpisode(1, 1), MakeEpisode(1, 2), MakeEpisode(1, 3), MakeEpisode(1, 4)}));
+}
+
 //
 // ---- GetEpisodePlaylists – relaxed play-all playlist method -------------------------
 //
@@ -4095,6 +4295,166 @@ TEST_F(TestDiscDirectoryHelper,
   EXPECT_FALSE(isFound({900s, 60s, 100s, 1100s, 700s, 61s, 1390s, 59s}));
   // Only the opening titles are alike
   EXPECT_FALSE(isFound({90s, 1350s, 60s, 90s, 600s, 690s, 90s, 1300s, 100s}));
+}
+
+// Paddington (1976) UK DVDs - episodes shorter than the least length of one, until theirs is known
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_EpisodesBelowMinEpisodeDuration)
+{
+  CURL url("bluray://test/");
+  CFileItemList items;
+  CFileItemList allTitles;
+
+  // One title with a chapter for each episode
+  PlaylistMap single{{1u, MakePlaylist(1u, 1136s, {1u}, {284s, 290s, 273s, 289s})}};
+  ClipMap singleClips{{1u, MakeClip(1136s, {1u})}};
+  ASSERT_TRUE(Validate(singleClips, single));
+
+  // A title for each episode
+  PlaylistMap titles{{1u, MakePlaylist(1u, 294s, {1u}, {294s})},
+                     {2u, MakePlaylist(2u, 268s, {3u}, {268s})},
+                     {3u, MakePlaylist(3u, 283s, {4u}, {283s})},
+                     {4u, MakePlaylist(4u, 308s, {5u}, {308s})}};
+  ClipMap titlesClips{{1u, MakeClip(294s, {1u})},
+                      {3u, MakeClip(268s, {2u})},
+                      {4u, MakeClip(283s, {3u})},
+                      {5u, MakeClip(308s, {4u})}};
+  ASSERT_TRUE(Validate(titlesClips, titles));
+
+  for (const unsigned int duration : {0u, 300u})
+  {
+    SCOPED_TRACE(duration);
+    // The first is known, as when a scan has just begun
+    const Episodes episodes{MakeEpisode(1, 1, duration), MakeEpisode(1, 2), MakeEpisode(1, 3),
+                            MakeEpisode(1, 4)};
+    for (int episodeIndex = 0; episodeIndex < 4; ++episodeIndex)
+    {
+      SCOPED_TRACE(episodeIndex);
+      CDiscDirectoryHelper helper;
+      EXPECT_EQ(duration > 0, helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex,
+                                                         episodes, singleClips, single));
+      EXPECT_EQ(duration > 0 ? 1 : 0, items.Size());
+      EXPECT_EQ(duration > 0, helper.GetEpisodePlaylists(url, items, allTitles, episodeIndex,
+                                                         episodes, titlesClips, titles));
+      if (duration > 0)
+      {
+        EXPECT_EQ(std::set{static_cast<unsigned int>(episodeIndex + 1)}, GetPlaylists(items));
+      }
+    }
+  }
+}
+
+// A play all playlist isn't listed as an episode, whether or not a clip below the least length of
+// one is taken for an episode as well
+TEST_F(TestDiscDirectoryHelper, GetAllEpisodePlaylists_PlayAllBelowMinEpisodeDuration)
+{
+  const Episodes episodes{MakeEpisode(1, 1, 300), MakeEpisode(1, 2, 300), MakeEpisode(1, 3, 300)};
+  for (const auto& [intro, first] :
+       {std::pair{250s, 301s}, std::pair{230s, 301s}, std::pair{10s, 280s}})
+  {
+    SCOPED_TRACE(intro.count());
+    const PlaylistMap playlists{{1u, MakePlaylist(1u, first, {1u}, {first})},
+                                {2u, MakePlaylist(2u, 302s, {2u}, {302s})},
+                                {3u, MakePlaylist(3u, 303s, {3u}, {303s})},
+                                {800u, MakePlaylist(800u, intro + first + 605s, {9u, 1u, 2u, 3u},
+                                                    {intro, first, 302s, 303s})}};
+    const ClipMap clips{{1u, MakeClip(first, {1u, 800u})},
+                        {2u, MakeClip(302s, {2u, 800u})},
+                        {3u, MakeClip(303s, {3u, 800u})},
+                        {9u, MakeClip(intro, {800u})}};
+    CFileItemList items;
+    CDiscDirectoryHelper helper;
+    EXPECT_TRUE(helper.GetAllEpisodePlaylists(CURL("bluray://test/"), items, {}, GetTitle::MAIN,
+                                              episodes, clips, playlists));
+    EXPECT_EQ((std::set{1u, 2u, 3u}), GetPlaylists(items));
+  }
+}
+
+// Episodes shorter than the least length of one, and something else that could be one of them
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_EpisodesBelowMinEpisodeDuration_WithOthers)
+{
+  const Episodes two{MakeEpisode(1, 1, 300), MakeEpisode(1, 2, 300)};
+
+  // An extra of their length
+  EXPECT_EQ(Found(3), FindEachEpisode({{1u, 250s}, {2u, 299s}, {3u, 302s}, {4u, 303s}},
+                                      {{1u, {1u}}, {2u, {2u}}, {3u, {3u}}, {4u, {4u}}},
+                                      {MakeEpisode(1, 1, 300), MakeEpisode(1, 2, 300),
+                                       MakeEpisode(1, 3, 300)}));
+  EXPECT_EQ(Found(1), FindEachEpisode({{1u, 250s}, {2u, 285s}}, {{1u, {1u}}, {5u, {2u}}},
+                                      {MakeEpisode(1, 1, 300)}));
+
+  // One of another length
+  EXPECT_EQ((Found{{2u}, {4u}}), FindEachEpisode({{1u, 600s}, {2u, 285s}, {3u, 290s}},
+                                                 {{1u, {1u}}, {2u, {2u}}, {4u, {3u}}}, two));
+
+  // An extra of their length, while an episode is longer than listed or its length isn't known yet
+  for (const unsigned int second : {300u, 0u})
+  {
+    EXPECT_EQ(Found(2), FindEachEpisode({{1u, 250s}, {2u, 285s}, {3u, 380s}},
+                                        {{1u, {1u}}, {2u, {2u}}, {3u, {3u}}},
+                                        {MakeEpisode(1, 1, 300), MakeEpisode(1, 2, second)}))
+        << second;
+  }
+
+  // An extra of their length, while an episode is shorter than the lowered minimum
+  for (const unsigned int second : {300u, 0u})
+  {
+    EXPECT_EQ(Found(2), FindEachEpisode({{1u, 250s}, {2u, 285s}, {3u, 230s}},
+                                        {{1u, {1u}}, {2u, {2u}}, {3u, {3u}}},
+                                        {MakeEpisode(1, 1, 300), MakeEpisode(1, 2, second)}))
+        << second;
+  }
+  EXPECT_EQ(Found(2), FindEachEpisode({{1u, 250s}, {2u, 285s}, {3u, 195s}},
+                                      {{1u, {1u}}, {2u, {2u}}, {3u, {3u}}},
+                                      {MakeEpisode(1, 1, 300), MakeEpisode(1, 2)}));
+  EXPECT_EQ(Found(1), FindEachEpisode({{1u, 250s}, {2u, 230s}}, {{1u, {1u}}, {5u, {2u}}},
+                                      {MakeEpisode(1, 1, 300)}));
+
+  // Logos and menus are too short for that
+  EXPECT_EQ((Found{{2u}, {3u}}),
+            FindEachEpisode({{1u, 20s}, {2u, 285s}, {3u, 290s}, {4u, 90s}},
+                            {{1u, {1u}}, {2u, {2u}}, {3u, {3u}}, {4u, {4u}}}, two));
+
+  // Two play all playlists, one of which is as long as an episode
+  EXPECT_EQ(
+      Found(2),
+      FindEachEpisode(
+          {{1u, 60s}, {2u, 140s}, {3u, 84s}, {4u, 158s}},
+          {{1u, {1u}}, {2u, {2u}}, {800u, {1u, 2u}}, {11u, {3u}}, {12u, {4u}}, {900u, {3u, 4u}}},
+          {MakeEpisode(1, 1, 60), MakeEpisode(1, 2, 200)}));
+
+  // A play all playlist tells which are the episodes
+  EXPECT_EQ((Found{{2u}, {3u}}),
+            FindEachEpisode({{1u, 250s}, {2u, 285s}, {3u, 290s}},
+                            {{1u, {1u}}, {2u, {2u}}, {3u, {3u}}, {4u, {2u, 3u}}}, two));
+
+  // A special
+  Episodes withSpecial{two};
+  withSpecial.insert(withSpecial.begin(), MakeEpisode(0, 1));
+  const Found found{FindEachEpisode({{1u, 330s}, {2u, 285s}, {3u, 290s}},
+                                    {{1u, {1u}}, {2u, {2u}}, {3u, {3u}}}, withSpecial)};
+  EXPECT_TRUE(found[0].contains(1u));
+  EXPECT_EQ(Found(2), Found(found.begin() + 1, found.end()));
+}
+
+// An extra that is shorter than the least length of an episode is passed over as long as the
+// episodes are found without it
+TEST_F(TestDiscDirectoryHelper, GetEpisodePlaylists_ExtraBelowMinEpisodeDuration)
+{
+  const std::map<unsigned int, std::vector<unsigned int>> playlists{
+      {1u, {1u}}, {2u, {2u}}, {3u, {3u}}, {4u, {4u}}};
+  EXPECT_EQ(
+      (Found{{2u}, {3u}, {4u}}),
+      FindEachEpisode({{1u, 290s}, {2u, 355s}, {3u, 360s}, {4u, 365s}}, playlists,
+                      {MakeEpisode(1, 1, 360), MakeEpisode(1, 2, 360), MakeEpisode(1, 3, 360)}));
+  EXPECT_EQ(
+      (Found{{2u}, {3u}, {4u}}),
+      FindEachEpisode({{1u, 250s}, {2u, 301s}, {3u, 302s}, {4u, 303s}}, playlists,
+                      {MakeEpisode(1, 1, 300), MakeEpisode(1, 2, 300), MakeEpisode(1, 3, 300)}));
+  // One playlist with a clip for each episode
+  EXPECT_EQ((Found{{1u}, {1u}, {1u}}),
+            FindEachEpisode(
+                {{1u, 300s}, {2u, 301s}, {3u, 302s}, {4u, 250s}}, {{1u, {1u, 2u, 3u}}, {2u, {4u}}},
+                {MakeEpisode(1, 1, 300), MakeEpisode(1, 2, 300), MakeEpisode(1, 3, 300)}));
 }
 
 // The Penguin S1D3 UK BD - the episodes are 46 and 68 minutes long, but 60 and 72 by TVmaze. The

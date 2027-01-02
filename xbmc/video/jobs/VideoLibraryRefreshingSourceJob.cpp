@@ -71,8 +71,8 @@ bool CVideoLibraryRefreshingSourceJob::Work(CVideoDatabase& db)
   else
     paths.emplace_back(m_sourcePath);
 
-  // includes the encoded bluray://, udf:// and archive paths that disc images and rips are stored
-  // under, which do not start with the source path
+  // includes the encoded bluray://, dvd://, udf:// and archive paths that disc images and rips are
+  // stored under, which do not start with the source path
   std::set<int> pathIds;
   for (const std::string& path : paths)
   {
@@ -183,7 +183,7 @@ bool CVideoLibraryRefreshingSourceJob::Work(CVideoDatabase& db)
       mediaPath = CStackDirectory::GetFirstStackedFile(mediaPath);
     if (URIUtils::IsInArchive(mediaPath))
       mediaPath = CURL(mediaPath).GetHostName();
-    if (URIUtils::IsBlurayPath(mediaPath))
+    if (URIUtils::IsDiscUrl(mediaPath))
       mediaPath = URIUtils::GetDiscFile(mediaPath);
     if (!URIUtils::IsPlugin(mediaPath) &&
         !(refreshAll ? CDirectory::Exists(mediaPath) : CFile::Exists(mediaPath)))

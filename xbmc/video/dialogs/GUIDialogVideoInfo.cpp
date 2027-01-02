@@ -1464,9 +1464,9 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
 
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
 
-  // A version or an extra that is a playlist shares its disc with the movie and others
+  // A version or an extra that is a disc title shares its disc with the movie and others
   const bool playlistAsset{IsRemovableVideoAsset(*item) &&
-                           URIUtils::IsBlurayPath(item->GetVideoInfoTag()->GetPath())};
+                           URIUtils::IsDiscUrl(item->GetVideoInfoTag()->GetPath())};
 
   // check if the user is allowed to delete the actual file as well
   if (!playlistAsset &&
@@ -1479,12 +1479,11 @@ bool CGUIDialogVideoInfo::DeleteVideoItem(const std::shared_ptr<CFileItem>& item
     std::string strDeletePath = item->GetVideoInfoTag()->GetPath();
 
     // Asked of the file as well, as the base of a disc in an archive is the folder of the archive
-    const std::string file{URIUtils::IsBlurayPath(strDeletePath)
-                               ? URIUtils::GetDiscFile(strDeletePath)
-                               : strDeletePath};
+    const std::string file{URIUtils::IsDiscUrl(strDeletePath) ? URIUtils::GetDiscFile(strDeletePath)
+                                                              : strDeletePath};
     bool canDelete{CUtil::SupportsDeleteAndRename(file)};
 
-    if (URIUtils::IsBlurayPath(strDeletePath) || VIDEO::IsDVDFile(*item) || VIDEO::IsBDFile(*item))
+    if (URIUtils::IsDiscUrl(strDeletePath) || VIDEO::IsDVDFile(*item) || VIDEO::IsBDFile(*item))
     {
       strDeletePath = URIUtils::GetDiscBase(strDeletePath);
       if (!URIUtils::IsDiscImage(file))

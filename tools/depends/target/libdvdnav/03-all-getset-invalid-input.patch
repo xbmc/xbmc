@@ -1,0 +1,68 @@
+From 8bdf1c0e17b7f397bdd2ecf4f7151e6be2df7afb Mon Sep 17 00:00:00 2001
+From: Saifelden Mohamed Ismail <saifeldenmi@gmail.com>
+Date: Mon, 21 Dec 2026 23:23:26 +0100
+Subject: [PATCH] getset: replace asserts and NULL derefs on invalid input with
+ errors
+
+
+[Kodi: the last hunk reads pgci_ut itself, as 7.0.0 has no ifo_menu_pgci_ut()]
+---
+ src/vm/getset.c | 19 ++++++++++++++++---
+ 1 file changed, 16 insertions(+), 3 deletions(-)
+
+--- a/src/vm/getset.c
++++ b/src/vm/getset.c
+@@ -48,7 +48,8 @@
+ }
+ 
+ int set_PTT(vm_t *vm, int tt, int ptt) {
+-  assert(tt <= vm->vmgi->tt_srpt->nr_of_srpts);
++  if (tt < 1 || tt > vm->vmgi->tt_srpt->nr_of_srpts)
++    return 0;
+   return set_VTS_PTT(vm, vm->vmgi->tt_srpt->title[tt - 1].title_set_nr,
+                      vm->vmgi->tt_srpt->title[tt - 1].vts_ttn, ptt);
+ }
+@@ -90,7 +91,8 @@
+ }
+ 
+ int set_PROG(vm_t *vm, int tt, int pgcn, int pgn) {
+-  assert(tt <= vm->vmgi->tt_srpt->nr_of_srpts);
++  if (tt < 1 || tt > vm->vmgi->tt_srpt->nr_of_srpts)
++    return 0;
+   return set_VTS_PROG(vm, vm->vmgi->tt_srpt->title[tt - 1].title_set_nr,
+                      vm->vmgi->tt_srpt->title[tt - 1].vts_ttn, pgcn, pgn);
+ }
+@@ -113,7 +115,8 @@
+ 
+   (vm->state).TT_PGCN_REG = pgcN;
+   (vm->state).TTN_REG     = get_TT(vm, vtsN, vts_ttn);
+-  assert( (vm->state.TTN_REG) != 0 );
++  if( (vm->state.TTN_REG) == 0 )
++    return 0;
+   (vm->state).VTS_TTN_REG = vts_ttn;
+   (vm->state).vtsN        = vtsN;  /* Not sure about this one. We can get to it easily from TTN_REG */
+   /* Any other registers? */
+@@ -157,6 +160,11 @@
+     return 0;
+   }
+ 
++  if (pgcit->pgci_srp[pgcN - 1].pgc == NULL) {
++    Log1(vm, "pgcN = %d has no valid PGC", pgcN);
++    return 0;
++  }
++
+   (vm->state).pgc = pgcit->pgci_srp[pgcN - 1].pgc;
+   (vm->state).pgcN = pgcN;
+   (vm->state).pgN = 1;
+@@ -318,6 +326,11 @@
+     return NULL; /*  error? */
+   }
+ 
++  if(h->pgci_ut->nr_of_lus == 0 || h->pgci_ut->lu == NULL) {
++    Log0(vm, "*** pgci_ut has no language units ***");
++    return NULL;
++  }
++
+   i = 0;
+   while(i < h->pgci_ut->nr_of_lus
+         && h->pgci_ut->lu[i].lang_code != lang)

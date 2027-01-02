@@ -56,7 +56,6 @@
 #include "utils/ArtUtils.h"
 #include "utils/ContentNames.h"
 #include "utils/DefaultArt.h"
-#include "utils/DiscsUtils.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/FileUtils.h"
 #include "utils/GroupUtils.h"
@@ -890,7 +889,7 @@ bool ChooseAndSaveDiscPlaylist(CFileItem& item, bool offerMenu)
     return false;
 
   // The disc's menu is played, but is no playlist to save
-  if (item.GetDynPath() == oldPath || URIUtils::IsBlurayMenuPath(item.GetDynPath()))
+  if (item.GetDynPath() == oldPath || URIUtils::IsDiscMenuPath(item.GetDynPath()))
     return true;
 
   if (!VIDEO::UTILS::SaveDiscPlaylist(item))
@@ -1148,10 +1147,9 @@ void CGUIWindowVideoBase::GetContextButtons(int itemNumber, CContextButtons &but
       if (PLAYLIST::IsSmartPlayList(*item) || PLAYLIST::IsSmartPlayList(*m_vecItems))
         buttons.Add(CONTEXT_BUTTON_EDIT_SMART_PLAYLIST, 586);
 
-      // Either a resolved bluray:// playlist, or a disc (BDMV folder or ISO) for which a
-      // playlist has not been chosen yet
-      if (!item->IsFolder() && (URIUtils::IsBlurayPath(item->GetDynPath()) ||
-                                VIDEO::IsBDFile(*item) || ::UTILS::DISCS::IsBlurayDiscImage(*item)))
+      // Either a resolved bluray:// playlist or dvd:// title, or a disc (its folder or ISO) for
+      // which one has not been chosen yet
+      if (!item->IsFolder() && VIDEO::UTILS::IsOnDiscWithTitles(*item))
       {
         buttons.Add(CONTEXT_BUTTON_CHOOSE_PLAYLIST,
                     VIDEO::UTILS::CanSaveDiscPlaylist(*item) ? 13484 : 13424);

@@ -27,6 +27,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/PlayerUtils.h"
+#include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 #include "windowing/WinSystem.h"
@@ -127,7 +128,11 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
   {
     bool needToClose = false;
 
-    if (item.IsDiscImage() || VIDEO::IsDVDFile(item))
+    // A DVD's title opens in place, as a seek into another part of a stack needs. Closing first
+    // would have the playlist player stop it.
+    const std::string& path{item.GetDynPath()};
+    if (item.IsDiscImage() || VIDEO::IsDVDFile(item) ||
+        (URIUtils::IsProtocol(path, "dvd") && URIUtils::GetDiscTitleFromPath(path) == -1))
       needToClose = true;
 
     if (player->m_name != newPlayer)

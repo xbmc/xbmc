@@ -185,7 +185,7 @@ std::string GetFolderThumb(const CFileItem& item, const std::string& folderJPG /
   if (item.IsMultiPath())
     folder = CMultiPathDirectory::GetFirstPath(item.GetPath());
 
-  if (item.IsStack() || URIUtils::IsInArchive(folder) || URIUtils::IsBlurayPath(folder))
+  if (item.IsStack() || URIUtils::IsInArchive(folder) || URIUtils::IsDiscUrl(folder))
     URIUtils::GetParentPath(item.GetPath(), folder);
   else if (URIUtils::IsDiscPath(folder))
     folder = URIUtils::GetDiscBasePath(folder);
@@ -244,7 +244,7 @@ std::string GetLocalArtBaseFilename(const CFileItem& item,
   if (item.IsMultiPath())
     strFile = CMultiPathDirectory::GetFirstPath(item.GetPath());
 
-  if (URIUtils::IsBlurayPath(item.GetDynPath()))
+  if (URIUtils::IsDiscUrl(item.GetDynPath()))
     file = strFile = URIUtils::GetDiscFile(item.GetDynPath());
 
   bool isOpticalMediaFolder{false};
@@ -341,7 +341,7 @@ std::string GetLocalFanart(const CFileItem& item)
     file = url.GetHostName();
   }
 
-  if (URIUtils::IsBlurayPath(file))
+  if (URIUtils::IsDiscUrl(file))
     file = URIUtils::GetDiscFile(file);
 
   // no local fanart available for these
@@ -429,7 +429,7 @@ std::string GetTBNFile(const CFileItem& item, int season /* = - 1 */, int episod
     const CURL url(file);
     file = url.GetHostName();
   }
-  else if (URIUtils::IsBlurayPath(file))
+  else if (URIUtils::IsDiscUrl(file))
     file = URIUtils::GetDiscFile(file);
 
   CURL url(file);

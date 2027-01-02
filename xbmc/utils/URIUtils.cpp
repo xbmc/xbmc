@@ -16,9 +16,6 @@
 #include "URIPolicy.h"
 #include "URL.h"
 #include "Util.h"
-#ifdef HAVE_LIBBLURAY
-#include "filesystem/BlurayDirectory.h"
-#endif
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/SpecialProtocol.h"
 #include "filesystem/StackDirectory.h"
@@ -622,9 +619,9 @@ bool URIUtils::GetParentPath(const std::string& strPath, std::string& strParent)
     strFile = url.GetHostName();
     return GetParentPath(strFile, strParent);
   }
-  else if (url.IsProtocol("bluray"))
+  else if (url.IsDiscUrl())
   {
-    const CURL url2(url.GetHostName()); // strip bluray://
+    const CURL url2(url.GetHostName()); // strip the disc url
     if (url2.IsProtocol("udf"))
     {
       strFile = url2.GetHostName(); // strip udf://
@@ -746,12 +743,12 @@ std::string URIUtils::GetContainingFolder(const std::string& strPath)
   if ((IsBDFile(strPath) || IsDVDFile(strPath)) && IsDiscPath(GetDirectory(strPath)))
     basepath = GetDiscBasePath(strPath);
 
-#ifdef HAVE_LIBBLURAY
-  if (IsBlurayPath(strPath))
-    basepath = CBlurayDirectory::GetBasePath(CURL(strPath));
-#endif
-
-  if (const CURL url(strPath); IsArchive(url))
+  if (const CURL url(strPath); url.IsDiscUrl())
+  {
+    const CURL disc(url.GetHostName());
+    basepath = disc.IsProtocol("udf") ? disc.GetHostName() : disc.Get(); // ISO, or a rip's folder
+  }
+  else if (IsArchive(url))
   {
     if (const std::string & hostname{url.GetHostName()}; !hostname.empty())
       basepath = hostname;
@@ -779,7 +776,7 @@ bool URIUtils::IsDiscPath(const std::string& path)
 
 std::string URIUtils::GetDiscBase(const std::string& file)
 {
-  std::string discFile{IsBlurayPath(file) ? GetDiscFile(file) : file};
+  std::string discFile{IsDiscUrl(file) ? GetDiscFile(file) : file};
   if (IsDiscImage(discFile))
     return discFile; // return .ISO
 
@@ -813,20 +810,35 @@ std::string URIUtils::RemoveDiscPath(const std::string& path)
 
 std::string URIUtils::GetDiscFile(const std::string& path)
 {
-  if (!IsBlurayPath(path))
+  if (!IsDiscUrl(path))
     return {};
 
   const CURL url(path);
-  const CURL url2(url.GetHostName()); // strip bluray://
+  const CURL url2(url.GetHostName()); // strip the disc url
 
   if (url2.IsProtocol("udf"))
     return url2.GetHostName(); // ISO so strip udf:// before return
+  if (url.IsProtocol("dvd"))
+    return AddFileToFolder(url2.Get(), "VIDEO_TS", "VIDEO_TS.IFO"); // VIDEO_TS
   return AddFileToFolder(url2.Get(), "BDMV", "index.bdmv"); // BDMV
+}
+
+std::string URIUtils::GetDiscImageRoot(const std::string& path)
+{
+  if (!IsDiscUrl(path))
+    return {};
+
+  std::string root{CURL(path).GetHostName()};
+  const CURL url(root);
+  if (url.IsProtocol("udf") && url.GetFileName().empty())
+    root = url.GetHostName();
+
+  return IsDiscImage(root) ? root : std::string{};
 }
 
 std::string URIUtils::GetDiscUnderlyingFile(const CURL& url)
 {
-  if (!url.IsProtocol("bluray"))
+  if (!url.IsBlurayPath())
     return {};
 
   const std::string& host = url.GetHostName();
@@ -836,22 +848,22 @@ std::string URIUtils::GetDiscUnderlyingFile(const CURL& url)
   return AddFileToFolder(host, filename);
 }
 
-std::string URIUtils::GetBlurayMenuPath(const std::string& path)
+std::string URIUtils::GetDiscMenuPath(const std::string& path)
 {
   if (IsContainerPath(path))
     return {};
 
-  return AddFileToFolder(GetBlurayPath(path), "menu");
+  return AddFileToFolder(GetDiscPath(path), "menu");
 }
 
-std::string URIUtils::GetBlurayTitlesPath(const std::string& path,
-                                          GetAllTitles getAllTitles,
-                                          AllTitlesOptions options)
+std::string URIUtils::GetDiscTitlesPath(const std::string& path,
+                                        GetAllTitles getAllTitles,
+                                        AllTitlesOptions options)
 {
   if (IsContainerPath(path))
     return {};
 
-  std::string newPath{AddFileToFolder(GetBlurayPath(path), "root", "titles")};
+  std::string newPath{AddFileToFolder(GetDiscPath(path), "root", "titles")};
   if (options == AllTitlesOptions::EPISODES)
     newPath = AddFileToFolder(newPath, "episodes");
   if (getAllTitles == GetAllTitles::ALL)
@@ -859,48 +871,48 @@ std::string URIUtils::GetBlurayTitlesPath(const std::string& path,
   return newPath;
 }
 
-std::string URIUtils::GetBlurayMainTitlePath(const std::string& path, GetAllTitles getAllTitles)
+std::string URIUtils::GetDiscMainTitlePath(const std::string& path, GetAllTitles getAllTitles)
 {
   if (IsContainerPath(path))
     return {};
 
-  std::string newPath{AddFileToFolder(GetBlurayPath(path), "root", "main")};
+  std::string newPath{AddFileToFolder(GetDiscPath(path), "root", "main")};
   if (getAllTitles == GetAllTitles::ALL)
     newPath = AddFileToFolder(newPath, "all");
   return newPath;
 }
 
-std::string URIUtils::GetBlurayEpisodePath(const std::string& path, int season, int episode)
+std::string URIUtils::GetDiscEpisodePath(const std::string& path, int season, int episode)
 {
   if (IsContainerPath(path))
     return {};
 
-  return AddFileToFolder(GetBlurayPath(path), "root", "episode", std::to_string(season),
+  return AddFileToFolder(GetDiscPath(path), "root", "episode", std::to_string(season),
                          std::to_string(episode));
 }
 
-std::string URIUtils::GetBlurayAllEpisodesPath(const std::string& path)
+std::string URIUtils::GetDiscAllEpisodesPath(const std::string& path)
 {
   if (IsContainerPath(path))
     return {};
 
-  return AddFileToFolder(GetBlurayPath(path), "root", "episode", "all");
+  return AddFileToFolder(GetDiscPath(path), "root", "episode", "all");
 }
 
-std::string URIUtils::GetBlurayExtrasPath(const std::string& path)
+std::string URIUtils::GetDiscExtrasPath(const std::string& path)
 {
   if (IsContainerPath(path))
     return {};
 
-  return AddFileToFolder(GetBlurayPath(path), "root", "extras");
+  return AddFileToFolder(GetDiscPath(path), "root", "extras");
 }
 
-std::string URIUtils::GetBlurayExtraTitlesPath(const std::string& path)
+std::string URIUtils::GetDiscExtraTitlesPath(const std::string& path)
 {
   if (IsContainerPath(path))
     return {};
 
-  return AddFileToFolder(GetBlurayPath(path), "root", "extras", "titles");
+  return AddFileToFolder(GetDiscPath(path), "root", "extras", "titles");
 }
 
 std::string URIUtils::GetBlurayPlaylistPath(const std::string& path, int playlist /* = -1 */)
@@ -912,49 +924,94 @@ std::string URIUtils::GetBlurayPlaylistPath(const std::string& path, int playlis
                          playlist != -1 ? StringUtils::Format("{:05}.mpls", playlist) : "");
 }
 
-std::string URIUtils::GetBlurayPath(const std::string& path)
+std::string URIUtils::GetDiscPath(const std::string& path,
+                                  ImageDisc imageDisc /* = ImageDisc::BLURAY */)
 {
   if (IsContainerPath(path))
     return {};
 
-  if (IsBlurayPath(path))
+  if (IsDiscUrl(path))
   {
-    // Already bluray:// path
     CURL url(path);
     url.SetFileName("");
     return url.Get();
   }
 
-  std::string newPath{};
+  std::string disc;
+  bool isDVD{false};
   if (IsDiscImage(path))
   {
     CURL url("udf://");
     url.SetHostName(path);
-    newPath = url.Get();
+    disc = url.Get();
+    isDVD = imageDisc == ImageDisc::DVD;
   }
   else if (IsBDFile(path))
-    newPath = GetDiscBasePath(path);
-
-  if (!newPath.empty())
+    disc = GetDiscBasePath(path);
+  else if (IsDVDFile(path))
   {
-    CURL url("bluray://");
-    url.SetHostName(newPath);
-    newPath = url.Get();
+    // A dvd:// url leads back to the VIDEO_TS.IFO in the disc's VIDEO_TS folder, so it can't name a
+    // disc copied without that folder, nor one of a disc's title sets
+    const std::string base{GetDiscBasePath(path)};
+    if (AddFileToFolder(base, "VIDEO_TS", "VIDEO_TS.IFO") == path)
+      disc = base;
+    isDVD = true;
   }
 
-  return newPath;
+  if (disc.empty())
+    return {};
+
+  CURL url(isDVD ? "dvd://" : "bluray://");
+  url.SetHostName(disc);
+  return url.Get();
 }
 
-int URIUtils::GetBlurayPlaylistFromPath(const std::string& path)
+std::string URIUtils::GetBlurayPath(const std::string& path)
 {
-  int playlist{-1};
+  if (IsBlurayPath(path) || IsDiscImage(path) || IsBDFile(path))
+    return GetDiscPath(path);
+  return {};
+}
+
+std::string URIUtils::GetDiscTitlePath(const std::string& path, int title /* = -1 */)
+{
+  if (const std::string disc{GetDiscPath(path)}; IsProtocol(disc, "dvd"))
+    return AddFileToFolder(disc, "title", title != -1 ? StringUtils::Format("{:02}", title) : "");
+
+  return GetBlurayPlaylistPath(path, title);
+}
+
+std::vector<std::string> URIUtils::GetDiscTitlesPaths(const std::string& file)
+{
+  std::vector<std::string> discs;
+  if (IsDiscImage(file))
+    discs = {GetDiscPath(file, ImageDisc::BLURAY), GetDiscPath(file, ImageDisc::DVD)};
+  else if (IsBDFile(file) || IsDVDFile(file))
+    discs = {GetDiscPath(file)};
+
+  std::vector<std::string> paths;
+  for (const std::string& disc : discs)
+  {
+    if (!disc.empty())
+      paths.emplace_back(GetDiscTitlePath(disc));
+  }
+  return paths;
+}
+
+int URIUtils::GetDiscTitleFromPath(const std::string& path)
+{
+  if (IsProtocol(path, "dvd") && IsDiscUrl(path))
+  {
+    // The first title is 1
+    CRegExp regex{true, CRegExp::autoUtf8, R"(^title\/(?!00)(\d{2})$)"};
+    return regex.RegFind(CURL(path).GetFileName()) != -1 ? std::stoi(regex.GetMatch(1)) : -1;
+  }
   if (IsBlurayPath(path))
   {
     CRegExp regex{true, CRegExp::autoUtf8, R"(\/(\d{5}).mpls$)"};
-    if (regex.RegFind(path) != -1)
-      playlist = std::stoi(regex.GetMatch(1));
+    return regex.RegFind(path) != -1 ? std::stoi(regex.GetMatch(1)) : -1;
   }
-  return playlist;
+  return -1;
 }
 
 bool URIUtils::CompareDiscPaths(const std::string& path1, const std::string& path2)
@@ -1198,8 +1255,9 @@ bool URIUtils::IsRemote(const std::string& strFile)
 
 bool URIUtils::IsOnDVD(const std::string& strFile)
 {
+  // A dvd:// url naming a disc may name one anywhere, as a bluray:// url does
   if (IsProtocol(strFile, "dvd"))
-    return true;
+    return !IsDiscUrl(strFile);
 
   if (IsProtocol(strFile, "udf"))
     return true;
@@ -1343,7 +1401,7 @@ bool URIUtils::IsDVD(const std::string& strFile)
 
 #if defined(TARGET_WINDOWS)
   if (IsProtocol(strFile, "dvd"))
-    return true;
+    return !IsDiscUrl(strFile);
 
   if(strFile.size() < 2 || (strFile.substr(1) != ":\\" && strFile.substr(1) != ":"))
     return false;
@@ -1786,9 +1844,19 @@ bool URIUtils::IsBlurayPath(const std::string& strFile)
   return IsProtocol(strFile, "bluray");
 }
 
-bool URIUtils::IsBlurayMenuPath(const std::string& file)
+bool URIUtils::IsDiscUrl(const std::string& path)
 {
-  return IsBlurayPath(file) && GetFileName(file) == "menu";
+  return IsBlurayPath(path) || (IsProtocol(path, "dvd") && CURL(path).IsDiscUrl());
+}
+
+bool URIUtils::IsDiscMenuPath(const std::string& path)
+{
+  return IsDiscUrl(path) && GetFileName(path) == "menu";
+}
+
+bool URIUtils::IsRemovableDiscPath(const std::string& path)
+{
+  return IsDiscUrl(path) && IsProtocol(CURL(path).GetHostName(), "removable");
 }
 
 bool URIUtils::IsOpticalMediaFile(const std::string& file)

@@ -274,6 +274,13 @@ public:
                                   const PlaylistInformation& currentPlaylistInformation);
 
   /*!
+  \brief Whether the playlist/title an item is played by is the item itself (eg. a short episode or extra), and so what
+  \      played, however short. One picked from the disc for the item is not, as it could be a trailer picked for a movie.
+  \      That is saved as the movie's file, so a library movie's is not either.
+  */
+  static bool IsItemsOwnTitle(const CFileItem& item);
+
+  /*!
   \brief Function shared with DVDInputStreamBluray (for Blurays) and DVDInputStreamNavigator (for DVDs) to updates the given fileitem with 
   \      the state and streamdetails of what is decided to be the main (ie. main movie) title
   \param type playback type (DVD or Bluray)

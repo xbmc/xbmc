@@ -615,7 +615,9 @@ if(HOST_CAN_EXECUTE_TARGET AND ENABLE_TESTING)
     core_target_precompile_headers(${APP_NAME_LC}-test)
   endif()
 
-  set_target_properties(PROPERTIES ENABLE_EXPORTS ON)
+  # The wrapped libraries take what they need of Kodi from the program that loads them
+  set_target_properties(${APP_NAME_LC}-test PROPERTIES ENABLE_EXPORTS ON)
+  add_dependencies(${APP_NAME_LC}-test ${APP_NAME_LC}-libraries)
 
   whole_archive(_TEST_LIBRARIES ${core_DEPENDS} LIBRARY::Gtest)
   target_link_libraries(${APP_NAME_LC}-test PRIVATE ${SYSTEM_LDFLAGS} ${_TEST_LIBRARIES} lib${APP_NAME_LC} ${DEPLIBS} ${CMAKE_DL_LIBS})

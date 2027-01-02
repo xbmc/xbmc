@@ -136,6 +136,11 @@ typedef struct SScanSettings
      */
     void DeferMovieExtras() { m_deferMovieExtras = true; }
 
+    /*! \brief The file of the movie that RetrieveVideoInfo() adds again, which it stays on when its
+     disc offers no playlist but those of extras
+     */
+    void SetRefreshedFile(const std::string& file) { m_refreshedFile = file; }
+
     /*! \brief The paths of the videos RetrieveVideoInfo() added, or added again to their movie */
     std::vector<std::string> GetAddedPaths() const
     {
@@ -193,12 +198,12 @@ typedef struct SScanSettings
 
     static std::string GetMovieSetInfoFolder(const std::string& setTitle);
 
-    /*! \brief Read the streamdetails of a stack of blurays that have their playlists chosen, as a
-     scan does: those of the first and its external subtitles, with the duration of all.
+    /*! \brief Read the streamdetails of a stack of discs that have their playlists or titles
+     chosen, as a scan does: those of the first and its external subtitles, with the duration of all.
      \param item the stack, which is given the streamdetails
      \return true if every part of it could be read
      */
-    static bool ReadBlurayStack(CFileItem& item);
+    static bool ReadDiscStack(CFileItem& item);
 
   protected:
     virtual void Process();
@@ -387,17 +392,17 @@ typedef struct SScanSettings
                                           CVideoDatabase& db);
 
     /*!
-     * \brief Add bluray playlists found for the same disc as movie and/or versions.
-     * \param[in] blurayItems all candidate playlists found for the disc
+     * \brief Add the titles found for the same disc, ie. a bluray's playlists, as movie and/or versions.
+     * \param[in] discItems all candidate titles found for the disc
      * \param[in] scraper scraper used for the lookup
      * \param[in] bDirNames whether directory names are used for identification
      * \param[in] useLocal whether to use local information for artwork etc.
      * \return InfoRet::INFO_ERROR on failure, InfoRet::ADDED if movie added, InfoRet::HAVE_ALREADY if versions added
      */
-    InfoRet AddBlurayPlaylistVersions(const CFileItemList& blurayItems,
-                                      const ADDON::ScraperPtr& scraper,
-                                      bool bDirNames,
-                                      bool useLocal);
+    InfoRet AddDiscTitleVersions(const CFileItemList& discItems,
+                                 const ADDON::ScraperPtr& scraper,
+                                 bool bDirNames,
+                                 bool useLocal);
 
     std::pair<InfoType, std::unique_ptr<IVideoInfoTagLoader>> ReadInfoTag(
         CFileItem& item, const ADDON::ScraperPtr& scraper, bool lookInFolder, bool resetTag);
@@ -443,6 +448,9 @@ typedef struct SScanSettings
 
     //! Whether RetrieveVideoInfo() leaves a movie's extras to AddMovieExtras()
     bool m_deferMovieExtras{false};
+
+    //! The file given to SetRefreshedFile()
+    std::string m_refreshedFile;
 
     //! The movie given to RefreshInPlace()
     int m_movieInPlace{-1};

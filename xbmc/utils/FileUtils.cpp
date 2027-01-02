@@ -203,8 +203,8 @@ CDateTime CFileUtils::GetModificationDate(const int& code, const std::string& st
     if (URIUtils::IsInArchive(file))
       file = CURL(file).GetHostName();
 
-    // A playlist within a disc image has no date of its own, so use the image's
-    if (URIUtils::IsBlurayPath(file))
+    // A title within a disc image has no date of its own, so use the image's
+    if (URIUtils::IsDiscUrl(file))
     {
       if (std::string discFile{URIUtils::GetDiscFile(file)}; URIUtils::IsDiscImage(discFile))
         file = std::move(discFile);

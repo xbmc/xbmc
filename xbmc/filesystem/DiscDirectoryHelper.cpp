@@ -14,6 +14,9 @@
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogOK.h"
 #include "dialogs/GUIDialogSimpleMenu.h"
+#if defined(HAS_UDFREAD)
+#include "filesystem/UDFContext.h"
+#endif
 #include "media/MediaType.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -24,8 +27,8 @@
 #include "threads/IRunnable.h"
 #include "utils/ArtTypes.h"
 #include "utils/DefaultArt.h"
+#include "utils/DiscsUtils.h"
 #include "utils/ItemProperties.h"
-#include "utils/RegExp.h"
 #include "utils/StreamUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -88,15 +91,14 @@ private:
 CDiscDirectoryHelper::CDiscDirectoryHelper()
 {
   Reset();
-
-  m_minEpisodeDuration = std::chrono::milliseconds(CServiceBroker::GetSettingsComponent()
-                                                       ->GetAdvancedSettings()
-                                                       ->m_minimumEpisodePlaylistDuration *
-                                                   1000);
 }
 
 void CDiscDirectoryHelper::Reset()
 {
+  m_minEpisodeDuration = std::chrono::milliseconds(CServiceBroker::GetSettingsComponent()
+                                                       ->GetAdvancedSettings()
+                                                       ->m_minimumEpisodePlaylistDuration *
+                                                   1000);
   m_allEpisodes = AllEpisodes::SINGLE;
   m_isSpecial = IsSpecial::EPISODE;
   m_numEpisodes = 0;
@@ -437,6 +439,20 @@ bool ArePlayAllPlaylistClipsEpisodes(const ClipMap& clips,
   }
 
   return true;
+}
+
+// The minimum duration of an episode, lowered for episodes known to be no longer than that
+std::chrono::milliseconds LowerMinEpisodeDuration(const Episodes& episodesOnDisc,
+                                                  std::chrono::milliseconds minEpisodeDuration)
+{
+  std::chrono::milliseconds lowered{minEpisodeDuration};
+  for (const Episode& e : episodesOnDisc)
+  {
+    const std::chrono::milliseconds duration{e.duration * 1000ms};
+    if (e.iSeason > 0 && duration > 0ms && duration <= minEpisodeDuration)
+      lowered = std::min(lowered, duration * (100 - DURATION_TOLERANCE_PERCENT) / 100);
+  }
+  return lowered;
 }
 
 bool AnyEpisodeDurationKnown(const Episodes& episodesOnDisc)
@@ -973,6 +989,74 @@ void CDiscDirectoryHelper::FindPlayAllPlaylists(const ClipMap& clips,
     CLog::LogF(LOGDEBUG, "No play all playlists found");
 }
 
+std::optional<CDiscDirectoryHelper::PartialPlayAll> CDiscDirectoryHelper::FindPartialPlayAll(
+    const ClipMap& clips,
+    const PlaylistMap& playlists,
+    const Episodes& episodesOnDisc,
+    std::chrono::milliseconds minEpisodeDuration)
+{
+  // Look for a playlist that is like a play all playlist (see FindPlayAllPlaylists()) but for the
+  // number of episodes (example Dad's Army S6D1 UK DVD). It could also be an episode made of
+  // segments, or play extras. So there have to be as many other playlists as episodes, long enough
+  // to be one and too short to be two, which leaves none for it to be.
+  const size_t numEpisodes{episodesOnDisc.size()};
+  if (std::ranges::any_of(episodesOnDisc, [](const Episode& e) { return e.iSeason == 0; }))
+    return {}; // No way of telling which playlist is the special
+
+  for (const auto& [playlistNumber, playlistInformation] : playlists)
+  {
+    const std::vector<size_t> positions{
+        GetEpisodeClipPositions(clips, playlistInformation, minEpisodeDuration)};
+    std::map<unsigned int, std::vector<unsigned int>> clipPlaylists;
+    if (positions.size() < 2 || positions.size() >= numEpisodes ||
+        !IsPlayAllPlaylistFillerRegular(playlistInformation.clips, positions) ||
+        !ArePlayAllPlaylistClipsEpisodes(clips, playlistInformation, {}, 0, minEpisodeDuration) ||
+        !ProcessPlaylistClips(clips, playlists, playlistNumber, minEpisodeDuration,
+                              playlistInformation, clipPlaylists))
+      continue;
+
+    PartialPlayAll playAll{.playlist = playlistNumber, .played = {}, .others = {}};
+    std::set<unsigned int> known{playlistNumber};
+    std::set<unsigned int> episodeClips;
+    std::chrono::milliseconds averageDuration{0ms};
+    for (const size_t position : positions)
+    {
+      const unsigned int clip{playlistInformation.clips[position]};
+      const auto& episodePlaylists{playAll.played.emplace_back(clipPlaylists[clip])};
+      known.insert(episodePlaylists.begin(), episodePlaylists.end());
+      episodeClips.insert(clip);
+      averageDuration += clips.at(clip).duration;
+    }
+    averageDuration /= static_cast<int>(positions.size());
+
+    // Copies of one another together
+    std::map<std::pair<int64_t, std::vector<unsigned int>>, std::vector<unsigned int>> others;
+    for (const auto& [playlist, information] : playlists)
+    {
+      if (information.duration >= minEpisodeDuration && !known.contains(playlist))
+        others[{information.duration.count(), information.clips}].emplace_back(playlist);
+    }
+    if (episodeClips.size() + others.size() != numEpisodes ||
+        episodeClips.size() != positions.size() ||
+        !std::ranges::all_of(others,
+                             [averageDuration](const auto& other)
+                             {
+                               const std::chrono::milliseconds duration{other.first.first};
+                               return duration * 100 >=
+                                          averageDuration *
+                                              (100 - DURATION_TOLERANCE_SCRAPED_PERCENT) &&
+                                      duration < averageDuration * 2;
+                             }))
+      continue;
+
+    CLog::LogF(LOGDEBUG, "Playlist {} plays {} of the {} episodes", playlistNumber,
+               positions.size(), numEpisodes);
+    std::ranges::copy(others | std::views::values, std::back_inserter(playAll.others));
+    return playAll;
+  }
+  return {};
+}
+
 void CDiscDirectoryHelper::FindGroups(const PlaylistMap& playlists, const Episodes& episodesOnDisc)
 {
   // Look for groups of playlists - consecutively numbered playlists where the number of playlists
@@ -1348,6 +1432,83 @@ void CDiscDirectoryHelper::UseRelaxedPlayAllPlaylistMethod(int episodeIndex,
       ++index;
     }
   }
+}
+
+void CDiscDirectoryHelper::UsePartialPlayAllOrder(int episodeIndex,
+                                                  const Episodes& episodesOnDisc,
+                                                  const PartialPlayAll& playAll,
+                                                  const PlaylistMap& playlists)
+{
+  // The order in which the playlist plays its episodes, which isn't always that of their numbers
+  // (example Hancock's Half Hour S2-3 UK DVD). The others may be numbered in any order as well.
+  //
+  // Assumptions
+  //   1) At most one episode is numbered before that playlist and all it plays, and comes first
+  //   2) Those numbered after them all come after them. If there are more, their order is unknown
+  //      (the last two in the example are swapped)
+  //   3) None is numbered in between, as nothing would tell where it belongs (example Hancock's
+  //      Half Hour S5D1 UK DVD, where it is the last episode)
+  //   4) Where an episode's duration is known, it matches the duration of its playlist. If one does
+  //      not, the order is wrong for the others too
+  std::set<unsigned int> known{playAll.playlist};
+  for (const unsigned int playlist : playAll.played | std::views::join)
+    known.insert(playlist);
+  const auto isBefore{[&known](const std::vector<unsigned int>& copies)
+                      { return copies.back() < *known.begin(); }};
+  const auto isAfter{[&known](const std::vector<unsigned int>& copies)
+                     { return copies.front() > *known.rbegin(); }};
+  const size_t before{static_cast<size_t>(std::ranges::count_if(playAll.others, isBefore))};
+  const size_t after{static_cast<size_t>(std::ranges::count_if(playAll.others, isAfter))};
+  if (before > 1 || before + after != playAll.others.size())
+  {
+    CLog::LogF(LOGDEBUG, "Playlist {} does not tell the order of all the episodes",
+               playAll.playlist);
+    return;
+  }
+
+  std::map<size_t, std::vector<unsigned int>> episodes;
+  for (size_t index{before}; const auto& copies : playAll.played)
+    episodes[index++] = copies;
+  if (before == 1)
+    episodes[0] = *std::ranges::find_if(playAll.others, isBefore);
+  if (after == 1)
+    episodes[episodesOnDisc.size() - 1] = *std::ranges::find_if(playAll.others, isAfter);
+
+  CandidatePlaylistsMap candidates;
+  for (const auto& [index, copies] : episodes)
+  {
+    const Episode& episode{episodesOnDisc[index]};
+    for (const unsigned int playlist : copies)
+    {
+      const PlaylistInformation& information{playlists.at(playlist)};
+      if (episode.duration > 0 &&
+          !CheckDurationsWithinTolerance(episode.duration * 1000ms, information.duration,
+                                         DURATION_TOLERANCE_SCRAPED_PERCENT))
+      {
+        CLog::LogF(LOGDEBUG, "Playlist {} does not match episode {} duration {}", playlist,
+                   episode.iEpisode, episode.duration);
+        return;
+      }
+      if (m_allEpisodes == AllEpisodes::ALL || std::cmp_equal(index, episodeIndex))
+      {
+        candidates.try_emplace(
+            playlist, CandidatePlaylistInformation{
+                          .playlist = playlist,
+                          .index = static_cast<unsigned int>(index),
+                          .duration = information.duration,
+                          .chapters = static_cast<unsigned int>(information.chapters.size()),
+                          .clips = information.clips,
+                          .languages = information.languages});
+      }
+    }
+  }
+  if (candidates.empty())
+    return;
+
+  CLog::LogF(LOGDEBUG, "Using the order of partial play all playlist {}", playAll.playlist);
+  m_candidatePlaylists = std::move(candidates);
+  ChooseSingleBestPlaylist(episodesOnDisc);
+  AddIdenticalPlaylists(playlists);
 }
 
 void CDiscDirectoryHelper::UseLongOrCommonMethodForSingleEpisode(int episodeIndex,
@@ -1961,6 +2122,79 @@ void CDiscDirectoryHelper::UseSinglePlaylistMethod(int episodeIndex,
                                 .episodeDuration = episodeDuration});
 }
 
+void CDiscDirectoryHelper::UseShortEpisodesMethod(int episodeIndex,
+                                                  const Episodes& episodesOnDisc,
+                                                  const ClipMap& clips,
+                                                  const PlaylistMap& playlists)
+{
+  // The minimum duration is there to pass over extras, and with them it passes over episodes that
+  // are as short (example Paddington (1976) UK DVDs). If they are known to be, look for them with a
+  // lower one.
+  //
+  // Assumptions
+  //   1) There is a play all playlist, or there is exactly one playlist of the length of an episode
+  //      for each of them, in episode order, and no other that could be one, or a single playlist
+  //      holds them all. Otherwise nothing tells the episodes from extras
+  //   2) There is no special, as that could be any of them
+  const std::chrono::milliseconds lowered{
+      LowerMinEpisodeDuration(episodesOnDisc, m_minEpisodeDuration)};
+  if (m_numSpecials > 0 || lowered >= m_minEpisodeDuration)
+    return;
+
+  CLog::LogF(LOGDEBUG, "Using short episodes method with a minimum duration of {}",
+             static_cast<int>(lowered.count() / 1000));
+  m_minEpisodeDuration = lowered;
+  FindPlayAllPlaylists(clips, playlists, episodesOnDisc);
+  if (m_playAllPlaylists.size() == 1)
+    UsePlayAllPlaylistMethod(episodeIndex, playlists);
+  else
+  {
+    PlaylistMap episodePlaylists;
+    std::vector<CandidatePlaylistInformation> group;
+    bool isOtherPossible{false};
+    std::set<std::pair<int64_t, std::vector<unsigned int>>> seenPlaylists;
+    for (const auto& [playlist, information] : playlists)
+    {
+      if (m_playAllPlaylists.contains(playlist) ||
+          !seenPlaylists.insert({information.duration.count(), information.clips}).second)
+        continue;
+
+      const bool isShort{information.duration < m_minEpisodeDuration};
+      if (isShort || !MatchesAnyEpisodeDuration(episodesOnDisc, information.duration))
+      {
+        // It could still be an episode whose duration is well off or, unless it is as short as a
+        // logo or menu, is not known yet
+        isOtherPossible |= std::ranges::any_of(
+            episodesOnDisc,
+            [&information, isShort](const Episode& e)
+            {
+              return (e.duration == 0 && !isShort) ||
+                     CheckDurationsWithinTolerance(e.duration * 1000ms, information.duration,
+                                                   DURATION_TOLERANCE_SCRAPED_PERCENT);
+            });
+        continue;
+      }
+
+      episodePlaylists.try_emplace(playlist, information);
+      group.emplace_back(CandidatePlaylistInformation{
+          .playlist = playlist,
+          .duration = information.duration,
+          .chapters = static_cast<unsigned int>(information.chapters.size()),
+          .clips = information.clips,
+          .languages = information.languages});
+    }
+
+    if (group.empty())
+      UseSinglePlaylistMethod(episodeIndex, episodesOnDisc, clips, playlists);
+    else if (group.size() == m_numEpisodes && !isOtherPossible &&
+             PlaylistsMatchEpisodeDurationsInOrder(episodePlaylists, episodesOnDisc))
+      GetPlaylistsFromGroup(episodeIndex, group);
+  }
+
+  ChooseSingleBestPlaylist(episodesOnDisc);
+  AddIdenticalPlaylists(playlists);
+}
+
 void CDiscDirectoryHelper::ChooseSingleBestPlaylist(const Episodes& episodesOnDisc)
 {
   // Rebuild candidatePlaylists
@@ -2216,10 +2450,8 @@ std::shared_ptr<CFileItem> GenerateEpisodeItem(const CURL& url,
                                                std::chrono::milliseconds episodeDuration = 0ms)
 {
   auto& localizeStrings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
-  CURL path{url};
-  std::string buf{StringUtils::Format("BDMV/PLAYLIST/{:05}.mpls", playlist)};
-  path.SetFileName(buf);
-  const auto item{std::make_shared<CFileItem>(path.Get(), false)};
+  const auto item{
+      std::make_shared<CFileItem>(URIUtils::GetDiscTitlePath(url.Get(), playlist), false)};
 
   // Get clips
   const std::chrono::milliseconds duration{episodeDuration > 0ms ? episodeDuration
@@ -2243,6 +2475,7 @@ std::shared_ptr<CFileItem> GenerateEpisodeItem(const CURL& url,
 
   // Get episode title
   const std::string& title{episode.strTitle};
+  std::string buf;
   if (isSpecial)
   {
     if (title.empty())
@@ -2452,11 +2685,35 @@ bool CDiscDirectoryHelper::GetEpisodePlaylists(
     episodeIndex = static_cast<int>(std::ranges::distance(episodesOnDisc.begin(), it));
   }
 
-  InitialiseEpisodePlaylistSearch(episodeIndex, episodesOnDisc);
-  FindPlayAllPlaylists(clips, playlists, episodesOnDisc);
-  FindGroups(playlists, episodesOnDisc);
-  FindRelaxedPlayAllPlaylists(playlists); // Uses m_allGroups
-  FindCandidatePlaylists(episodesOnDisc, episodeIndex, clips, playlists);
+  const auto search{[&](int index)
+                    {
+                      Reset();
+                      InitialiseEpisodePlaylistSearch(index, episodesOnDisc);
+                      FindPlayAllPlaylists(clips, playlists, episodesOnDisc);
+                      FindGroups(playlists, episodesOnDisc);
+                      FindRelaxedPlayAllPlaylists(playlists); // Uses m_allGroups
+                      FindCandidatePlaylists(episodesOnDisc, index, clips, playlists);
+                      if (m_candidatePlaylists.empty())
+                        UseShortEpisodesMethod(index, episodesOnDisc, clips, playlists);
+                    }};
+
+  // A playlist that plays some of the episodes can be taken for one of them, or keep them from
+  // being found. Only then use what it tells
+  const auto playAll{FindPartialPlayAll(clips, playlists, episodesOnDisc, m_minEpisodeDuration)};
+  bool isPlayAllFound{false};
+  bool isNoneFound{false};
+  if (playAll)
+  {
+    search(ALL_PLAYLISTS);
+    isPlayAllFound = m_candidatePlaylists.contains(playAll->playlist);
+    isNoneFound = m_candidatePlaylists.empty();
+  }
+  search(episodeIndex);
+  if (isPlayAllFound)
+    m_candidatePlaylists.clear();
+  if (isPlayAllFound || isNoneFound)
+    UsePartialPlayAllOrder(episodeIndex, episodesOnDisc, *playAll, playlists);
+
   FindSpecials(playlists);
   EndEpisodePlaylistSearch();
   PopulateEpisodeFileItems(url, items, allTitles, episodeIndex, episodesOnDisc, playlists);
@@ -2482,9 +2739,8 @@ std::shared_ptr<CFileItem> GenerateAllEpisodesItem(const CURL& url,
                                                    const PlaylistNames& names)
 {
   auto& localizeStrings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
-  CURL path{url};
-  path.SetFileName(StringUtils::Format("BDMV/PLAYLIST/{:05}.mpls", playlist));
-  const auto item{std::make_shared<CFileItem>(path.Get(), false)};
+  const auto item{
+      std::make_shared<CFileItem>(URIUtils::GetDiscTitlePath(url.Get(), playlist), false)};
 
   // Get clips
   const std::chrono::milliseconds duration{information.duration};
@@ -2579,6 +2835,7 @@ bool CDiscDirectoryHelper::GetAllEpisodePlaylists(
     return false;
 
   // Sort (subsequent routines assume that specials (season 0) are before episodes)
+  std::optional<PartialPlayAll> playAll;
   if (!episodesOnDiscUnsorted.empty())
   {
     auto episodesOnDisc{episodesOnDiscUnsorted};
@@ -2586,10 +2843,22 @@ bool CDiscDirectoryHelper::GetAllEpisodePlaylists(
 
     InitialiseEpisodePlaylistSearch(ALL_PLAYLISTS, episodesOnDisc);
     FindPlayAllPlaylists(clips, playlistMap, episodesOnDisc);
+
+    // Shorter episodes are listed as well. With their minimum duration there may be others
+    if (const auto lowered{LowerMinEpisodeDuration(episodesOnDisc, m_minEpisodeDuration)};
+        lowered < m_minEpisodeDuration)
+    {
+      m_minEpisodeDuration = lowered;
+      FindPlayAllPlaylists(clips, playlistMap, episodesOnDisc);
+    }
+    playAll = FindPartialPlayAll(clips, playlistMap, episodesOnDisc, m_minEpisodeDuration);
   }
 
   std::vector<PlaylistInformation> playlists;
   InitialiseAllEpisodesPlaylistSearch(playlists, playlistMap);
+  if (job != GetTitle::ALL && playAll)
+    std::erase_if(playlists, [&playAll](const PlaylistInformation& playlist)
+                  { return playlist.playlist == playAll->playlist; });
   if (!FilterAllEpisodesPlaylists(playlists, job))
     return false;
   EndEpisodePlaylistSearch();
@@ -3163,10 +3432,8 @@ std::shared_ptr<CFileItem> GenerateMovieItem(const CURL& url,
                                              const PlaylistNames& names)
 {
   auto& localizeStrings{CServiceBroker::GetResourcesComponent().GetLocalizeStrings()};
-  CURL path{url};
-  std::string buf{StringUtils::Format("BDMV/PLAYLIST/{:05}.mpls", playlist)};
-  path.SetFileName(buf);
-  const auto item{std::make_shared<CFileItem>(path.Get(), false)};
+  const auto item{
+      std::make_shared<CFileItem>(URIUtils::GetDiscTitlePath(url.Get(), playlist), false)};
 
   // Get clips
   const std::chrono::milliseconds duration{information.duration};
@@ -3175,11 +3442,10 @@ std::shared_ptr<CFileItem> GenerateMovieItem(const CURL& url,
   itemTag->SetDuration(static_cast<int>(duration.count() / 1000));
   item->SetProperty(KODI::ITEM::PROPERTY::BLURAY_PLAYLIST, playlist);
 
-  buf = StringUtils::Format(
-      playlist == mainPlaylist
-          ? localizeStrings.Get(25004) /* Main Title */
-          : localizeStrings.Get(25005) /* Title */,
-      playlist);
+  const std::string buf{StringUtils::Format(playlist == mainPlaylist
+                                                ? localizeStrings.Get(25004) /* Main Title */
+                                                : localizeStrings.Get(25005) /* Title */,
+                                            playlist)};
   item->SetTitle(buf);
   item->SetLabel(buf);
 
@@ -4306,7 +4572,7 @@ void CDiscDirectoryHelper::AddRootOptions(const CURL& url,
     path.SetFileName("menu");
     auto item{std::make_shared<CFileItem>(path.Get(), false)};
     item->SetLabel(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(25003) /* Menu */);
+        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(25026) /* Menu */);
     item->SetSpecialSort(SortSpecial::BOTTOM);
     item->SetArt(KODI::ART::TYPE::ICON, KODI::ART::DEFAULT::PROGRAM);
     items.Add(item);
@@ -4316,7 +4582,7 @@ void CDiscDirectoryHelper::AddRootOptions(const CURL& url,
 std::vector<CVideoInfoTag> CDiscDirectoryHelper::GetEpisodesOnDisc(const CURL& url)
 {
   std::vector<CVideoInfoTag> episodesOnDisc;
-  KODI::VIDEO::LIBRARY::GetEpisodesByBlurayPath(url.Get(), episodesOnDisc);
+  KODI::VIDEO::LIBRARY::GetEpisodesByDiscPath(url.Get(), episodesOnDisc);
   std::ranges::sort(episodesOnDisc,
                     [](const CVideoInfoTag& i, const CVideoInfoTag& j)
                     {
@@ -4379,12 +4645,6 @@ int PlaylistFromNfo(const CFileItem& item, int storedPlaylist)
 {
   const int playlist{item.GetProperty(KODI::ITEM::PROPERTY::BLURAY_PLAYLIST).asInteger32(-1)};
   return playlist > -1 ? playlist : storedPlaylist;
-}
-
-// A removable disc may not be in the drive, and reading its playlists would mean waiting on it
-bool IsRemovableDisc(const std::string& path)
-{
-  return path.starts_with("bluray://removable");
 }
 
 // Whether the playlist's duration is known to be the item's own. It is not when an episode could
@@ -4476,9 +4736,18 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
       silent && (isExtra || (action != SimilarVideoScanAction::NONE &&
                              item.GetVideoContentType() == VideoDbContentType::MOVIES))};
 
+#if defined(HAS_UDFREAD)
+  // An image is probed, as its path doesn't tell which disc it holds. It then stays mounted for its
+  // titles to be read.
+  std::optional<CUDFKeep> udfKeep{std::in_place, item.GetDynPath()};
+#endif
+  const std::string disc{UTILS::DISCS::GetDiscUrl(item.GetDynPath())};
   const std::string directory{
-      [&item, &playback, &returnMultipleItems, isExtra]
+      [&item, &disc, &playback, &returnMultipleItems, isExtra]
       {
+        if (disc.empty())
+          return std::string{};
+
         const bool forceSelection{
             item.GetProperty(KODI::ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION).asBoolean(false)};
 
@@ -4486,39 +4755,39 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
         if (item.GetVideoContentType() == VideoDbContentType::EPISODES && !forceSelection)
         {
           const CVideoInfoTag* tag{item.GetVideoInfoTag()};
-          return URIUtils::GetBlurayEpisodePath(item.GetDynPath(), tag->m_iSeason, tag->m_iEpisode);
+          return URIUtils::GetDiscEpisodePath(disc, tag->m_iSeason, tag->m_iEpisode);
         }
 
         using enum MenuDecision;
         using enum VideoDbContentType;
         if (isExtra && (playback == SILENT || playback == SHOW_SIMPLE_MENU))
-          return URIUtils::GetBlurayExtrasPath(item.GetDynPath());
+          return URIUtils::GetDiscExtrasPath(disc);
 
         // Playlists > 70% longest
         if (playback == SHOW_SIMPLE_MENU)
         {
           if (item.GetVideoContentType() == EPISODES || item.GetVideoContentType() == TVSHOWS)
-            return URIUtils::GetBlurayTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::LONG,
-                                                 URIUtils::AllTitlesOptions::EPISODES);
+            return URIUtils::GetDiscTitlesPath(disc, URIUtils::GetAllTitles::LONG,
+                                               URIUtils::AllTitlesOptions::EPISODES);
           else
-            return URIUtils::GetBlurayTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::LONG,
-                                                 URIUtils::AllTitlesOptions::MOVIES);
+            return URIUtils::GetDiscTitlesPath(disc, URIUtils::GetAllTitles::LONG,
+                                               URIUtils::AllTitlesOptions::MOVIES);
         }
 
         if (item.GetVideoContentType() == EPISODES || item.GetVideoContentType() == TVSHOWS ||
             forceSelection)
           // Single main title
-          return URIUtils::GetBlurayMainTitlePath(item.GetDynPath());
+          return URIUtils::GetDiscMainTitlePath(disc);
         else if (returnMultipleItems)
           // Versions
-          return URIUtils::GetBlurayMainTitlePath(item.GetDynPath(), URIUtils::GetAllTitles::ALL);
+          return URIUtils::GetDiscMainTitlePath(disc, URIUtils::GetAllTitles::ALL);
         else
           // Single main title
-          return URIUtils::GetBlurayMainTitlePath(item.GetDynPath());
+          return URIUtils::GetDiscMainTitlePath(disc);
       }()};
   if (directory.empty())
   {
-    CLog::LogF(LOGERROR, "Unable to derive a bluray path from {}",
+    CLog::LogF(LOGERROR, "Unable to derive a disc path from {}",
                CURL::GetRedacted(item.GetDynPath()));
     return false;
   }
@@ -4526,7 +4795,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
   // Get playlists that are already used (to avoid duplicates in file table)
   std::vector<KODI::VIDEO::DiscPlaylist> usedPlaylists{};
 
-  // Add what the scraper knows to the bluray:// url, as CBlurayDirectory needs it to work out
+  // Add what the scraper knows to the disc url, as the disc's directory needs it to work out
   // which playlist an episode is. The duration narrows the candidates; the title is the only
   // thing that could tell one special from another.
   std::string directoryDuration{directory};
@@ -4544,18 +4813,16 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
   // Get items. A disc naming no extras is no failure, so is not logged as one. To choose from, the
   // playlists its titles play are offered instead.
   CFileItemList sourceItems;
-  const bool listingExtras{isExtra &&
-                           directory == URIUtils::GetBlurayExtrasPath(item.GetDynPath())};
+  const bool listingExtras{isExtra && directory == URIUtils::GetDiscExtrasPath(disc)};
   const auto getExtras{[&sourceItems, silent](const std::string& path)
                        {
                          return GetDirectoryItems(path, sourceItems, CDirectory::CHints(),
                                                   silent) &&
                                 !sourceItems.IsEmpty();
                        }};
-  if (listingExtras
-          ? !getExtras(directoryDuration) &&
-                (silent || !getExtras(URIUtils::GetBlurayExtraTitlesPath(item.GetDynPath())))
-          : !GetItems(sourceItems, directoryDuration, silent))
+  if (listingExtras ? !getExtras(directoryDuration) &&
+                          (silent || !getExtras(URIUtils::GetDiscExtraTitlesPath(disc)))
+                    : !GetItems(sourceItems, directoryDuration, silent))
   {
     // No main movie or episode playlist found
     if (silent)
@@ -4565,12 +4832,19 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
     const std::string fallbackDirectory{
         item.GetVideoContentType() == VideoDbContentType::EPISODES ||
                 item.GetVideoContentType() == VideoDbContentType::TVSHOWS
-            ? URIUtils::GetBlurayTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::ALL,
-                                            URIUtils::AllTitlesOptions::EPISODES)
-            : URIUtils::GetBlurayTitlesPath(item.GetDynPath(), URIUtils::GetAllTitles::ALL,
-                                            URIUtils::AllTitlesOptions::MOVIES)};
+            ? URIUtils::GetDiscTitlesPath(disc, URIUtils::GetAllTitles::ALL,
+                                          URIUtils::AllTitlesOptions::EPISODES)
+            : URIUtils::GetDiscTitlesPath(disc, URIUtils::GetAllTitles::ALL,
+                                          URIUtils::AllTitlesOptions::MOVIES)};
     if (!GetItems(sourceItems, fallbackDirectory, silent))
     {
+      // A DVD whose titles can't be read still plays through its own menus
+      if (forPlayback && URIUtils::IsProtocol(disc, "dvd"))
+      {
+        items.Add(std::make_shared<CFileItem>(item));
+        return true;
+      }
+
       CGUIDialogOK::ShowAndGetInput(
           CVariant{257},
           CVariant{item.GetVideoContentType() == VideoDbContentType::EPISODES ? 25017 : 25016});
@@ -4583,6 +4857,10 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
     AddRootOptions(CURL{directory}, sourceItems, AllTitles::MOVIES,
                    AddMenuAndAllTitlesOptions::ADD_ALL_TITLES);
   }
+
+#if defined(HAS_UDFREAD)
+  udfKeep.reset(); // Not while the user chooses
+#endif
 
   // Select item
   CFileItem selectedItem;
@@ -4599,16 +4877,13 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
            item.GetVideoInfoTag()->GetMediaType() == KODI::MEDIA::TYPE::VIDEO_VERSION &&
            item.GetProperty(KODI::ITEM::PROPERTY::FORCE_PLAYLIST_SELECTION).asBoolean(false)))
       {
-        usedPlaylists = KODI::VIDEO::LIBRARY::GetPlaylistsByPath(
-            URIUtils::GetBlurayPlaylistPath(item.GetDynPath()));
+        usedPlaylists = KODI::VIDEO::LIBRARY::GetPlaylistsByPath(URIUtils::GetDiscTitlePath(disc));
 
         // The playlist this item already uses is labelled like any other, but choosing it again
         // is no change and must not go through the reassignment
         reusablePlaylists = usedPlaylists;
-        if (CRegExp regex{true, CRegExp::autoUtf8, R"(\/(\d{5}).mpls$)"};
-            regex.RegFind(item.GetDynPath()) != -1)
+        if (const int playlist{URIUtils::GetDiscTitleFromPath(item.GetDynPath())}; playlist != -1)
         {
-          const int playlist{std::stoi(regex.GetMatch(1))};
           std::erase_if(reusablePlaylists, [&playlist](const KODI::VIDEO::DiscPlaylist& p)
                         { return p.playlist == playlist; });
         }
@@ -4627,7 +4902,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
         {
           for (int i = sourceItems.Size() - 1; i >= 0; --i)
           {
-            if (URIUtils::IsBlurayMenuPath(sourceItems[i]->GetDynPath()))
+            if (URIUtils::IsDiscMenuPath(sourceItems[i]->GetDynPath()))
               sourceItems.Remove(i);
           }
         }
@@ -4706,40 +4981,40 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
 bool CDiscDirectoryHelper::ReadResolvedPlaylist(CFileItem& item)
 {
   const std::string path{item.GetDynPath()};
-  const int playlist{URIUtils::GetBlurayPlaylistFromPath(path)};
-  if (playlist < 0 || IsRemovableDisc(path))
+  const int playlist{URIUtils::GetDiscTitleFromPath(path)};
+  // A removable disc may not be in the drive, and reading it would mean waiting on it
+  if (playlist < 0 || URIUtils::IsRemovableDiscPath(path))
     return false;
 
   // The nfo's choice wins over the stored path. Reading the stored playlist first would overwrite
   // the nfo's with its own and leave nothing for AddVideo() to redirect.
-  const int wanted{PlaylistFromNfo(item, playlist)};
-  const std::string wantedPath{wanted == playlist ? path
-                                                  : URIUtils::GetBlurayPlaylistPath(path, wanted)};
+  const std::string nfoPath{UTILS::DISCS::GetDiscTitleUrl(path, PlaylistFromNfo(item, playlist))};
+  const std::string& wantedPath{nfoPath.empty() ? path : nfoPath};
 
   CFileItemList playlistItems;
   if (!GetItems(playlistItems, wantedPath, true))
     return false;
 
   ApplyPlaylistDetails(item, *playlistItems[0]);
-  CLog::LogF(LOGDEBUG, "Read the details of playlist {} for {}", wanted,
-             CURL::GetRedacted(wantedPath));
+  CLog::LogF(LOGDEBUG, "Read the details of {}", CURL::GetRedacted(wantedPath));
   return true;
 }
 
 bool CDiscDirectoryHelper::ReadEpisodePlaylist(CFileItem& item)
 {
   const std::string path{item.GetDynPath()};
-  const int playlist{URIUtils::GetBlurayPlaylistFromPath(path)};
-  if (playlist < 0 || IsRemovableDisc(path))
+  const int playlist{URIUtils::GetDiscTitleFromPath(path)};
+  // A removable disc may not be in the drive, and reading it would mean waiting on it
+  if (playlist < 0 || URIUtils::IsRemovableDiscPath(path))
     return false;
 
   const CVideoInfoTag* tag{item.GetVideoInfoTag()};
   const int season{tag->m_iSeason};
   const int episode{tag->m_iEpisode};
-  std::string directory{URIUtils::GetBlurayEpisodePath(path, season, episode)};
+  std::string directory{URIUtils::GetDiscEpisodePath(path, season, episode)};
   if (!directory.empty())
   {
-    // CBlurayDirectory needs the duration to tell apart episodes sharing a playlist
+    // The disc's directory needs the duration to tell apart episodes sharing a playlist
     if (const unsigned int duration{tag->GetDuration()}; duration > 0)
     {
       CURL url{directory};
@@ -4755,7 +5030,7 @@ bool CDiscDirectoryHelper::ReadEpisodePlaylist(CFileItem& item)
       const CFileItem* matched{nullptr};
       for (const auto& candidate : episodeItems)
       {
-        if (URIUtils::GetBlurayPlaylistFromPath(candidate->GetDynPath()) == playlist)
+        if (URIUtils::GetDiscTitleFromPath(candidate->GetDynPath()) == playlist)
         {
           matched = candidate.get();
           break;

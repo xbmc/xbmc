@@ -50,9 +50,9 @@ namespace KODI::VIDEO
 
 namespace
 {
-//! The art of a version (playlist) of a bluray, or of an episode of several in one file, named for
-//! it as a scan looks for it (index-00800-poster.jpg, Show-S01E01-thumb.jpg), or for a disc folder
-//! rip by its playlist or episode alone (00800-poster.jpg, S01E01-thumb.jpg)
+//! The art of a version (playlist or title) on a disc, or of an episode of several in one file,
+//! named for it as a scan looks for it (index-00800-poster.jpg, Show-S01E01-thumb.jpg), or for a
+//! disc folder rip by its playlist, title or episode alone (00800-poster.jpg, S01E01-thumb.jpg)
 std::string GetOwnLocalArt(const CFileItem& item, const std::string& artType)
 {
   if (!item.HasVideoInfoTag() || item.SkipLocalArt())
@@ -69,7 +69,7 @@ std::string GetOwnLocalArt(const CFileItem& item, const std::string& artType)
     identifiers = ART::AdditionalIdentifiers::SEASON_AND_EPISODE;
     ownName = StringUtils::Format("S{:02}E{:02}", tag.m_iSeason, tag.m_iEpisode);
   }
-  else if (const int playlist{URIUtils::GetBlurayPlaylistFromPath(item.GetDynPath())};
+  else if (const int playlist{URIUtils::GetDiscTitleFromPath(item.GetDynPath())};
            playlist > -1 &&
            (tag.GetMediaType() == MEDIA::TYPE::VIDEO_VERSION || tag.HasVideoVersions()))
   {
@@ -116,7 +116,7 @@ bool IsPlainArtAnothers(const CFileItem& item)
   if (!LIBRARY::GetEpisodeMap(tag.m_iIdShow, episodes))
     return false;
   const std::string& file{item.GetDynPath()};
-  return episodes.count(URIUtils::IsBlurayPath(file) ? URIUtils::GetDiscFile(file) : file) > 1;
+  return episodes.count(URIUtils::IsDiscUrl(file) ? URIUtils::GetDiscFile(file) : file) > 1;
 }
 
 //-------------------------------------------------------------------------------------------------

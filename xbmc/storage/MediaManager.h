@@ -164,6 +164,12 @@ public:
   * \return The platform disc drive handler
   */
   std::shared_ptr<IDiscDriveHandler> GetDiscDriveHandler();
+
+  /*! \brief Whether a file is on the disc in a drive. Only the first drive is known, except on
+   * Windows.
+   * \param path The path of the file, on the drive or where the disc is mounted
+   */
+  bool IsOnDrive(const std::string& path);
 #endif
   std::string GetDiscPath();
   void SetHasOpticalDrive(bool bstatus);
@@ -270,6 +276,11 @@ private:
    * \param translatedDevicePath The optical drive path, as TranslateDevicePath() returns it
    */
   bool IsPlayingFromDrive(const std::string& translatedDevicePath);
+
+  /*! \brief The paths a disc in a drive has: the drive's, then the disc's mount points
+   * \param translatedDevicePath The optical drive path, as TranslateDevicePath() returns it
+   */
+  std::vector<std::string> GetDrivePaths(const std::string& translatedDevicePath);
 
   /*! \brief Whether a path is on the disc in a drive
    * \param path A playing item's path or dynamic path

@@ -17,15 +17,11 @@
 #include "addons/addoninfo/AddonType.h"
 #include "cores/VideoSettings.h"
 #include "filesystem/Directory.h"
-#ifdef HAVE_LIBBLURAY
+#include "filesystem/DiscDirectory.h"
 #include "filesystem/DiscDirectoryHelper.h"
-#endif
 #include "filesystem/File.h"
 #include "filesystem/MultiPathDirectory.h"
 #include "filesystem/SpecialProtocol.h"
-#ifdef HAVE_LIBBLURAY
-#include "filesystem/bluray/StreamParser.h"
-#endif
 #include "imagefiles/ImageFileURL.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSourceSettings.h"
@@ -389,10 +385,9 @@ TEST_F(TestVideoDatabase, AStreamLanguageIsStoredAsItsWholeTag)
   EXPECT_EQ("zh-Hant", stored.m_streamDetails.GetSubtitleLanguage(1).ToString());
 }
 
-#ifdef HAVE_LIBBLURAY
 TEST_F(TestVideoDatabase, ADiscsSecondHdrTypeIsStored)
 {
-  // A Blu-ray playlist's Dolby Vision stream with HDR10+, as CStreamParser reports it
+  // A Blu-ray playlist's Dolby Vision stream with HDR10+
   XFILE::PlaylistInformation playlist;
   VideoStreamInfo video;
   video.valid = true;
@@ -401,7 +396,7 @@ TEST_F(TestVideoDatabase, ADiscsSecondHdrTypeIsStored)
   video.hdrTypeAlt = StreamHdrType::HDR_TYPE_HDR10PLUS;
   playlist.videoStreams.emplace_back(video);
   CStreamDetails details;
-  XFILE::CStreamParser::SetStreamDetails(playlist, details);
+  XFILE::CDiscDirectory::SetStreamDetails(playlist, details);
 
   const int idFile = m_db.AddFile("/videos/disc/BDMV/index.bdmv");
   ASSERT_GT(idFile, 0);
@@ -414,7 +409,6 @@ TEST_F(TestVideoDatabase, ADiscsSecondHdrTypeIsStored)
   EXPECT_EQ(stored.m_streamDetails.GetVideoHdrType(1), "dolbyvision");
   EXPECT_EQ(stored.m_streamDetails.GetVideoHdrType(2), "hdr10plus");
 }
-#endif
 
 TEST_F(TestVideoDatabase, AnEpisodeWithTwoVideoStreamsIsMappedOnce)
 {
@@ -641,6 +635,66 @@ TEST_F(TestVideoDatabase, RecentlyAddedListsTheNewestFirstUpToTheLimit)
 
   CFileItemList shows;
   EXPECT_FALSE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::TV_SHOW, shows));
+}
+
+TEST_F(TestVideoDatabase, AnEpisodeOnADiscIsFoundByTheDiscFileOrATitleOfTheDisc)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(AddEpisode(idShow, "/tv/Show/D1/BDMV/index.bdmv", 1), 0);
+  ASSERT_GT(AddEpisode(idShow, "bluray://%2ftv%2fShow%2fD2%2f/BDMV/PLAYLIST/00800.mpls", 2), 0);
+
+  std::vector<CVideoInfoTag> unplayed;
+  m_db.GetEpisodesByDiscPath("bluray://%2ftv%2fShow%2fD1%2f/root/episode/1/1", unplayed);
+  ASSERT_EQ(1u, unplayed.size());
+  EXPECT_EQ(1, unplayed[0].m_iEpisode);
+
+  std::vector<CVideoInfoTag> played;
+  m_db.GetEpisodesByDiscPath("bluray://%2ftv%2fShow%2fD2%2f/root/episode/1/2", played);
+  ASSERT_EQ(1u, played.size());
+  EXPECT_EQ(2, played[0].m_iEpisode);
+
+  std::vector<CVideoInfoTag> otherDisc;
+  m_db.GetEpisodesByDiscPath("bluray://%2ftv%2fShow%2fD3%2f/root/episode/1/1", otherDisc);
+  EXPECT_TRUE(otherDisc.empty());
+}
+
+TEST_F(TestVideoDatabase, AnEpisodeOnADvdIsFoundByTheDiscFileOrATitleOfTheDisc)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  for (const auto& [file, disc] :
+       {std::pair{std::string{"/tv/Show/D1/VIDEO_TS/VIDEO_TS.IFO"},
+                  URIUtils::GetDiscPath("/tv/Show/D1/VIDEO_TS/VIDEO_TS.IFO")},
+        std::pair{std::string{"/tv/Show/D2.iso"},
+                  URIUtils::GetDiscPath("/tv/Show/D2.iso", URIUtils::ImageDisc::DVD)}})
+  {
+    SCOPED_TRACE(file);
+    // A disc's episodes share its file until each is given its title
+    const int idFirst{AddEpisode(idShow, file, 1)};
+    ASSERT_GT(idFirst, 0);
+    const std::string url{URIUtils::GetDiscEpisodePath(disc, 1, 1)};
+    std::vector<CVideoInfoTag> episodes;
+    m_db.GetEpisodesByDiscPath(url, episodes);
+    ASSERT_EQ(1u, episodes.size());
+    EXPECT_EQ(idFirst, episodes[0].m_iDbId);
+
+    const int idSecond{AddEpisode(idShow, URIUtils::GetDiscTitlePath(disc, 3), 2)};
+    ASSERT_GT(idSecond, 0);
+    EXPECT_EQ(idFirst, m_db.GetEpisodeId(file, 1, 1));
+    EXPECT_EQ(idSecond, m_db.GetEpisodeId(file, 2, 1));
+    EXPECT_EQ(-1, m_db.GetEpisodeId(file, 3, 1));
+
+    // As the disc is listed among the files
+    episodes.clear();
+    m_db.GetEpisodesByBasePath(URIUtils::GetDiscBase(file), episodes, idShow);
+    EXPECT_EQ(2u, episodes.size());
+
+    m_db.DeleteEpisode(idFirst);
+    episodes.clear();
+    m_db.GetEpisodesByDiscPath(url, episodes);
+    ASSERT_EQ(1u, episodes.size());
+    EXPECT_EQ(idSecond, episodes[0].m_iDbId);
+    m_db.DeleteEpisode(idSecond);
+  }
 }
 
 TEST_F(TestVideoDatabase, TotalsCountWhatHasBeenWatched)
@@ -1224,19 +1278,23 @@ TEST_F(TestVideoDatabase, GetPathsForCleaningIncludesDiscPaths)
 {
   ASSERT_GT(m_db.AddPath("/movies/"), 0);
 
-  const std::string disc{"/movies/Film/BDMV/index.bdmv"};
-  const std::string playlist{URIUtils::GetBlurayPlaylistPath(disc, 800)};
-  ASSERT_GT(m_db.AddFile(disc), 0);
-  ASSERT_GT(m_db.AddFile(playlist), 0);
-  const int idDisc{m_db.GetPathId(URIUtils::GetDirectory(disc))};
-  const int idPlaylist{m_db.GetPathId(URIUtils::GetDirectory(playlist))};
-  ASSERT_GT(idDisc, 0);
-  ASSERT_GT(idPlaylist, 0);
+  std::set<int> discPaths;
+  for (const std::string disc :
+       {"/movies/Film/BDMV/index.bdmv", "/movies/Other/VIDEO_TS/VIDEO_TS.IFO"})
+  {
+    for (const std::string& file : {disc, URIUtils::GetDiscTitlePath(disc, 8)})
+    {
+      ASSERT_GT(m_db.AddFile(file), 0);
+      const int idPath{m_db.GetPathId(URIUtils::GetDirectory(file))};
+      ASSERT_GT(idPath, 0) << file;
+      discPaths.insert(idPath);
+    }
+  }
+  ASSERT_EQ(4U, discPaths.size());
 
   std::set<int> paths;
   ASSERT_TRUE(m_db.GetPathsForCleaning("/movies", "", paths));
-  EXPECT_TRUE(paths.contains(idDisc));
-  EXPECT_TRUE(paths.contains(idPlaylist));
+  EXPECT_TRUE(std::ranges::includes(paths, discPaths));
 }
 
 TEST_F(TestVideoDatabase, GetPathsForCleaningResolvesNothingForAnUnknownDirectory)
@@ -1371,6 +1429,27 @@ TEST_F(TestVideoDatabase, ExportToSeparateFilesKeepsADiscsEntriesTogether)
   EXPECT_NE(playlists.end(), std::ranges::find(playlists, 801));
 }
 
+// The titles of a dvd are entries of its nfo as the playlists of a bluray are
+TEST_F(TestVideoDatabase, ExportToSeparateFilesWritesTheTitlesOfADvd)
+{
+  const std::string root{Folder(m_root, "Movie (2020)")};
+  const std::string videoTs{Folder(root, "VIDEO_TS")};
+  const std::string disc{File(videoTs, "VIDEO_TS.IFO")};
+  const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(disc, 2))};
+  ASSERT_GT(idMovie, 0);
+  ASSERT_GT(AddAsset(idMovie, URIUtils::GetDiscTitlePath(disc, 11)), 0);
+
+  m_db.ExportToXML(root, false);
+
+  CXBMCTinyXML doc;
+  ASSERT_TRUE(doc.LoadFile(URIUtils::AddFileToFolder(videoTs, "VIDEO_TS.nfo")));
+  std::vector<int> titles;
+  for (const TiXmlElement* movie{doc.RootElement()->FirstChildElement("movie")}; movie;
+       movie = movie->NextSiblingElement("movie"))
+    XMLUtils::GetInt(movie, "playlist", titles.emplace_back(-1));
+  EXPECT_EQ((std::vector{2, 11}), titles);
+}
+
 // The converted movie's file is kept as the version, so its streamdetails and art must be kept too
 TEST_F(TestVideoDatabase, ConvertVideoToVersionKeepsStreamDetailsAndArt)
 {
@@ -1431,6 +1510,9 @@ TEST_F(TestVideoDatabase, APathIsInUseUntilTheLastItemPlayingFromItIsRemoved)
   const std::string index{"/movies/Disc/BDMV/index.bdmv"};
   const std::string dvd{"/movies/Dvd/VIDEO_TS/VIDEO_TS.IFO"};
   const std::string second{"/movies/Second/BDMV/index.bdmv"};
+  const std::string dvdImage{URIUtils::GetDiscPath(image, URIUtils::ImageDisc::DVD)};
+  const auto title{[](const std::string& disc, int number)
+                   { return URIUtils::GetDiscTitlePath(disc, number); }};
   const std::string dav{"davs://nas/Film/BDMV/index.bdmv|verifypeer=false"};
   const std::string stack{"stack://" + playlist(index, 800) + " , " + playlist(second, 800)};
   const std::string imageStack{"stack://" + image + " , /movies/Other.iso"};
@@ -1457,6 +1539,10 @@ TEST_F(TestVideoDatabase, APathIsInUseUntilTheLastItemPlayingFromItIsRemoved)
            Case{stack, stack, playlist(second, 801)},
            // The folder of a disc can hold more than the disc
            Case{"/movies/Dvd/", dvd, "/movies/Dvd/Film.mkv"},
+           Case{"/movies/Dvd/", title(dvd, 1), title(dvd, 2)},
+           Case{"/movies/Dvd/", dvd, title(dvd, 1)},
+           Case{image, title(dvdImage, 1), title(dvdImage, 2)},
+           Case{"/movies/Dvd/", dvd, "stack://" + title(dvd, 1) + " , " + image},
            Case{"/movies/Dvd/", dvd, "/movies/Dvd/VIDEO_TS/VTS_01_1.VOB"},
            Case{"/movies/Dvd/", dvd,
                 "stack://zip://%2fmovies%2fDvd%2fA%20cd1.zip/A cd1.avi , "
@@ -1516,6 +1602,47 @@ TEST_F(TestVideoDatabase, APathIsInUseWhereTheLibraryCannotBeRead)
   CVideoDatabase closed;
   EXPECT_TRUE(closed.IsPathInUse("/movies/Film.mkv"));
   EXPECT_TRUE(closed.IsPathInUse("/movies/Film/"));
+}
+
+// A refresh may add the movie it has removed again on the file of a version it had, which it gives
+// back only after that
+TEST_F(TestVideoDatabase, AMovieIsAddedOnAVersionThatADeletedMovieLeft)
+{
+  const int idMovie{AddMovie("/movies/Movie (2010)/Movie (2010).mkv")};
+  ASSERT_GT(idMovie, 0);
+  const std::string version{"/movies/Movie (2010)/Movie (2010) Extended Edition.mkv"};
+  const int idVersion{AddAsset(idMovie, version)};
+  ASSERT_GT(idVersion, 0);
+  ASSERT_TRUE(m_db.SetArtForItem(idVersion, KODI::MEDIA::TYPE::VIDEO_VERSION, "poster", "old"));
+  ASSERT_TRUE(m_db.DeleteMovie(idMovie, DeleteMovieCascadeAction::DEFAULT_VERSION));
+
+  const int idAdded{AddMovie(version)};
+
+  ASSERT_GT(idAdded, 0);
+  EXPECT_EQ(idAdded, m_db.GetMovieId(version));
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idAdded));
+  EXPECT_EQ(version, tag.m_strFileNameAndPath);
+  EXPECT_TRUE(tag.IsDefaultVideoVersion());
+  KODI::ART::Artwork art;
+  m_db.GetArtForItem(idVersion, KODI::MEDIA::TYPE::VIDEO_VERSION, art);
+  EXPECT_TRUE(art.empty());
+}
+
+// Such as a file that the user made an extra, and that a scan finds in its folder
+TEST_F(TestVideoDatabase, AMovieIsNotAddedOnTheExtraOfAnother)
+{
+  const int idMovie{AddMovie("/movies/Movie (2010)/Movie (2010).mkv")};
+  ASSERT_GT(idMovie, 0);
+  const std::string extra{"/movies/Interview/Interview.mkv"};
+  ASSERT_GT(AddAsset(idMovie, extra, VideoAssetType::EXTRA, "Interview"), 0);
+
+  EXPECT_LT(AddMovie(extra), 0);
+
+  const VideoAssetInfo asset{m_db.GetVideoVersionInfo(extra)};
+  EXPECT_EQ(idMovie, asset.m_idMedia);
+  EXPECT_EQ(VideoAssetType::EXTRA, asset.m_assetType);
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"));
 }
 
 // The clean finds the source of a movie through its parent path, which must follow the default
@@ -1632,8 +1759,10 @@ TEST_F(TestVideoDatabase, GetSubPathsIncludesArchivesAndDiscImagesOnlyForCleanin
 
   const std::string archived{ArchivePath("zip", "/movies/Film.zip", "Film.mkv")};
   const std::string playlist{URIUtils::GetBlurayPlaylistPath("/movies/Other.iso", 800)};
+  const std::string title{URIUtils::GetDiscTitlePath(
+      URIUtils::GetDiscPath("/movies/Third.iso", URIUtils::ImageDisc::DVD), 2)};
   std::set<int> encoded;
-  for (const std::string& file : {archived, playlist})
+  for (const std::string& file : {archived, playlist, title})
   {
     ASSERT_GT(m_db.AddFile(file), 0);
     encoded.insert(m_db.GetPathId(URIUtils::GetDirectory(file)));
@@ -1682,13 +1811,18 @@ TEST_F(TestVideoDatabase, RemoveContentForPathRemovesDiscRips)
 
   const std::string folderRip{"/movies/Film/BDMV/index.bdmv"};
   const std::string playlist{URIUtils::GetBlurayPlaylistPath("/movies/Other/BDMV/index.bdmv", 800)};
-  ASSERT_GT(AddMovie(folderRip), 0);
-  ASSERT_GT(AddMovie(playlist), 0);
+  const std::string title{URIUtils::GetDiscTitlePath("/movies/Third/VIDEO_TS/VIDEO_TS.IFO", 2)};
+  const std::string imageTitle{URIUtils::GetDiscTitlePath(
+      URIUtils::GetDiscPath("/movies/Fourth.iso", URIUtils::ImageDisc::DVD), 2)};
+  const std::string elsewhere{URIUtils::GetDiscTitlePath("/shorts/Film/VIDEO_TS/VIDEO_TS.IFO", 2)};
+  for (const auto& file : {folderRip, playlist, title, imageTitle, elsewhere})
+    ASSERT_GT(AddMovie(file), 0) << file;
 
   m_db.RemoveContentForPath("/movies/");
 
-  EXPECT_EQ(-1, m_db.GetMovieId(folderRip));
-  EXPECT_EQ(-1, m_db.GetMovieId(playlist));
+  for (const auto& file : {folderRip, playlist, title, imageTitle})
+    EXPECT_EQ(-1, m_db.GetMovieId(file)) << file;
+  EXPECT_GT(m_db.GetMovieId(elsewhere), 0);
 }
 
 TEST_F(TestVideoDatabase, RemoveContentForPathRemovesEachPathOfANestedMultiPath)
@@ -1828,6 +1962,43 @@ TEST_F(TestVideoDatabaseClean, ClearsTheHashOfEveryFolderFilesWentFrom)
 
   for (const auto& folder : folders)
     EXPECT_EQ("", PathHash(folder));
+}
+
+// The title of a dvd is no file, so it is there while its dvd is
+TEST_F(TestVideoDatabaseClean, RemovesWhatIsOnTheTitlesOfADvdOnceTheDvdHasGone)
+{
+  const std::string movies{Folder(m_root, "movies")};
+  AddSource(movies, "movies");
+  const std::string film{Folder(movies, "Film (2010)")};
+  const std::string movieDvd{File(Folder(film, "VIDEO_TS"), "VIDEO_TS.IFO")};
+  const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(movieDvd, 2))};
+  ASSERT_GT(idMovie, 0);
+  const std::string shows{Folder(m_root, "shows")};
+  AddSource(shows, "tvshows");
+  const std::string show{Folder(shows, "Show")};
+  const std::string season{Folder(show, "Show S01E01")};
+  const std::string showDvd{File(Folder(season, "VIDEO_TS"), "VIDEO_TS.IFO")};
+  const int idEpisode{
+      AddEpisode(AddTvShow("Show", {show}), URIUtils::GetDiscTitlePath(showDvd, 3), 1)};
+  ASSERT_GT(idEpisode, 0);
+  ASSERT_TRUE(m_db.SetPathHash(film, "hash"));
+  ASSERT_TRUE(m_db.SetPathHash(season, "hash"));
+
+  Clean();
+
+  EXPECT_EQ(1, Rows("movie", "idMovie", idMovie));
+  EXPECT_EQ(1, Rows("episode", "idEpisode", idEpisode));
+  EXPECT_EQ("hash", PathHash(film));
+  EXPECT_EQ("hash", PathHash(season));
+
+  ASSERT_TRUE(XFILE::CFile::Delete(movieDvd));
+  ASSERT_TRUE(XFILE::CFile::Delete(showDvd));
+  Clean();
+
+  EXPECT_EQ(0, Rows("movie", "idMovie", idMovie));
+  EXPECT_EQ(0, Rows("episode", "idEpisode", idEpisode));
+  EXPECT_EQ("", PathHash(film));
+  EXPECT_EQ("", PathHash(season));
 }
 
 TEST_F(TestVideoDatabaseClean, KeepsThePathsOfAnUnavailableSource)
@@ -2917,23 +3088,25 @@ TEST_F(TestVideoDatabase, AddingAnotherMoviesFileAsAVersionStoresItsArtAndStream
 
 TEST_F(TestVideoDatabase, RevertingAPlaylistMovesItsMovieToTheDisc)
 {
-  const std::string disc{"/movies/Film/BDMV/index.bdmv"};
-  const int idMovie{AddMovie(URIUtils::GetBlurayPlaylistPath(disc, 800))};
-  ASSERT_GT(idMovie, 0);
-  const int idPlaylistFile{m_db.GetFileIdByMovie(idMovie)};
-  const std::vector<KODI::VIDEO::DiscPlaylist> playlists{{.playlist = 800,
-                                                          .idFile = idPlaylistFile,
-                                                          .mediaType = VideoDbContentType::MOVIES,
-                                                          .idMedia = idMovie,
-                                                          .itemType = VideoAssetType::VERSION}};
+  for (const std::string disc :
+       {"/movies/Film/BDMV/index.bdmv", "/movies/Other/VIDEO_TS/VIDEO_TS.IFO"})
+  {
+    SCOPED_TRACE(disc);
+    const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(disc, 80))};
+    ASSERT_GT(idMovie, 0);
+    const int idPlaylistFile{m_db.GetFileIdByMovie(idMovie)};
+    const auto playlists{m_db.GetPlaylistsByPath(URIUtils::GetDiscTitlePath(disc))};
+    ASSERT_EQ(1u, playlists.size());
+    EXPECT_EQ(80, playlists[0].playlist);
 
-  std::vector<CVideoDatabase::PlaylistRevert> reverted;
-  ASSERT_EQ(CVideoDatabase::PlaylistRevertResult::DONE,
-            m_db.RevertPlaylistsToDisc(disc, playlists, reverted));
-  ASSERT_EQ(1u, reverted.size());
-  EXPECT_EQ(idMovie, reverted[0].details.m_iDbId);
-  EXPECT_EQ(idPlaylistFile, reverted[0].oldIdFile);
-  EXPECT_EQ(disc, reverted[0].details.m_strFileNameAndPath);
+    std::vector<CVideoDatabase::PlaylistRevert> reverted;
+    ASSERT_EQ(CVideoDatabase::PlaylistRevertResult::DONE,
+              m_db.RevertPlaylistsToDisc(disc, playlists, reverted));
+    ASSERT_EQ(1u, reverted.size());
+    EXPECT_EQ(idMovie, reverted[0].details.m_iDbId);
+    EXPECT_EQ(idPlaylistFile, reverted[0].oldIdFile);
+    EXPECT_EQ(disc, reverted[0].details.m_strFileNameAndPath);
+  }
 }
 
 TEST_F(TestVideoDatabase, APlayedItemMovesToTheFileItWasPlayedFromOnlyWhenThatChanged)
@@ -3140,6 +3313,83 @@ TEST_F(TestVideoDatabase, GetMovieIdFindsTheMovieOnTheDiscPlaylistsOfADiscImageW
   EXPECT_EQ(idMovie, m_db.GetMovieId(disc));
 }
 
+// An image doesn't tell which disc it holds
+TEST_F(TestVideoDatabase, AMovieOnATitleOfADvdIsFoundByTheDiscsFile)
+{
+  for (const auto& [file, disc] :
+       {std::pair{std::string{"/movies/Film/VIDEO_TS/VIDEO_TS.IFO"},
+                  URIUtils::GetDiscPath("/movies/Film/VIDEO_TS/VIDEO_TS.IFO")},
+        std::pair{std::string{"/movies/Other.iso"},
+                  URIUtils::GetDiscPath("/movies/Other.iso", URIUtils::ImageDisc::DVD)}})
+  {
+    SCOPED_TRACE(file);
+    EXPECT_EQ(-1, m_db.GetMovieId(file));
+    const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(disc, 2))};
+    ASSERT_GT(idMovie, 0);
+    EXPECT_EQ(idMovie, m_db.GetMovieId(file));
+
+    // As it is left when its movie moves onto one of its titles
+    ASSERT_GT(m_db.AddFile(file), 0);
+    EXPECT_EQ(idMovie, m_db.GetMovieId(file));
+
+    CFileItem item{file, false};
+    item.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+    CFileItemList same;
+    m_db.GetSameVideoItems(item, same, CVideoDatabase::Path);
+    ASSERT_EQ(1, same.Size());
+    EXPECT_EQ(idMovie, same[0]->GetVideoInfoTag()->m_iDbId);
+  }
+}
+
+// A stack of DVDs moves to the titles played of them, and is listed by the discs' files again when
+// its source is scanned
+TEST_F(TestVideoDatabase, AStackOfDvdsIsFoundByItsFiles)
+{
+  const auto stackOf{[](const std::string& first, const std::string& second)
+                     { return "stack://" + first + " , " + second; }};
+  const auto title{
+      [](const std::string& file)
+      {
+        return URIUtils::GetDiscTitlePath(URIUtils::GetDiscPath(file, URIUtils::ImageDisc::DVD), 1);
+      }};
+  for (const auto& [first, second] :
+       {std::pair{std::string{"/movies/Film cd1/VIDEO_TS/VIDEO_TS.IFO"},
+                  std::string{"/movies/Film cd2/VIDEO_TS/VIDEO_TS.IFO"}},
+        std::pair{std::string{"/movies/Other cd1.iso"}, std::string{"/movies/Other cd2.iso"}}})
+  {
+    SCOPED_TRACE(first);
+    const int idMovie{AddMovie(stackOf(title(first), title(second)))};
+    ASSERT_GT(idMovie, 0);
+    EXPECT_EQ(idMovie, m_db.GetMovieId(stackOf(first, second)));
+  }
+
+  // With only the first part played
+  const std::string first{"/movies/Third cd1/VIDEO_TS/VIDEO_TS.IFO"};
+  const std::string second{"/movies/Third cd2/VIDEO_TS/VIDEO_TS.IFO"};
+  const int idMovie{AddMovie(stackOf(title(first), second))};
+  ASSERT_GT(idMovie, 0);
+  EXPECT_EQ(idMovie, m_db.GetMovieId(stackOf(first, second)));
+}
+
+// Only a VIDEO_TS.IFO in its VIDEO_TS folder has titles of its own
+TEST_F(TestVideoDatabase, AMovieOnADvdsFileIsFoundAsBefore)
+{
+  for (const std::string file : {"/movies/Film/VIDEO_TS/VIDEO_TS.IFO", "/movies/Flat/VIDEO_TS.IFO"})
+  {
+    SCOPED_TRACE(file);
+    const int idMovie{AddMovie(file)};
+    ASSERT_GT(idMovie, 0);
+    EXPECT_EQ(idMovie, m_db.GetMovieId(file));
+
+    CFileItem item{file, false};
+    item.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+    CFileItemList same;
+    m_db.GetSameVideoItems(item, same, CVideoDatabase::Path);
+    EXPECT_EQ(1, same.Size());
+  }
+  EXPECT_EQ(-1, m_db.GetMovieId("/movies/Flat/VTS_01_0.IFO"));
+}
+
 // The movie GetMovieId() finds for such a disc image is read through its default version, as the
 // image's own file is none of its versions
 TEST_F(TestVideoDatabase, GetMovieInfoReadsTheMovieOfADiscImageWithoutOne)
@@ -3208,6 +3458,33 @@ TEST_F(TestVideoDatabase, ExtrasOnADiscAreItsPlaylists)
       extras.emplace(playlist.playlist);
   }
   EXPECT_EQ(extras, (std::set<int>{1244, 1245}));
+}
+
+// So that choosing one of them says what has it, and takes it from that
+TEST_F(TestVideoDatabase, TheTitlesOfADvdInUseAreFound)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  for (const std::string& disc :
+       {URIUtils::GetDiscPath("/tv/Show/D1/VIDEO_TS/VIDEO_TS.IFO"),
+        URIUtils::GetDiscPath("/tv/Show/D2.iso", URIUtils::ImageDisc::DVD)})
+  {
+    SCOPED_TRACE(disc);
+    const int idEpisode{AddEpisode(idShow, URIUtils::GetDiscTitlePath(disc, 3), 5)};
+    ASSERT_GT(idEpisode, 0);
+    const int idMovie{AddMovie(URIUtils::GetDiscTitlePath(disc, 12))};
+    ASSERT_GT(idMovie, 0);
+    // Played, but nothing in the library has it
+    ASSERT_GT(m_db.AddFile(URIUtils::GetDiscTitlePath(disc, 2)), 0);
+
+    auto titles{m_db.GetPlaylistsByPath(URIUtils::GetDiscTitlePath(disc))};
+    std::ranges::sort(titles, {}, &KODI::VIDEO::DiscPlaylist::playlist);
+    ASSERT_EQ(2u, titles.size());
+    EXPECT_EQ(3, titles[0].playlist);
+    EXPECT_EQ(idEpisode, titles[0].idMedia);
+    EXPECT_EQ("S01E05", titles[0].title);
+    EXPECT_EQ(12, titles[1].playlist);
+    EXPECT_EQ(idMovie, titles[1].idMedia);
+  }
 }
 
 // A name used for both a version and an extra is a type of each kind, so neither is stored with a

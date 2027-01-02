@@ -14,13 +14,17 @@
 #include "DVDInputStream.h"
 #include "DVDInputStreamFile.h"
 #include "DVDStateSerializer.h"
+#include "DVDTitleFollower.h"
 #include "DllDvdNav.h"
 #include "cores/MenuType.h"
+#include "filesystem/dvd/IFOReader.h"
+#include "filesystem/dvd/TitleConverter.h"
 #include "threads/CriticalSection.h"
 #include "utils/Geometry.h"
 #include "video/VideoInfoTag.h"
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -91,9 +95,9 @@ public:
 
   /*!
    * \brief Get the supported menu type
-   * \return The supported menu type
+   * \return The supported menu type, none where a title was opened rather than the disc
   */
-  MenuType GetSupportedMenuType() override { return MenuType::NATIVE; }
+  MenuType GetSupportedMenuType() override { return m_title ? MenuType::NONE : MenuType::NATIVE; }
 
   bool IsInMenu() override { return m_bInMenu; }
   double GetTimeStampCorrection() override { return (double)(m_iVobUnitCorrection * 1000) / 90; }
@@ -102,15 +106,15 @@ public:
   int GetSubTitleStreamCount();
   SubtitleStreamInfo GetSubtitleStreamInfo(const int iId);
 
-  bool SetActiveSubtitleStream(int iId);
-  void EnableSubtitleStream(bool bEnable);
+  virtual bool SetActiveSubtitleStream(int iId);
+  virtual void EnableSubtitleStream(bool bEnable);
   bool IsSubtitleStreamEnabled();
 
   int GetActiveAudioStream();
   int GetAudioStreamCount();
   int GetActiveAngle();
   bool SetAngle(int angle);
-  bool SetActiveAudioStream(int iId);
+  virtual bool SetActiveAudioStream(int iId);
   AudioStreamInfo GetAudioStreamInfo(const int iId);
 
   bool GetState(std::string &xmlstate) override;
@@ -154,6 +158,25 @@ protected:
 
   int ProcessBlock(uint8_t* buffer, int* read);
 
+  /*!
+   * \brief Start playing a title, rather than the disc from its start.
+   * \param disc the disc image, or the folder holding VIDEO_TS
+   * \param number the title's number on the disc
+   */
+  bool OpenTitle(const std::string& disc, int number);
+
+  //! \brief End playback, as the title opened has ended.
+  int EndTitle();
+
+  /*!
+   \brief A cell of the title opened plays next.
+   \return whether it is part of the title, which has ended otherwise
+   */
+  bool OnTitleCell(int programChain, int cell);
+
+  //! \brief Move within the title opened, to a time counted from its start.
+  bool SeekTitle(std::chrono::milliseconds time);
+
   static void SetAudioStreamName(AudioStreamInfo &info, const audio_attr_t &audio_attributes);
   static void SetSubtitleStreamName(SubtitleStreamInfo &info, const subp_attr_t &subp_attributes);
 
@@ -193,6 +216,18 @@ protected:
   std::unique_ptr<CDVDInputStreamFile> m_pstream;
 
   IVideoPlayer* m_pVideoPlayer;
+
+  //! The title opened (dvd://<disc>/title/NN), which playback keeps to. None where the disc was.
+  struct OpenedTitle
+  {
+    int number;
+    CDVDTitleFollower follower;
+    XFILE::DVD::TitleSet titleSet;
+    XFILE::DVD::CTitleTimeline timeline;
+    //! What to add to libdvdnav's time, which is of the program chain, for that of the title
+    std::chrono::milliseconds offset{0};
+  };
+  std::optional<OpenedTitle> m_title;
 
   uint8_t m_lastblock[DVD_VIDEO_BLOCKSIZE];
   int m_lastevent;

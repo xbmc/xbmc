@@ -377,7 +377,7 @@ public:
   int GetEpisodeId(const std::string& strFilenameAndPath, int episode = -1, int season = -1);
   int GetSeasonId(int idShow, int season) const;
 
-  void GetEpisodesByBlurayPath(const std::string& path, std::vector<CVideoInfoTag>& episodes);
+  void GetEpisodesByDiscPath(const std::string& path, std::vector<CVideoInfoTag>& episodes);
   void GetEpisodesByBasePath(const std::string& path,
                              std::vector<CVideoInfoTag>& episodes,
                              int idShow = -1);
@@ -461,8 +461,8 @@ public:
   bool SetStreamDetailsForFileId(const CStreamDetails& details, int idFile);
 
   /*!
-   * \brief Get all playlists from a single bluray:// path in the database
-   * \param[in] path The bluray:// path
+   * \brief Get all playlists or titles of a disc that are used in the database
+   * \param[in] path The path of the disc's titles (see URIUtils::GetDiscTitlePath)
    * \return vector array of playlist numbers and idFiles
    */
   std::vector<KODI::VIDEO::DiscPlaylist> GetPlaylistsByPath(const std::string& path);
@@ -906,7 +906,8 @@ public:
    \param subpaths the returned subpaths
    \param excludeDiscPaths true - exclude disc paths that contain VIDEO_TS.IFO or INDEX.BDMV
                              (default)
-                           false - include encoded paths for cleaning (eg. bluray://, zip:// etc.)
+                           false - include encoded paths for cleaning (eg. bluray://, dvd://,
+                             zip:// etc.)
    \return true if we successfully retrieve subpaths (may be zero), false on error
    */
   bool GetSubPaths(const std::string& basepath,
@@ -1468,8 +1469,8 @@ public:
 
   /*!
    \brief The versions of the library's movies that are a stack of the same discs.
-   A part that is the disc itself matches any of its playlists, but one of those matches no
-   other. A version that a removed movie has left isn't included.
+   A part that is the disc itself matches any of its playlists or titles, but one of those matches
+   no other. A version that a removed movie has left isn't included.
    \param stackPath a stack:// path of which at least one part is a disc
    \return the movie and the path of each, those that are a movie's own file first
    */
@@ -1561,9 +1562,9 @@ protected:
   int GetFileId(const std::string& url);
 
   /*! \brief Get the id of a stack of discs, however its parts are expressed.
-   A stack holding a bluray folders or disc images may be stored resolved to the
-   bluray:// playlist of each part, whereas the scraper will be looking for a
-   stack:// of the base paths.
+   A stack holding disc folders or disc images may be stored resolved to the
+   bluray:// playlist or dvd:// title of each part, whereas the scraper will be
+   looking for a stack:// of the base paths.
    \param stackPath a stack:// path of which at least one part is a disc
    \return id of the file, -1 if it is not in the db or several stacks match.
    */

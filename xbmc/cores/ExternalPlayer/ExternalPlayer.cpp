@@ -206,6 +206,8 @@ void CExternalPlayer::Process()
       else
         mainFile = URIUtils::AddFileToFolder(base.Get(), url.GetFileName());
     }
+    else if (url.IsDiscUrl())
+      mainFile = URIUtils::GetDiscFile(m_launchFilename); // A title of a DVD isn't a file
   }
 
   if (!m_filenameReplacers.empty())

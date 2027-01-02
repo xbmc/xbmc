@@ -677,6 +677,7 @@ TEST_F(TestMediaManager, PathsOnTheDiscAreOnItsDrive)
   // Drive letters are case insensitive
   EXPECT_TRUE(IsPathOnDrive("d:\\VIDEO_TS\\VIDEO_TS.IFO", "D:"));
   EXPECT_TRUE(IsPathOnDrive(Wrap("bluray", "D:\\", "BDMV/PLAYLIST/00800.mpls"), "D:"));
+  EXPECT_TRUE(IsPathOnDrive(Wrap("dvd", "D:\\", "title/01"), "D:"));
   EXPECT_TRUE(IsPathOnDrive(Wrap("cdda", "D:", "1.cdda"), "D:"));
   EXPECT_TRUE(IsPathOnDrive(Wrap("iso9660", "D:", "VIDEO_TS/VIDEO_TS.IFO"), "D:"));
   // A disc image on the disc
@@ -701,12 +702,16 @@ TEST_F(TestMediaManager, PathsElsewhereAreNotOnTheDrive)
   // On another drive
   EXPECT_FALSE(IsPathOnDrive("D:\\BDMV\\index.bdmv", "E:"));
   EXPECT_FALSE(IsPathOnDrive(Wrap("bluray", "D:\\", "BDMV/PLAYLIST/00800.mpls"), "E:"));
+  EXPECT_FALSE(IsPathOnDrive(Wrap("dvd", "D:\\", "title/01"), "E:"));
   EXPECT_FALSE(IsPathOnDrive(Wrap("cdda", "D:", "1.cdda"), "E:"));
   // In disc images that are not on a disc
   EXPECT_FALSE(
       IsPathOnDrive(Wrap("udf", "\\\\nas\\movies\\movie.iso", "VIDEO_TS/VIDEO_TS.IFO"), "D:"));
   EXPECT_FALSE(IsPathOnDrive(
       Wrap("bluray", Wrap("udf", "smb://nas/movies/movie.iso"), "BDMV/PLAYLIST/00800.mpls"), "D:"));
+  // A dvd:// url naming a disc in its host is not the first drive's
+  EXPECT_FALSE(
+      IsPathOnDrive(Wrap("dvd", Wrap("udf", "smb://nas/movies/movie.iso"), "title/01"), "D:"));
   // Neither on a drive nor in a disc image
   EXPECT_FALSE(IsPathOnDrive("C:\\Movies\\movie.mkv", "D:"));
   EXPECT_FALSE(IsPathOnDrive("smb://nas/movies/movie.mkv", "D:"));

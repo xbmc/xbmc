@@ -106,3 +106,33 @@ TEST(TestPlayerSelectionRule, GetPlayersForALibraryItem)
   EXPECT_EQ((std::vector<std::string>{"DVD"}), getPlayers("iso9660://VIDEO_TS/VIDEO_TS.IFO"));
   EXPECT_TRUE(getPlayers("/movies/movie.mkv").empty());
 }
+
+// The library stores what is on a DVD by its title. The rules were written for the disc.
+TEST(TestPlayerSelectionRule, GetPlayersForATitleOfADVD)
+{
+  CXBMCTinyXML2 doc;
+  ASSERT_TRUE(doc.Parse(std::string{R"(<rules name="rules">
+      <rule name="dvdfile" dvdfile="true" player="File"/>
+      <rule name="discimage" discimage="true" player="Image"/>
+      <rule name="types" filetypes="ifo|iso">
+        <rule name="remote" remote="true" player="Remote"/>
+      </rule>
+    </rules>)"}));
+  CPlayerSelectionRule rule(doc.RootElement());
+
+  std::vector<std::string> validPlayers{"File", "Image", "Remote"};
+  const auto getPlayers = [&](const std::string& file)
+  {
+    CFileItem item{"videodb://movies/titles/1", false};
+    item.SetDynPath(file);
+    std::vector<std::string> players;
+    rule.GetPlayers(item, validPlayers, players);
+    return players;
+  };
+
+  EXPECT_EQ((std::vector<std::string>{"File"}), getPlayers("dvd://%2fmovies%2fFilm%2f/title/02"));
+  EXPECT_EQ((std::vector<std::string>{"File", "Remote"}),
+            getPlayers("dvd://smb%3a%2f%2fserver%2fFilm%2f/title/02"));
+  EXPECT_EQ((std::vector<std::string>{"Image"}),
+            getPlayers("dvd://udf%3a%2f%2f%252fmovies%252fFilm.iso%2f/title/02"));
+}
