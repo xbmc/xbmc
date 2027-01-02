@@ -289,6 +289,15 @@ bool CMediaPipelineWebOS::Supports(const CDVDStreamInfo& hint)
        (!hint.samplerate && !hint.extradata)))
     return false;
 
+  // HE-AAC (SBR) and HE-AACv2 (PS) play silently through Starfish, even when it is configured
+  // with the SBR output rate. Decode them in Kodi and feed AC-3/E-AC-3 instead. Encrypted audio
+  // can't be decoded in Kodi, so it stays with Starfish.
+  if ((hint.codec == AV_CODEC_ID_AAC || hint.codec == AV_CODEC_ID_AAC_LATM) &&
+      !hint.cryptoSession &&
+      (hint.profile == AV_PROFILE_AAC_HE || hint.profile == AV_PROFILE_AAC_HE_V2 ||
+       hint.profile == AV_PROFILE_MPEG2_AAC_HE))
+    return false;
+
   return ms_codecMap.contains(hint.codec);
 }
 
