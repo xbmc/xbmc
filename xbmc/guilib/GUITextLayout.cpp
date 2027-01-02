@@ -118,7 +118,7 @@ bool CGUITextLayout::UpdateScrollinfo(CScrollInfo &scrollInfo)
   if (m_lines.empty())
     return false;
 
-  return m_font->UpdateScrollInfo(m_lines[0].m_text, scrollInfo);
+  return m_font->UpdateScrollInfo(m_lines[m_widestLine].m_text, scrollInfo);
 }
 
 void CGUITextLayout::RenderScrolling(float x,
@@ -132,6 +132,19 @@ void CGUITextLayout::RenderScrolling(float x,
 {
   if (!m_font)
     return;
+
+  // Rendering can precede the first scroll update (for example during the
+  // start pause). Seed the shared width from the widest line without moving it.
+  if (!scrollInfo.m_widthValid && m_lines.size() > 1 && !m_lines[m_widestLine].m_text.empty())
+  {
+    const float width = m_font->GetTextWidth(m_lines[m_widestLine].m_text);
+    if (width > 0)
+    {
+      scrollInfo.m_textWidth = width;
+      scrollInfo.m_totalWidth = width + m_font->GetTextWidth(scrollInfo.m_suffix);
+      scrollInfo.m_widthValid = true;
+    }
+  }
 
   // set the main text color
   if (!m_colors.empty())
@@ -787,13 +800,17 @@ void CGUITextLayout::CalcTextExtent()
 {
   m_textWidth = 0;
   m_textHeight = 0;
+  m_widestLine = 0;
   if (!m_font) return;
 
-  for (const auto& string : m_lines)
+  for (std::size_t i = 0; i < m_lines.size(); ++i)
   {
-    float w = m_font->GetTextWidth(string.m_text);
+    const float w = m_font->GetTextWidth(m_lines[i].m_text);
     if (w > m_textWidth)
+    {
       m_textWidth = w;
+      m_widestLine = i;
+    }
   }
   m_textHeight = m_font->GetTextHeight(m_lines.size());
 }
@@ -885,4 +902,5 @@ void CGUITextLayout::Reset()
   m_lastText.clear();
   m_lastUtf8Text.clear();
   m_textWidth = m_textHeight = 0;
+  m_widestLine = 0;
 }
