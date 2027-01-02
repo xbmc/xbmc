@@ -763,7 +763,9 @@ int QueueMediaEx(const std::vector<std::string>& params, const std::shared_ptr<C
  */
 static int PlayWith(const std::vector<std::string>& params)
 {
-  g_application.OnAction(CAction(ACTION_PLAYER_PLAY, params[0]));
+  CAction action(ACTION_PLAYER_PLAY, params[0]);
+  action.SetText(params[0]);
+  g_application.OnAction(action);
 
   return 0;
 }

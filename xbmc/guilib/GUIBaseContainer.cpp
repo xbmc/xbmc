@@ -532,7 +532,7 @@ bool CGUIBaseContainer::OnAction(const CAction &action)
           return true;
       }
     }
-    break;
+    return OnClick(action.GetID(), action.GetText());
 
   case ACTION_FIRST_PAGE:
     SelectItem(0);
@@ -959,7 +959,7 @@ EVENT_RESULT CGUIBaseContainer::OnMouseEvent(const CPoint& point, const MOUSE::C
   return EVENT_RESULT_UNHANDLED;
 }
 
-bool CGUIBaseContainer::OnClick(int actionID)
+bool CGUIBaseContainer::OnClick(int actionID, const std::string& player)
 {
   int subItem = 0;
   if (actionID == ACTION_SELECT_ITEM || actionID == ACTION_MOUSE_LEFT_CLICK)
@@ -994,6 +994,8 @@ bool CGUIBaseContainer::OnClick(int actionID)
   }
   // Don't know what to do, so send to our parent window.
   CGUIMessage msg(GUI_MSG_CLICKED, GetID(), GetParentID(), actionID, subItem);
+  if (actionID == ACTION_PLAYER_PLAY)
+    msg.SetStringParam(player);
   return SendWindowMessage(msg);
 }
 
