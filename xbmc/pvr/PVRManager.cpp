@@ -496,6 +496,7 @@ void CPVRManager::Process()
   if (!IsInitialising())
   {
     CLog::Log(LOGINFO, "PVR Manager: Start aborted");
+    m_recordings->Unload();
     return;
   }
 
