@@ -559,10 +559,8 @@ CGUIWindowVideoBase::ShowInfoResult CGUIWindowVideoBase::ShowInfo(
   // 3. Run a loop so that if we Refresh we re-run this block
   do
   {
-    // reload images
     //! @todo we need this to update images in video info dialog immediately after refresh, but why?
     CGUIMessage reload(GUI_MSG_NOTIFY_ALL, 0, 0, GUI_MSG_REFRESH_THUMBS, 0, item);
-    OnMessage(reload);
 
     const int dbId{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_iDbId : -1};
     const int showId{item->HasVideoInfoTag() ? item->GetVideoInfoTag()->m_iIdShow : -1};
