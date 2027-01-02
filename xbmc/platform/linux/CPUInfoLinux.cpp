@@ -321,6 +321,10 @@ int CCPUInfoLinux::GetUsedPercentage()
     }
   }
 
+  // Opening the file fails e.g. when Kodi has no file descriptors left
+  if (cpuData.empty())
+    return m_lastUsedPercentage;
+
   auto activeTime = cpuData.front().GetActiveTime() - m_activeTime;
   auto idleTime = cpuData.front().GetIdleTime() - m_idleTime;
   auto totalTime = cpuData.front().GetTotalTime() - m_totalTime;
