@@ -104,6 +104,10 @@ public:
   virtual ~IPlayer() = default;
   virtual bool Initialize(tinyxml2::XMLElement* pConfig) { return true; }
   virtual bool OpenFile(const CFileItem& file, const CPlayerOptions& options){ return false;}
+  virtual bool CanOpenInPlace(const CFileItem& item) const
+  {
+    return m_type == "video" || m_type == "remote";
+  }
   virtual bool QueueNextFile(const CFileItem &file) { return false; }
   virtual void OnNothingToQueueNotify() {}
   virtual bool CloseFile(bool reopen = false) = 0;

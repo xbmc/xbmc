@@ -598,6 +598,13 @@ bool CSystemGUIInfo::GetBool(bool& value,
     case SYSTEM_HAS_PVR_ADDON:
       value = CServiceBroker::GetAddonMgr().HasAddons(ADDON::AddonType::PVRDLL);
       return true;
+    case SYSTEM_HAS_FAIRPLAY:
+#if defined(TARGET_DARWIN)
+      value = true;
+#else
+      value = false;
+#endif
+      return true;
     case SYSTEM_HAS_CMS:
 #if defined(HAS_GL) || defined(HAS_DX)
       value = true;
