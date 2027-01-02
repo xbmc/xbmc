@@ -297,6 +297,14 @@ bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& optio
     return false;
   }
 
+  if (!FindHWConfig(pCodec) && hints.bitdepth > 8)
+  {
+    CLog::Log(LOGINFO,
+              "CDVDVideoCodecDRMPRIME::{} - {}-bit video is not supported by software decoding",
+              __FUNCTION__, hints.bitdepth);
+    return false;
+  }
+
   CLog::Log(LOGINFO, "CDVDVideoCodecDRMPRIME::{} - using decoder {}", __FUNCTION__,
             pCodec->long_name ? pCodec->long_name : pCodec->name);
 
@@ -389,6 +397,15 @@ bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& optio
 
     hints.codecOptions |= CODEC_FORCE_SOFTWARE;
     return Open(hints, options);
+  }
+
+  if (!pConfig && m_pCodecContext->pix_fmt != AV_PIX_FMT_NONE &&
+      !IsSupportedSwFormat(m_pCodecContext->pix_fmt))
+  {
+    CLog::LogF(LOGINFO, "decoder {} outputs unsupported pixel format {}", pCodec->name,
+               av_get_pix_fmt_name(m_pCodecContext->pix_fmt));
+    avcodec_free_context(&m_pCodecContext);
+    return false;
   }
 
   UpdateProcessInfo(m_pCodecContext, AV_PIX_FMT_NONE);
