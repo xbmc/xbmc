@@ -29,9 +29,9 @@
 				<include>Visible_Right</include>
 				<include>OpenClose_Right</include>
 				<control type="fixedlist" id="51">
-					<left>0</left>
+					<left>-220</left>
 					<top>0</top>
-					<width>110%</width>
+					<width>120%</width>
 					<height>704</height>
 					<focusposition>1</focusposition>
 					<movement>0</movement>
@@ -42,13 +42,13 @@
 					<onup>9000</onup>
 					<ondown>5199</ondown>
 					<onright>51</onright>
-					<hitrect x="100" y="0" w="800" h="400" />
+					<hitrect x="0" y="10" w="2560" h="410" />
 					<visible>Container.Content(movies) | Container.Content(seasons) | Container.Content(sets) | Container.Content(tvshows) | Container.Content(games) | $EXP[videoasset_true]</visible>
 					<preloaditems>1</preloaditems>
 					<viewtype label="20021">icon</viewtype>
 					<itemlayout width="317">
 						<control type="group">
-							<left>-220</left>
+							<left>0</left>
 							<top>18</top>
 							<include>InfoWallMovieLayout</include>
 						</control>
@@ -56,7 +56,7 @@
 					<focusedlayout width="490">
 						<control type="group">
 							<control type="group">
-								<left>-220</left>
+								<left>0</left>
 								<top>18</top>
 								<visible>Container.OnScrollPrevious</visible>
 								<visible>Control.IsVisible(20000)</visible>
@@ -64,7 +64,7 @@
 								<include>InfoWallMovieLayout</include>
 							</control>
 							<control type="group">
-								<left>-40</left>
+								<left>180</left>
 								<top>18</top>
 								<visible>Container.OnScrollNext</visible>
 								<visible>Control.IsVisible(20000)</visible>
