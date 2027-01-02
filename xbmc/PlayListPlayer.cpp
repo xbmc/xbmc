@@ -106,9 +106,16 @@ bool CPlayListPlayer::OnMessage(CGUIMessage &message)
     {
       if (m_iCurrentPlayList != Id::TYPE_NONE && m_bPlaybackStarted)
       {
-        CGUIMessage msg(GUI_MSG_PLAYLISTPLAYER_STOPPED, 0, 0, static_cast<int>(m_iCurrentPlayList),
-                        m_iCurrentSong);
-        CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
+        // a player running by now has replaced this playlist and must not be stopped
+        const auto appPlayer =
+            CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+        if (!appPlayer->IsPlaying())
+        {
+          CGUIMessage msg(GUI_MSG_PLAYLISTPLAYER_STOPPED, 0, 0,
+                          static_cast<int>(m_iCurrentPlayList), m_iCurrentSong);
+          CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
+        }
+        g_partyModeManager.Disable();
         Reset();
         m_iCurrentPlayList = Id::TYPE_NONE;
         return true;
