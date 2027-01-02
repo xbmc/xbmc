@@ -335,6 +335,40 @@ void CGUIControlGroup::AssignDepth()
     focusedControl->AssignDepth();
 }
 
+void CGUIControlGroup::SetVisible(bool bVisible, bool setVisState)
+{
+  const bool wasVisible = IsVisible();
+  CGUIControl::SetVisible(bVisible, setVisState);
+  if (IsVisible() != wasVisible)
+    ResetWheelScroll();
+}
+
+void CGUIControlGroup::UpdateVisibility(const CGUIListItem* item)
+{
+  const bool wasVisible = IsVisible();
+  CGUIControl::UpdateVisibility(item);
+  if (IsVisible() != wasVisible)
+    ResetWheelScroll();
+}
+
+bool CGUIControlGroup::Animate(unsigned int currentTime)
+{
+  const bool wasVisible = IsVisible();
+  const bool changed = CGUIControl::Animate(currentTime);
+  if (IsVisible() != wasVisible)
+    ResetWheelScroll();
+  return changed;
+}
+
+void CGUIControlGroup::ResetWheelScroll()
+{
+  for (CGUIControl* control : m_children)
+  {
+    if (auto* group = dynamic_cast<CGUIControlGroup*>(control))
+      group->ResetWheelScroll();
+  }
+}
+
 void CGUIControlGroup::SetInitialVisibility()
 {
   CGUIControl::SetInitialVisibility();

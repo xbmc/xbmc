@@ -161,6 +161,13 @@ public:
    */
   virtual bool HitTest(const CPoint &point) const;
 
+  /*! \brief Transform a point from parent coordinates into this control's coordinates.
+   \param point Location in the parent control's coordinates.
+   \return Point in this control's coordinates with the inverse control transform applied.
+   \sa HitTest
+   */
+  CPoint InverseTransformPoint(const CPoint& point) const;
+
   virtual bool OnMessage(CGUIMessage& message);
   virtual int GetID(void) const;
   virtual void SetID(int id) { m_controlID = id; }

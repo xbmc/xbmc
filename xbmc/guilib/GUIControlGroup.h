@@ -48,6 +48,9 @@ public:
   void UnfocusFromPoint(const CPoint &point) override;
 
   void SetInitialVisibility() override;
+  bool Animate(unsigned int currentTime) override;
+  void UpdateVisibility(const CGUIListItem* item) override;
+  void SetVisible(bool bVisible, bool setVisState = false) override;
 
   bool IsAnimating(ANIMATION_TYPE anim) override;
   bool HasAnimation(ANIMATION_TYPE anim) override;
@@ -81,6 +84,8 @@ public:
 protected:
   // sub controls
   std::vector<CGUIControl *> m_children;
+
+  virtual void ResetWheelScroll();
 
   typedef std::vector<CGUIControl *>::iterator iControls;
   typedef std::vector<CGUIControl *>::const_iterator ciControls;
