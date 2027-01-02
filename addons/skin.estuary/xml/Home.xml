@@ -569,6 +569,10 @@
 						<pagecontrol>14010</pagecontrol>
 						<visible>Integer.IsGreater(Container(14100).NumItems,0) | Container(14100).IsUpdating</visible>
 						<itemlayout width="330" height="401">
+							<hitoffsetx>20</hitoffsetx>
+							<hitoffsety>150</hitoffsety>
+							<hitwidth>276</hitwidth>
+							<hitheight>346</hitheight>
 							<control type="group">
 								<top>130</top>
 								<include content="InfoWallMusicLayout">
@@ -906,7 +910,6 @@
 					<bottom>-10</bottom>
 					<movement>7</movement>
 					<focusposition>0</focusposition>
-					<onfocus>ClearProperty(listposition,home)</onfocus>
 					<onright>SetFocus($INFO[Container(9000).ListItem.Property(menu_id)])</onright>
 					<onup>700</onup>
 					<ondown>700</ondown>

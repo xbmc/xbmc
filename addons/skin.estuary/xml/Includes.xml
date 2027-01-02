@@ -694,6 +694,10 @@
 						<pagecontrol>$PARAM[group_id]30</pagecontrol>
 						<scrolltime tween="cubic" easing="out">500</scrolltime>
 						<itemlayout height="401" width="320">
+							<hitoffsetx>20</hitoffsetx>
+							<hitoffsety>170</hitoffsety>
+							<hitwidth>276</hitwidth>
+							<hitheight>346</hitheight>
 							<control type="group">
 								<top>150</top>
 								<include content="InfoWallMusicLayout">
@@ -1645,6 +1649,10 @@
 	</include>
 	<include name="SettingsPanel">
 		<itemlayout height="260" width="400">
+			<hitoffsetx>15</hitoffsetx>
+			<hitoffsety>20</hitoffsety>
+			<hitwidth>370</hitwidth>
+			<hitheight>230</hitheight>
 			<control type="image">
 				<left>-5</left>
 				<width>410</width>

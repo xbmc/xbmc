@@ -276,6 +276,7 @@ protected:
 
   // control states
   int m_lastControlID;
+  int m_lastFocusedControl{0};
   std::vector<CControlState> m_controlStates;
   int m_previousWindow;
 

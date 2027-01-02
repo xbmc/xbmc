@@ -42,14 +42,19 @@
 				<top>115</top>
 				<visible>Integer.IsGreater(Container($PARAM[list_id]).NumItems,0) | Container($PARAM[list_id]).IsUpdating</visible>
 				<right>0</right>
+				<offsetx>83</offsetx>
 				<height>518</height>
 				<onclick condition="$PARAM[onclick_condition]">$PARAM[onclick_action]</onclick>
 				<include content="WidgetListCommon">
 					<param name="list_id" value="$PARAM[list_id]"/>
 				</include>
-				<itemlayout width="310" height="486">
+				<itemlayout width="310" height="415">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>20</hitoffsety>
+					<hitwidth>250</hitwidth>
+					<hitheight>375</hitheight>
 					<control type="group">
-						<left>68</left>
+						<left>-15</left>
 						<top>10</top>
 						<include content="InfoWallMovieLayout">
 							<param name="focused" value="false" />
@@ -59,13 +64,13 @@
 				<focusedlayout width="310" height="486">
 					<control type="group">
 						<depth>DepthContentPopout</depth>
-						<left>68</left>
+						<left>-15</left>
 						<top>10</top>
 						<animation type="Focus">
-							<effect type="zoom" start="100" end="110" time="200" tween="sine" easing="inout" center="230,130" />
+							<effect type="zoom" start="100" end="110" time="200" tween="sine" easing="inout" center="147,130" />
 						</animation>
 						<animation type="Unfocus">
-							<effect type="zoom" start="110" end="100" time="200" tween="sine" easing="inout" center="230,130" />
+							<effect type="zoom" start="110" end="100" time="200" tween="sine" easing="inout" center="147,130" />
 						</animation>
 						<include content="InfoWallMovieLayout">
 							<param name="focused" value="true" />
@@ -169,15 +174,20 @@
 				<left>0</left>
 				<top>105</top>
 				<right>0</right>
+				<offsetx>70</offsetx>
 				<height>410</height>
 				<include content="WidgetListCommon">
 					<param name="list_id" value="$PARAM[list_id]"/>
 				</include>
 				<visible>$PARAM[visible]</visible>
 				<visible>Integer.IsGreater(Container($PARAM[list_id]).NumItems,0) | Container($PARAM[list_id]).IsUpdating</visible>
-				<itemlayout width="310" height="500">
+				<itemlayout width="310" height="288">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>35</hitoffsety>
+					<hitwidth>276</hitwidth>
+					<hitheight>248</hitheight>
 					<control type="group">
-						<left>70</left>
+						<left>0</left>
 						<top>5</top>
 						<include content="InfoWallEpisodeLayout">
 							<param name="main_label" value="$PARAM[main_label]" />
@@ -190,13 +200,13 @@
 				<focusedlayout width="310" height="500">
 					<control type="group">
 						<depth>DepthContentPopout</depth>
-						<left>70</left>
+						<left>0</left>
 						<top>5</top>
 						<animation type="Focus">
-							<effect type="zoom" start="100" end="112" time="200" tween="sine" easing="inout" center="230,120" />
+							<effect type="zoom" start="100" end="112" time="200" tween="sine" easing="inout" center="160,120" />
 						</animation>
 						<animation type="Unfocus">
-							<effect type="zoom" start="112" end="100" time="200" tween="sine" easing="inout" center="230,120" />
+							<effect type="zoom" start="112" end="100" time="200" tween="sine" easing="inout" center="160,120" />
 						</animation>
 						<include content="InfoWallEpisodeLayout">
 							<param name="main_label" value="$PARAM[main_label]" />
@@ -234,6 +244,7 @@
 				<left>0</left>
 				<top>120</top>
 				<right>0</right>
+				<offsetx>70</offsetx>
 				<height>500</height>
 				<onclick condition="$PARAM[onclick_condition]">$PARAM[onclick_action]</onclick>
 				<include content="WidgetListCommon">
@@ -241,9 +252,13 @@
 				</include>
 				<visible>$PARAM[visible]</visible>
 				<visible>Integer.IsGreater(Container($PARAM[list_id]).NumItems,0) | Container($PARAM[list_id]).IsUpdating</visible>
-				<itemlayout width="310" height="500">
+				<itemlayout width="310" height="386">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>20</hitoffsety>
+					<hitwidth>276</hitwidth>
+					<hitheight>346</hitheight>
 					<control type="group">
-						<left>70</left>
+						<left>0</left>
 						<include content="InfoWallMusicLayout">
 							<param name="main_label" value="$PARAM[main_label]" />
 							<param name="single_label" value="$PARAM[single_label]" />
@@ -255,12 +270,12 @@
 				<focusedlayout width="310" height="500">
 					<control type="group">
 						<depth>DepthContentPopout</depth>
-						<left>70</left>
+						<left>0</left>
 						<animation type="Focus">
-							<effect type="zoom" start="100" end="112" time="200" tween="sine" easing="inout" center="240,120" />
+							<effect type="zoom" start="100" end="112" time="200" tween="sine" easing="inout" center="170,120" />
 						</animation>
 						<animation type="Unfocus">
-							<effect type="zoom" start="112" end="100" time="200" tween="sine" easing="inout" center="240,120" />
+							<effect type="zoom" start="112" end="100" time="200" tween="sine" easing="inout" center="170,120" />
 						</animation>
 						<include content="InfoWallMusicLayout">
 							<param name="main_label" value="$PARAM[main_label]" />
@@ -296,15 +311,20 @@
 				<left>0</left>
 				<top>110</top>
 				<right>0</right>
+				<offsetx>70</offsetx>
 				<height>290</height>
 				<include content="WidgetListCommon">
 					<param name="list_id" value="$PARAM[list_id]"/>
 				</include>
 				<visible>$PARAM[visible]</visible>
 				<visible>Integer.IsGreater(Container($PARAM[list_id]).NumItems,0) | Container($PARAM[list_id]).IsUpdating</visible>
-				<itemlayout width="310" height="340">
+				<itemlayout width="310" height="200">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>20</hitoffsety>
+					<hitwidth>276</hitwidth>
+					<hitheight>160</hitheight>
 					<control type="group">
-						<left>70</left>
+						<left>0</left>
 						<control type="image">
 							<width>316</width>
 							<height>200</height>
@@ -336,12 +356,12 @@
 				<focusedlayout width="310" height="340">
 					<control type="group">
 						<depth>DepthContentPopout</depth>
-						<left>70</left>
+						<left>0</left>
 						<animation type="Focus">
-							<effect type="zoom" start="100" end="115" time="200" tween="sine" easing="inout" center="228,70" />
+							<effect type="zoom" start="100" end="115" time="200" tween="sine" easing="inout" center="158,70" />
 						</animation>
 						<animation type="Unfocus">
-							<effect type="zoom" start="115" end="100" time="200" tween="sine" easing="inout" center="228,70" />
+							<effect type="zoom" start="115" end="100" time="200" tween="sine" easing="inout" center="158,70" />
 						</animation>
 						<control type="image">
 							<width>316</width>
@@ -431,14 +451,19 @@
 				<left>0</left>
 				<top>120</top>
 				<right>0</right>
+				<offsetx>70</offsetx>
 				<height>430</height>
 				<include content="WidgetListCommon">
 					<param name="list_id" value="$PARAM[list_id]"/>
 				</include>
 				<visible>Integer.IsGreater(Container($PARAM[list_id]).NumItems,$PARAM[item_treshold]) | [Container($PARAM[list_id]).IsUpdating + Integer.IsEqual(Container($PARAM[list_id]).NumItems,0)]</visible>
-				<itemlayout width="310" height="500" infoupdate="$PARAM[info_update]">
+				<itemlayout width="310" height="340" infoupdate="$PARAM[info_update]">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>20</hitoffsety>
+					<hitwidth>279</hitwidth>
+					<hitheight>300</hitheight>
 					<control type="group">
-						<left>70</left>
+						<left>0</left>
 						<control type="image">
 							<width>319</width>
 							<height>340</height>
@@ -523,12 +548,12 @@
 				<focusedlayout width="310" height="500" infoupdate="$PARAM[info_update]">
 					<control type="group">
 						<depth>DepthContentPopout</depth>
-						<left>70</left>
+						<left>0</left>
 						<animation type="Focus">
-							<effect type="zoom" start="100" end="110" time="200" tween="sine" easing="inout" center="240,100" />
+							<effect type="zoom" start="100" end="110" time="200" tween="sine" easing="inout" center="170,100" />
 						</animation>
 						<animation type="Unfocus">
-							<effect type="zoom" start="110" end="100" time="200" tween="sine" easing="inout" center="240,100" />
+							<effect type="zoom" start="110" end="100" time="200" tween="sine" easing="inout" center="170,100" />
 						</animation>
 						<control type="image">
 							<width>319</width>
@@ -637,14 +662,19 @@
 				<left>0</left>
 				<top>90</top>
 				<right>0</right>
+				<offsetx>70</offsetx>
 				<height>396</height>
 				<include content="WidgetListCommon">
 					<param name="list_id" value="$PARAM[list_id]"/>
 				</include>
 				<visible>$PARAM[visible]</visible>
-				<itemlayout width="$PARAM[width]" height="320">
+				<itemlayout width="$PARAM[width]" height="280">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>40</hitoffsety>
+					<hitwidth>214</hitwidth>
+					<hitheight>240</hitheight>
 					<control type="group">
-						<left>70</left>
+						<left>0</left>
 						<control type="image">
 							<left>0</left>
 							<top>20</top>
@@ -692,13 +722,13 @@
 				</itemlayout>
 				<focusedlayout width="$PARAM[width]" height="400">
 					<control type="group">
-						<left>70</left>
+						<left>0</left>
 						<depth>DepthContentPopout</depth>
 						<animation type="Focus">
-							<effect type="zoom" start="100" end="110" time="200" tween="sine" easing="inout" center="180,140" />
+							<effect type="zoom" start="100" end="110" time="200" tween="sine" easing="inout" center="110,140" />
 						</animation>
 						<animation type="Unfocus">
-							<effect type="zoom" start="110" end="100" time="200" tween="sine" easing="inout" center="180,140" />
+							<effect type="zoom" start="110" end="100" time="200" tween="sine" easing="inout" center="110,140" />
 						</animation>
 						<control type="image">
 							<left>0</left>
@@ -1028,9 +1058,6 @@
 		<orientation>horizontal</orientation>
 		<onleft>9000</onleft>
 		<onright>noop</onright>
-		<onunfocus>SetProperty(listposition,$INFO[Container($PARAM[list_id]).Position],home)</onunfocus>
-		<onfocus>Control.Move($PARAM[list_id],-$INFO[Container($PARAM[list_id]).Position])</onfocus>
-		<onfocus>Control.Move($PARAM[list_id],$INFO[Window(home).Property(listposition)])</onfocus>
 		<onback condition="!Container($PARAM[list_id]).Position(0)">SetFocus($PARAM[list_id],0,absolute)</onback>
 		<onback condition="Container($PARAM[list_id]).Position(0)">9000</onback>
 		<preloaditems>2</preloaditems>

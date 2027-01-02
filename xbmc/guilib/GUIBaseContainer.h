@@ -219,6 +219,7 @@ protected:
   int GetCacheCount() const { return m_cacheItems; }
   bool ScrollingDown() const { return m_scroller.IsScrollingDown(); }
   bool ScrollingUp() const { return m_scroller.IsScrollingUp(); }
+  bool IsWaitingForScrollEnd() const { return m_waitForScrollEnd; }
   void OnNextLetter();
   void OnPrevLetter();
   void OnJumpLetter(const std::string& letter, bool skip = false);

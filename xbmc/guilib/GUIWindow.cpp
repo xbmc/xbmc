@@ -467,9 +467,13 @@ bool CGUIWindow::OnAction(const CAction &action)
   }
   else
   {
-    // no control has focus?
-    // set focus to the default control then
-    CGUIMessage msg(GUI_MSG_SETFOCUS, GetID(), m_defaultControl);
+    // No control has focus. Resume from the last focused control if it is still
+    // focusable, otherwise set focus to the default control. That control gets
+    // the next action, not this one. Back, info and menu are still handled below.
+    int focusControl = m_focusedControl ? m_focusedControl : m_lastFocusedControl;
+    if (!focusControl || focusControl == GetID() || !GetFirstFocusableControl(focusControl))
+      focusControl = m_defaultControl;
+    CGUIMessage msg(GUI_MSG_SETFOCUS, GetID(), focusControl);
     OnMessage(msg);
   }
 
@@ -546,9 +550,15 @@ EVENT_RESULT CGUIWindow::OnMouseAction(const CAction &action)
     }
   }
 
+  const int focusedControl = m_focusedControl;
   UnfocusFromPoint(mousePoint);
 
-  return SendMouseEvent(mousePoint, event);
+  const EVENT_RESULT result = SendMouseEvent(mousePoint, event);
+  // Remember the last focused control when a pointer event handles nothing,
+  // so keyboard navigation can return to it from empty space.
+  if (result == EVENT_RESULT_UNHANDLED && m_focusedControl == 0 && focusedControl != 0)
+    m_lastFocusedControl = focusedControl;
+  return result;
 }
 
 EVENT_RESULT CGUIWindow::OnMouseEvent(const CPoint& point, const MOUSE::CMouseEvent& event)
@@ -668,25 +678,43 @@ bool CGUIWindow::OnMessage(CGUIMessage& message)
 
   case GUI_MSG_FOCUSED:
     { // a control has been focused
-      if (HasID(message.GetSenderId()))
+      const int previousFocusID = m_focusedControl ? m_focusedControl : m_lastFocusedControl;
+      const int newFocusID = message.GetControlId();
+      m_focusedControl = newFocusID;
+      // Overlapping controls can be focused through the mouse in turn. Clear the focus flag of
+      // the control that had it before and of its parent groups that don't hold the new control.
+      if (newFocusID != 0 && previousFocusID != 0 && previousFocusID != newFocusID)
       {
-        m_focusedControl = message.GetControlId();
-        // We ensure that all others childrens have focus disabled,
-        // this can happen when one control overlap the other one in the same
-        // coordinates with similar sizes and the mouse pointer is over them
-        // in this case only the control in the highest layer will have the focus
-        const CGUIControl* focusedChild = GetFocusedControl();
-        while (focusedChild && focusedChild->GetParentControl() != this)
-          focusedChild = focusedChild->GetParentControl();
-        for (CGUIControl* control : m_children)
+        if (CGUIControl* previousControl = GetControl(previousFocusID))
         {
-          // the group containing the focused control keeps its focus
-          if (control->GetID() != m_focusedControl && control != focusedChild)
-            control->SetFocus(false);
+          previousControl->SetFocus(false);
+          // Check the focused control's actual parents, since an old group can hold a hidden
+          // control with the same id as the new focused control.
+          CGUIControl* newControl = GetFocusedControl();
+          for (CGUIControl* parent = previousControl->GetParentControl(); parent && parent != this;
+               parent = parent->GetParentControl())
+          {
+            bool holdsNewControl = false;
+            for (CGUIControl* control = newControl; control; control = control->GetParentControl())
+            {
+              if (control == parent)
+              {
+                holdsNewControl = true;
+                break;
+              }
+            }
+            if (!holdsNewControl)
+              parent->SetFocus(false);
+          }
         }
-        return true;
       }
-      break;
+      if (!HasID(message.GetSenderId()))
+      {
+        SetFocus(true);
+        if (m_parentControl)
+          m_parentControl->OnMessage(message);
+      }
+      return true;
     }
   case GUI_MSG_LOSTFOCUS:
     {
@@ -866,6 +894,7 @@ void CGUIWindow::ClearAll()
   ++m_controlsGeneration;
   OnWindowUnload();
   CGUIControlGroup::ClearAll();
+  m_lastFocusedControl = 0;
   m_windowLoaded = false;
   m_dynamicResourceAlloc = true;
   m_visibleCondition.reset();
@@ -969,9 +998,14 @@ bool CGUIWindow::ControlGroupHasFocus(int groupID, int controlID)
 
 void CGUIWindow::SaveControlStates()
 {
+  int focusedControlID = GetFocusedControlID();
+  if (!focusedControlID)
+    focusedControlID = m_lastFocusedControl;
+  if (focusedControlID == GetID())
+    focusedControlID = 0;
   ResetControlStates();
   if (!m_defaultAlways)
-    m_lastControlID = GetFocusedControlID();
+    m_lastControlID = focusedControlID;
   for (iControls it = m_children.begin(); it != m_children.end(); ++it)
     (*it)->SaveStates(m_controlStates);
 }
@@ -985,11 +1019,14 @@ void CGUIWindow::RestoreControlStates()
   }
   int focusControl = (!m_defaultAlways && m_lastControlID) ? m_lastControlID : m_defaultControl;
   SET_CONTROL_FOCUS(focusControl, 0);
+  if (focusControl != m_defaultControl && !GetFocusedControl())
+    SET_CONTROL_FOCUS(m_defaultControl, 0);
 }
 
 void CGUIWindow::ResetControlStates()
 {
   m_lastControlID = 0;
+  m_lastFocusedControl = 0;
   m_focusedControl = 0;
   m_controlStates.clear();
 }

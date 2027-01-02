@@ -43,6 +43,10 @@
 				<ondown>2</ondown>
 				<scrolltime>200</scrolltime>
 				<itemlayout height="390" width="354">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>25</hitoffsety>
+					<hitwidth>280</hitwidth>
+					<hitheight>340</hitheight>
 					<control type="image">
 						<top>5</top>
 						<width>320</width>

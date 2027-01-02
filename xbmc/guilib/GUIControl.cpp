@@ -605,6 +605,13 @@ bool CGUIControl::HitTest(const CPoint &point) const
   return m_hitRect.PtInRect(point);
 }
 
+CPoint CGUIControl::InverseTransformPoint(const CPoint& point) const
+{
+  CPoint controlPoint(point);
+  m_transform.InverseTransformPosition(controlPoint.x, controlPoint.y);
+  return controlPoint;
+}
+
 EVENT_RESULT CGUIControl::SendMouseEvent(const CPoint& point, const MOUSE::CMouseEvent& event)
 {
   CPoint childPoint(point);
