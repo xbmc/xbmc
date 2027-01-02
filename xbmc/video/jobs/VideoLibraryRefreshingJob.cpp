@@ -19,8 +19,11 @@
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "dialogs/GUIDialogSelect.h"
 #include "dialogs/GUIDialogYesNo.h"
+#include "filesystem/Directory.h"
 #include "filesystem/DiscDirectoryHelper.h"
+#include "filesystem/File.h"
 #include "filesystem/PluginDirectory.h"
+#include "filesystem/StackDirectory.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIKeyboardFactory.h"
 #include "guilib/GUIWindowManager.h"
@@ -93,6 +96,32 @@ bool HasLocalArt(const CFileItem& item, ADDON::ContentType content, bool useFold
   ART::AddLocalItemArtwork(art, artTypes, ART::GetLocalArtBaseFilename(item, useFolder), addAll,
                            exactName, useFolderNames);
   return !art.empty();
+}
+
+// Whether a file of a movie is there. GetDiscFile() takes a disc's index to be an index.bdmv, but
+// it can be an INDEX.BDMV, or the INDEX.BDM of an AVCHD disc, so its folder does as well.
+bool IsThere(const std::string& file)
+{
+  return XFILE::CFile::Exists(file, false) ||
+         (URIUtils::IsBDFile(file) &&
+          XFILE::CDirectory::Exists(URIUtils::GetDirectory(file), false));
+}
+
+// Whether a movie is on a disc, or on a stack with one, and a part of it isn't there, as when its
+// server is off
+bool IsMissingADisc(const std::string& path)
+{
+  std::vector<std::string> files{path};
+  if (URIUtils::IsStack(path))
+    XFILE::CStackDirectory::GetPaths(path, files);
+  for (std::string& file : files)
+  {
+    if (URIUtils::IsBlurayPath(file))
+      file = URIUtils::GetDiscFile(file);
+  }
+  return (XFILE::CStackDirectory::HasDiscPart(path) || URIUtils::IsBlurayPath(path) ||
+          URIUtils::IsDiscImage(path) || URIUtils::IsBDFile(path)) &&
+         !std::ranges::all_of(files, IsThere);
 }
 } // unnamed namespace
 
@@ -545,6 +574,28 @@ bool CVideoLibraryRefreshingJob::Work(CVideoDatabase &db)
                   "CVideoLibraryRefreshingJob: the details found for '{}' are of another film by "
                   "their ids, so it is left as it is",
                   CURL::GetRedacted(m_item->GetPath()));
+        failure = true;
+        break;
+      }
+    }
+
+    // A movie is removed before it is added again, and is left as it is while a disc of it isn't
+    // there. No playlist of that could be chosen, nor its stream details be read.
+    if (scraper->Content() == ADDON::ContentType::MOVIES && m_item->HasVideoInfoTag() &&
+        m_item->GetVideoInfoTag()->m_iDbId > 0)
+    {
+      // The item can be another version of the movie, as in the file view
+      CVideoInfoTag movie;
+      db.GetMovieInfo({}, movie, m_item->GetVideoInfoTag()->m_iDbId);
+      const std::array files{m_item->GetVideoInfoTag()->m_strFileNameAndPath,
+                             movie.m_strFileNameAndPath};
+      if (const auto file{std::ranges::find_if(files, IsMissingADisc)}; file != files.end())
+      {
+        CLog::Log(
+            LOGWARNING,
+            "CVideoLibraryRefreshingJob: the disc of '{}' isn't there, so its movie is left as "
+            "it is",
+            CURL::GetRedacted(*file));
         failure = true;
         break;
       }

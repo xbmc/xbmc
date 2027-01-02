@@ -1296,6 +1296,125 @@ TEST_F(TestVideoInfoScanner, ARefreshOfADiscGivesTheMovieBackItsOtherDisc)
   EXPECT_EQ("Film", m_db.GetMovieTitle(idRefreshed));
 }
 
+// While the server of its disc is off, a movie is left as it is, as it couldn't be added again as
+// it was
+TEST_F(TestVideoInfoScanner, ARefreshOfAMovieWhoseDiscIsNotThereLeavesItAsItIs)
+{
+  UseTestScraper(ADDON::AddonType::SCRAPER_MOVIES);
+  InstallTestScraper();
+  for (const std::string folder :
+       {"Disc", "Image", "Stack", "Stored", "Dvds"}) // which it searches for
+  {
+    Found(folder);
+    Details(folder, "<details><title>Film</title></details>");
+  }
+  const std::string disc{Folder(m_root, "Disc (2010)")};
+  const std::string image{Folder(m_root, "Image (2010)")};
+  const std::string stack{Folder(m_root, "Stack (2010)")};
+  const std::string part1{BlurayRip(Folder(stack, "Part 1"))};
+  const std::string part2{BlurayRip(Folder(stack, "Part 2"))};
+  const std::string stored{Folder(m_root, "Stored (2010)")};
+  const std::string dvds{Folder(m_root, "Dvds (2010)")};
+  const std::string dvd1{DvdRip(Folder(dvds, "Part 1"))};
+  const std::string dvd2{DvdRip(Folder(dvds, "Part 2"))};
+  for (const auto& [file, gone] :
+       {std::pair{URIUtils::GetBlurayPlaylistPath(BlurayRip(disc), 801), disc},
+        std::pair{URIUtils::GetBlurayPlaylistPath(File(image, "FILM.iso"), 801), image},
+        std::pair{"stack://" + URIUtils::GetBlurayPlaylistPath(part1, 801) + " , " +
+                      URIUtils::GetBlurayPlaylistPath(part2, 802),
+                  URIUtils::AddFileToFolder(stack, "Part 2/")},
+        // Stored as the image itself, as older versions did
+        std::pair{File(stored, "FILM.iso"), stored},
+        std::pair{"stack://" + dvd1 + " , " + dvd2, URIUtils::AddFileToFolder(dvds, "Part 2/")}})
+  {
+    SCOPED_TRACE(file);
+    const int idFilm{AddFilm(file)};
+    ASSERT_GT(idFilm, 0);
+    m_db.UpdateMovieTitle(idFilm, "Old", VideoDbContentType::MOVIES);
+    auto* const video{new CStreamDetailVideo()};
+    video->m_iWidth = 1920;
+    CStreamDetails streams;
+    streams.AddStream(video); // takes ownership
+    ASSERT_TRUE(m_db.SetStreamDetailsForFile(streams, file));
+    ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+        "UPDATE files SET playCount=2, dateAdded='2001-02-03 04:05:06' WHERE idFile=%i",
+        m_db.GetFileIdByMovie(idFilm))));
+    CFileItem version{
+        URIUtils::GetBlurayPlaylistPath(File(Folder(m_root, "Other disc"), "CUT.iso"), 800), false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::VERSION, version));
+    CFileItem extra{URIUtils::AddFileToFolder(gone, "Interview.mkv"), false};
+    ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                   VideoAssetType::EXTRA, extra));
+    CVideoInfoTag listed;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+    ASSERT_TRUE(XFILE::CDirectory::RemoveRecursive(gone));
+
+    ASSERT_TRUE(Refresh(listed));
+
+    ASSERT_EQ(1, CountMovies());
+    CVideoInfoTag tag;
+    ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idFilm));
+    EXPECT_EQ("Old", tag.m_strTitle);
+    EXPECT_EQ(file, tag.m_strFileNameAndPath);
+    EXPECT_EQ(2, tag.GetPlayCount());
+    EXPECT_EQ("2001-02-03", tag.m_dateAdded.GetAsDBDate());
+    EXPECT_EQ(1920, tag.m_streamDetails.GetVideoWidth());
+    EXPECT_TRUE(IsVersionOf(version.GetPath(), idFilm));
+    EXPECT_TRUE(IsExtraOf(extra.GetPath(), idFilm));
+    ASSERT_TRUE(m_db.DeleteMovie(idFilm));
+  }
+}
+
+// The file view lists the version on a file, so the movie's own disc is asked for
+TEST_F(TestVideoInfoScanner, ARefreshOfAVersionOfAMovieWhoseDiscIsNotThereLeavesItAsItIs)
+{
+  UseTestScraper(ADDON::AddonType::SCRAPER_MOVIES);
+  InstallTestScraper();
+  Found("Local"); // which the refresh searches for
+  Details("Local", "<details><title>Film</title></details>");
+  const std::string disc{Folder(m_root, "Disc (2010)")};
+  const std::string playlist{URIUtils::GetBlurayPlaylistPath(BlurayRip(disc), 801)};
+  const int idFilm{AddFilm(playlist)};
+  ASSERT_GT(idFilm, 0);
+  m_db.UpdateMovieTitle(idFilm, "Old", VideoDbContentType::MOVIES);
+  CFileItem version{File(Folder(m_root, "Local (2010)"), "Film.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(VideoDbContentType::MOVIES, idFilm, VIDEO_VERSION_ID_DEFAULT,
+                                 VideoAssetType::VERSION, version));
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo(version.GetPath(), listed, idFilm));
+  ASSERT_EQ(version.GetPath(), listed.m_strFileNameAndPath);
+  ASSERT_TRUE(XFILE::CDirectory::RemoveRecursive(disc));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, idFilm));
+  EXPECT_EQ("Old", tag.m_strTitle);
+  EXPECT_EQ(playlist, tag.m_strFileNameAndPath);
+  EXPECT_TRUE(IsVersionOf(version.GetPath(), idFilm));
+}
+
+// The index of an AVCHD disc isn't the one that a playlist's path is taken to be of
+TEST_F(TestVideoInfoScanner, ARefreshOfAMovieOnAnAvchdDiscThatIsThereGivesItNewDetails)
+{
+  UseTestScraper(ADDON::AddonType::SCRAPER_MOVIES);
+  InstallTestScraper();
+  Found("Avchd"); // which the refresh searches for
+  Details("Avchd", "<details><title>Film</title></details>");
+  const int idFilm{AddFilm(URIUtils::GetBlurayPlaylistPath(
+      File(Folder(Folder(m_root, "Avchd (2010)"), "BDMV"), "INDEX.BDM"), 800))};
+  ASSERT_GT(idFilm, 0);
+  m_db.UpdateMovieTitle(idFilm, "Old", VideoDbContentType::MOVIES);
+  CVideoInfoTag listed;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, listed, idFilm));
+
+  ASSERT_TRUE(Refresh(listed));
+
+  ASSERT_EQ(1, CountMovies());
+  EXPECT_EQ("Film", m_db.GetSingleValue("SELECT c00 FROM movie"));
+}
+
 // The movie refreshed is as it was listed, as by the information dialog, which a scan may have
 // added extras to since. The database is asked which assets it has.
 TEST_F(TestVideoInfoScanner, ARefreshKeepsTheExtrasAddedSinceTheMovieWasListed)
