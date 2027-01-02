@@ -118,6 +118,11 @@ struct PlaylistInformation
   std::chrono::milliseconds duration{0ms};
   std::vector<unsigned int> clips;
   std::map<unsigned int, std::chrono::milliseconds> clipDuration;
+
+  //! How many of the clips start at the timestamp the one before ended at, as clips cut from the
+  //! same content do when played in its order
+  unsigned int continuousJoins{0};
+
   std::vector<std::chrono::milliseconds> chapters;
   std::vector<VideoStreamInfo> videoStreams;
   std::vector<AudioStreamInfo> audioStreams;
@@ -137,6 +142,7 @@ struct PlaylistInformation
     duration = 0ms;
     clips.clear();
     clipDuration.clear();
+    continuousJoins = 0;
     chapters.clear();
     videoStreams.clear();
     audioStreams.clear();
