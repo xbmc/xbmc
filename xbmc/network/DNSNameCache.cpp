@@ -79,14 +79,26 @@ bool IsUnusableForRemoteHost(const addrinfo* info)
 
 std::string KODI::NETWORK::SelectDNSAddress(const addrinfo* results)
 {
-  // take the first address that can reach a remote host, but keep an unreachable one as a
-  // fallback so that a name which only resolves to loopback, e.g. "localhost", still works
+  // Prefer a routable address, then a link-local address with a known interface.
+  // Keep the remaining fallback for names such as localhost.
+  std::string scopedFallback;
   std::string fallback;
   for (const addrinfo* info = results; info; info = info->ai_next)
   {
     std::string address = NETWORK::GetIpStr(info->ai_addr);
     if (address.empty())
       continue;
+
+    if (info->ai_family == AF_INET6)
+    {
+      const auto* ipv6 = reinterpret_cast<const sockaddr_in6*>(info->ai_addr);
+      if (IN6_IS_ADDR_LINKLOCAL(&ipv6->sin6_addr) && ipv6->sin6_scope_id != 0)
+      {
+        if (scopedFallback.empty())
+          scopedFallback = address + "%" + std::to_string(ipv6->sin6_scope_id);
+        continue;
+      }
+    }
 
     if (IsUnusableForRemoteHost(info))
     {
@@ -98,7 +110,7 @@ std::string KODI::NETWORK::SelectDNSAddress(const addrinfo* results)
     return address;
   }
 
-  return fallback;
+  return scopedFallback.empty() ? fallback : scopedFallback;
 }
 
 bool CDNSNameCache::Lookup(const std::string& strHostName, std::string& strIpAddress)

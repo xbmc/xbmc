@@ -815,7 +815,9 @@ void CCurlFile::ParseAndCorrectUrl(CURL &url2)
   // lookup host in DNS cache
   std::string resolvedHost;
   const std::shared_ptr<CDNSNameCache> dnsCache = CServiceBroker::GetDNSNameCache();
-  if (dnsCache && dnsCache->GetCached(url2.GetHostName(), resolvedHost))
+  // CURLOPT_RESOLVE cannot represent an IPv6 zone ID. Let curl resolve scoped hosts.
+  if (dnsCache && dnsCache->GetCached(url2.GetHostName(), resolvedHost) &&
+      resolvedHost.find('%') == std::string::npos)
   {
     struct curl_slist* tempCache;
     int entryPort = url2.GetPort();
