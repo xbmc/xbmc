@@ -27,7 +27,7 @@ all: .installed-$(PLATFORM)
 	touch $@
 
 .installed-$(PLATFORM): .configured-$(PLATFORM)
-	cd $(PLATFORM); perl Makefile.PL PREFIX=$(NATIVEPREFIX)
+	cd $(PLATFORM); perl Makefile.PL PREFIX=$(NATIVEPREFIX) INSTALLSITESCRIPT=$(NATIVEPREFIX)/bin
 	cd $(PLATFORM); $(MAKE)
 	cd $(PLATFORM); $(MAKE) install
 	touch $@
