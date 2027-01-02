@@ -153,6 +153,24 @@ TEST_F(TestMusicDatabase, GetSongByFileNameTellsCueSheetTracksApartByTheirStartO
   EXPECT_EQ(songFor("/music/song.flac", STARTOFFSET_RESUME), 3);
 }
 
+TEST_F(TestMusicDatabase, AddSongKeepsAQuestionMarkInTheFileName)
+{
+  const std::string path = "sftp://host/music/02 Die da!?!.flac";
+  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO album (idAlbum, strAlbum) VALUES (1, 'Album')"));
+
+  std::string discSubtitle;
+  const int idSong = m_db.AddSong(-1, CDateTime(), 1, "Die da!?!", "", path, "", "", "", "Artist",
+                                  "", {}, 2, 250, "1992", "1992", discSubtitle, 0, 0, 0,
+                                  CDateTime(), 0.0f, 0, 0, 0, 0, 0, 0, "", ReplayGain());
+  ASSERT_GT(idSong, 0);
+  ASSERT_TRUE(m_db.AddSongArtist(1, idSong, ROLE_ARTIST, "Artist", 0));
+
+  CSong song;
+  ASSERT_TRUE(m_db.GetSong(idSong, song));
+  EXPECT_EQ(path, song.strFileName);
+  EXPECT_TRUE(m_db.GetSongByFileName(path, song));
+}
+
 TEST_F(TestMusicDatabase, IncrementPlayCountOfACueSheetTrack)
 {
   ASSERT_NO_FATAL_FAILURE(AddCueSheetAndSong());

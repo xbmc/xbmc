@@ -251,9 +251,17 @@ const SplitCase SplitCases[] = {
      "movie.mkv"},
     {"pvr://guide", nullptr, "guide"},
     {"iso9660://path\\in\\video_ts.iso\\file.iso", nullptr, "file.iso"},
-    // Split ends a legacy URL's file name at a '?'
-    {"smb://host/share/a?b.mkv", "smb://host/share/", "a"},
-    {"special://home/a?b", "special://home/", "a"},
+    // '?' and '|' are part of the file name unless CURL parses options for the protocol
+    {"smb://host/share/a?b.mkv", "smb://host/share/", "a?b.mkv"},
+    {"special://home/a?b", "special://home/", "a?b"},
+    {"sftp://host/album/02 Die da!?!.flac", "sftp://host/album/", "02 Die da!?!.flac"},
+    {"sftp://host/album/01 Largo | Auszug.flac", "sftp://host/album/", "01 Largo | Auszug.flac"},
+    {"custom+vfs://host/dir/a?b|c.mkv", "custom+vfs://host/dir/", "a?b|c.mkv"},
+    {"http://host/dir/movie.mkv|User-Agent=Kodi", "http://host/dir/", "movie.mkv"},
+    {"http://host/dir/movie.mkv|", "http://host/dir/", "movie.mkv"},
+    {"davs://host/dir/movie.mkv?token=1", "davs://host/dir/", "movie.mkv"},
+    {"zip://smb%3a%2f%2fhost%2fa.zip/movie.mkv?cache=no", "zip://smb%3a%2f%2fhost%2fa.zip/",
+     "movie.mkv"},
 };
 
 struct FileNameCase
