@@ -21,6 +21,7 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
+#include <cerrno>
 #include <inttypes.h>
 #include <mutex>
 
@@ -956,6 +957,9 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
   const int flags = bOverWrite ? O_CREAT | O_RDWR | O_EXCL : O_RDWR;
   const int mode = bOverWrite ? S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH : 0;
   ret = nfs_open2(m_pNfsContext, filename.c_str(), flags, mode, &m_pFileHandle);
+
+  if (bOverWrite && ret == -EEXIST)
+    ret = nfs_open2(m_pNfsContext, filename.c_str(), O_RDWR | O_TRUNC, 0, &m_pFileHandle);
 
   if (ret || m_pFileHandle == NULL)
   {
