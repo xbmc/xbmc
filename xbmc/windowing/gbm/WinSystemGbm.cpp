@@ -12,6 +12,8 @@
 #include "OptionalsReg.h"
 #include "ServiceBroker.h"
 #include "VideoSyncGbm.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
 #include "cores/VideoPlayer/VideoReferenceClock.h"
 #include "drm/DRMAtomic.h"
 #include "drm/DRMCrtc.h"
@@ -620,6 +622,8 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
   UpdateDriverLimitedRange();
   RetryBroadcastRange();
 
+  HoldAfterHdrChange();
+
   // !videoLayer alone cannot gate teardown: FlipPage also runs with videoLayer
   // false during a mode switch or renderer swap. use_count reaches 1 only when
   // CRendererDRMPRIME drops its bridge reference, which happens at video stop.
@@ -729,6 +733,37 @@ void CWinSystemGbm::Unregister(IDispResource* resource)
   {
     m_resources.erase(i);
   }
+}
+
+void CWinSystemGbm::HoldAfterHdrChange()
+{
+  // Read back what was committed: a request the driver rejects leaves the display as it was
+  const CDRMConnector* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  const bool hdr = connector && connector->GetPropertyValue("HDR_OUTPUT_METADATA").value_or(0) != 0;
+  if (hdr == m_hdrOutput)
+    return;
+
+  m_hdrOutput = hdr;
+
+  // Without a video there is nothing to hold, and the audio engine refuses new
+  // streams during a hold. A game isn't held for a refresh rate either.
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (!player->IsPlayingVideo() || player->IsPlayingGame())
+    return;
+
+  // The display goes blank while it changes into or out of HDR, as it does
+  // for a new refresh rate, so a video waits the same delay before it plays on.
+  const auto delay =
+      std::chrono::milliseconds(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                                    "videoscreen.delayrefreshchange") *
+                                100);
+  if (delay <= 0ms)
+    return;
+
+  CLog::LogF(LOGINFO, "display {} HDR, holding video for {} ms", hdr ? "entered" : "left",
+             delay.count());
+  OnLostDevice();
+  m_dispResetTimer.Set(delay);
 }
 
 void CWinSystemGbm::OnLostDevice()
