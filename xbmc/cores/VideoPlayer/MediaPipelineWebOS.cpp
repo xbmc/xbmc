@@ -84,6 +84,7 @@ constexpr unsigned int MIN_SRC_BUFFER_LEVEL_VIDEO = 0 * 1024 * 1024; // 0 MB
 constexpr unsigned int MAX_SRC_BUFFER_LEVEL_AUDIO = 2 * 1024 * 1024; // 2 MB
 constexpr unsigned int MAX_SRC_BUFFER_LEVEL_VIDEO = 8 * 1024 * 1024; // 8 MB
 constexpr std::chrono::nanoseconds MAX_FEED_AHEAD_TIME = 1600ms;
+constexpr std::chrono::nanoseconds MAX_AUDIO_HOLD_TIME = 5s;
 
 constexpr unsigned int SVP_VERSION_30 = 30;
 constexpr unsigned int SVP_VERSION_40 = 40;
@@ -452,6 +453,7 @@ void CMediaPipelineWebOS::Flush(bool sync)
   m_fedAudioPts = NO_PTS;
   m_fedVideoPts = NO_PTS;
   m_started = false;
+  m_audioHoldStart.reset();
   m_flushed = true;
 }
 
@@ -1124,6 +1126,21 @@ bool CMediaPipelineWebOS::FeedAudioData(const std::shared_ptr<CDVDMsg>& msg)
   if (pts < 0ns)
     return true;
 
+  // The first video packet after a load or flush sets the start position, which makes Starfish
+  // flush the pipeline. Flushing an audio decoder that is still starting up can crash the audio
+  // DSP, so hold audio back until then, but not forever in case there is no decodable video.
+  if (m_flushed && !m_videoClosed)
+  {
+    const auto now = std::chrono::steady_clock::now();
+    if (!m_audioHoldStart)
+    {
+      CLog::LogF(LOGDEBUG, "Holding back audio until the first video packet");
+      m_audioHoldStart = now;
+    }
+    if (now - *m_audioHoldStart < MAX_AUDIO_HOLD_TIME)
+      return false;
+  }
+
   const std::chrono::nanoseconds fedAudioPts = m_fedAudioPts.load();
   if (m_started && fedAudioPts != NO_PTS && fedAudioPts - m_pts.load() > MAX_FEED_AHEAD_TIME)
     return false;
@@ -1708,6 +1725,7 @@ void CMediaPipelineWebOS::PlayerCallback(int32_t type, const int64_t numValue, c
       if (!m_mediaAPIs->Play())
         CLog::LogF(LOGERROR, "Failed to play");
       m_loaded = true;
+      m_audioHoldStart.reset();
       m_flushed = true;
       Create();
       m_audioThread = std::thread([this] { ProcessAudio(); });
