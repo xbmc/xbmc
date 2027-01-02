@@ -10,8 +10,11 @@
 
 #include "threads/CriticalSection.h"
 
-#include <chrono>
+#include <atomic>
+#include <cstdint>
 #include <string>
+
+class CDVDClock;
 
 #define FLOFSIZE 4
 #define SUBTITLE_CACHESIZE 50
@@ -384,7 +387,9 @@ typedef struct
 typedef struct
 {
   bool Valid;
-  std::chrono::time_point<std::chrono::steady_clock> Timestamp;
+  uint64_t Order; // increases with every queued page
+  double Pts; // player clock time of the current page, before any user subtitle delay
+  int NationalSubset; // character set in effect when the page was decoded
   unsigned char  PageChar[TELETEXT_PAGE_SIZE];
   TextPageAttr_t PageAtrb[TELETEXT_PAGE_SIZE];
 } TextSubtitleCache_t;
@@ -408,6 +413,12 @@ typedef struct TextCacheStruct_t
   int               Page;
   int               SubPage;
   bool              PageUpdate;
+  bool PageUpdateHasPts;
+  double PageUpdatePts;
+  int PageUpdatePage;
+  unsigned int FlushGeneration;
+  CDVDClock* Clock; // player clock, null once the owning player is gone
+  std::atomic<bool> ClockStalled{false}; // clock waits for audio and video that have stopped
   int               NationalSubset;
   int               NationalSubsetSecondary;
   bool              ZapSubpageManual;
@@ -454,6 +465,7 @@ typedef struct
   unsigned short bl0[TXT_Color_SIZECOLTABLE];
   unsigned short tr0[TXT_Color_SIZECOLTABLE];
   TextSubtitleCache_t *SubtitleCache[SUBTITLE_CACHESIZE];
+  uint64_t SubtitleOrder; // order of the next queued page
   unsigned char PageChar[25*40];
   TextPageAttr_t PageAtrb[25*40];
   TextPageinfo_t *PageInfo;

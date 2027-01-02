@@ -73,6 +73,7 @@
 #include <array>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -104,6 +105,23 @@ constexpr auto EMPTY_PACKET_GRACE = 1ms;
 constexpr auto EMPTY_PACKET_MAX_SLEEP = 10ms;
 // sleep 1/N of the run so far, at least 1 ms, so a long read is picked up about 1/N late
 constexpr int EMPTY_PACKET_SLEEP_DIVISOR = 8;
+
+// A packet further ahead of the newest timestamp than the stream allows for is a forward
+// timestamp jump.
+bool IsForwardJump(double dts, double maxdts)
+{
+  return dts != DVD_NOPTS_VALUE && maxdts != DVD_NOPTS_VALUE &&
+         dts > maxdts + DVD_MSEC_TO_TIME(1000);
+}
+
+// Allow 0.5 seconds of continuous playback to confirm there was no timestamp jump.
+constexpr double TELETEXT_HOLD_TIME = DVD_MSEC_TO_TIME(500);
+// Audio and video have stopped once teletext has gone on without them for 1 second.
+constexpr double TELETEXT_ALONE_TIME = DVD_MSEC_TO_TIME(1000);
+// Shortest time a teletext packet counts for, as its timestamps can stop with audio and video.
+constexpr double TELETEXT_ALONE_MIN_STEP = DVD_MSEC_TO_TIME(20);
+// Maximum number of consecutive audio or video packets without timestamps before releasing.
+constexpr unsigned int TELETEXT_HOLD_MAX_UNKNOWN = 100;
 
 bool IsKnownLanguage(const CLanguageTag& language)
 {
@@ -771,7 +789,7 @@ void CVideoPlayer::CreatePlayers()
                                                            m_messageQueueTimeSize);
   m_VideoPlayerSubtitle =
       std::make_unique<CVideoPlayerSubtitle>(&m_overlayContainer, *m_processInfo);
-  m_VideoPlayerTeletext = std::make_unique<CDVDTeletextData>(*m_processInfo);
+  m_VideoPlayerTeletext = std::make_unique<CDVDTeletextData>(&m_clock, *m_processInfo);
   m_VideoPlayerRadioRDS = std::make_unique<CDVDRadioRDSData>(*m_processInfo);
   m_VideoPlayerAudioID3 = std::make_unique<CVideoPlayerAudioID3>(*m_processInfo);
   m_players_created = true;
@@ -1071,6 +1089,7 @@ bool CVideoPlayer::OpenDemuxStream()
     m_pInputStream->SetReadRate(static_cast<uint32_t>(len * 1000 / tim));
 
   m_offset_pts = 0;
+  ClearHeldTeletext();
 
   SaveInputStreamState();
 
@@ -1754,6 +1773,11 @@ void CVideoPlayer::Process()
     // handle eventual seeks due to playspeed
     HandlePlaySpeed();
 
+    // The clock waits for audio and video. Once they have stopped, teletext must not wait for it.
+    m_VideoPlayerTeletext->GetTeletextCache()->ClockStalled =
+        m_teletextAlone > TELETEXT_ALONE_TIME && m_streamPlayerSpeed == DVD_PLAYSPEED_PAUSE &&
+        m_playSpeed != DVD_PLAYSPEED_PAUSE;
+
     // update player state
     UpdatePlayState(200);
 
@@ -2017,7 +2041,7 @@ bool CVideoPlayer::CheckIsCurrent(const CCurrentStream& current,
 
 bool CVideoPlayer::IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet)
 {
-  for (CCurrentStream* current : {&m_CurrentAudio, &m_CurrentVideo})
+  for (CCurrentStream* current : {&m_CurrentAudio, &m_CurrentVideo, &m_CurrentTeletext})
   {
     if (!current->replaying || !CheckIsCurrent(*current, stream, packet))
       continue;
@@ -2033,6 +2057,12 @@ bool CVideoPlayer::IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet)
       return true;
 
     current->replaying = false;
+
+    // Teletext can pause for several seconds. Don't mistake the next packet for a replayed
+    // packet if the timestamps jump back after audio and video.
+    if (!m_CurrentAudio.replaying && !m_CurrentVideo.replaying)
+      m_CurrentTeletext.replaying = false;
+
     return false;
   }
 
@@ -2089,6 +2119,8 @@ void CVideoPlayer::ProcessAudioData(CDemuxStream* pStream, DemuxPacket* pPacket)
 
   bool checkcont = CheckContinuity(m_CurrentAudio, pPacket);
   UpdateTimestamps(m_CurrentAudio, pPacket);
+  m_teletextAlone = 0.0;
+  ReleaseHeldTeletext();
 
   if (checkcont && (m_CurrentAudio.avsync == CCurrentStream::AV_SYNC_CHECK))
     m_CurrentAudio.avsync = CCurrentStream::AV_SYNC_NONE;
@@ -2126,6 +2158,8 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
   {
     checkcont = CheckContinuity(m_CurrentVideo, pPacket);
     UpdateTimestamps(m_CurrentVideo, pPacket);
+    m_teletextAlone = 0.0;
+    ReleaseHeldTeletext();
   }
   if (checkcont && (m_CurrentVideo.avsync == CCurrentStream::AV_SYNC_CHECK))
     m_CurrentVideo.avsync = CCurrentStream::AV_SYNC_NONE;
@@ -2166,16 +2200,82 @@ void CVideoPlayer::ProcessTeletextData(CDemuxStream* pStream, DemuxPacket* pPack
 {
   CheckStreamChanges(m_CurrentTeletext, pStream);
 
-  UpdateTimestamps(m_CurrentTeletext, pPacket);
+  // A long step can be a timestamp jump, so it only counts in part
+  const double dts = pPacket->dts != DVD_NOPTS_VALUE ? pPacket->dts : pPacket->pts;
+  const bool hasStep = dts != DVD_NOPTS_VALUE && m_lastTeletextDts != DVD_NOPTS_VALUE;
+  m_teletextAlone += std::clamp(hasStep ? dts - m_lastTeletextDts : 0.0, TELETEXT_ALONE_MIN_STEP,
+                                TELETEXT_HOLD_TIME);
+  m_lastTeletextDts = dts;
 
-  bool drop = false;
-  if (CheckPlayerInit(m_CurrentTeletext))
-    drop = true;
+  m_heldTeletext.push_back(
+      {std::make_shared<CDVDMsgDemuxerPacket>(pPacket), GetMaxAudioVideoDts(), m_offset_pts});
+  ReleaseHeldTeletext();
+}
 
-  if (CheckSceneSkip(m_CurrentTeletext))
-    drop = true;
+void CVideoPlayer::ReleaseHeldTeletext()
+{
+  // CheckContinuity() applies a timestamp jump only once a second audio or video packet confirms
+  // it. A teletext packet read before then is still off by the whole jump, but one far from its
+  // usual distance to audio and video can also just be late. Hold such packets back until audio
+  // and video confirm which it is, or have stopped.
+  const bool isAlone = m_teletextAlone > TELETEXT_ALONE_TIME;
+  while (!m_heldTeletext.empty())
+  {
+    const HeldTeletext held = m_heldTeletext.front();
+    DemuxPacket* packet = held.msg->GetPacket();
+    const double dts = packet->dts != DVD_NOPTS_VALUE ? packet->dts : packet->pts;
+    const bool hasTimes = dts != DVD_NOPTS_VALUE && held.maxdts != DVD_NOPTS_VALUE;
+    const bool hasLag = m_teletextLag != DVD_NOPTS_VALUE;
+    const double expected = held.maxdts - (hasLag ? m_teletextLag : 0.0);
+    double correction = m_offset_pts - held.offset;
 
-  m_VideoPlayerTeletext->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
+    if (hasTimes && correction == 0.0 && m_playSpeed >= DVD_PLAYSPEED_PAUSE &&
+        GetMaxAudioVideoDts() <= held.maxdts + TELETEXT_HOLD_TIME)
+    {
+      const bool isFar = hasLag ? std::abs(dts - expected) > DVD_MSEC_TO_TIME(1000)
+                                : IsForwardJump(dts, held.maxdts);
+      const unsigned int unknown =
+          std::max(m_CurrentAudio.unknownPackets, m_CurrentVideo.unknownPackets);
+      if ((isFar || unknown > 0) && unknown < TELETEXT_HOLD_MAX_UNKNOWN && !isAlone)
+        return;
+
+      // Audio and video play on without timestamps, all that is left is the usual distance
+      if (isFar && !isAlone)
+        correction = dts - expected;
+    }
+
+    // A packet from before the jump fits better with its own time
+    if (hasTimes && std::abs(dts - correction - expected) < std::abs(dts - expected))
+    {
+      CLog::Log(LOGDEBUG,
+                "CVideoPlayer::ReleaseHeldTeletext - timestamp jump, curr:{:f}, max:{:f}, "
+                "correction:{:f}",
+                dts, held.maxdts, correction);
+      UpdateCorrection(packet, correction);
+    }
+    else if (hasTimes && !isAlone)
+      m_teletextLag = held.maxdts - dts;
+
+    m_heldTeletext.pop_front();
+
+    UpdateTimestamps(m_CurrentTeletext, packet);
+
+    if (CheckPlayerInit(m_CurrentTeletext))
+      held.msg->m_drop = true;
+
+    if (CheckSceneSkip(m_CurrentTeletext))
+      held.msg->m_drop = true;
+
+    m_VideoPlayerTeletext->SendMessage(held.msg);
+  }
+}
+
+void CVideoPlayer::ClearHeldTeletext()
+{
+  m_heldTeletext.clear();
+  m_teletextLag = DVD_NOPTS_VALUE;
+  m_lastTeletextDts = DVD_NOPTS_VALUE;
+  m_teletextAlone = 0.0;
 }
 
 void CVideoPlayer::ProcessRadioRDSData(CDemuxStream* pStream, DemuxPacket* pPacket)
@@ -2775,6 +2875,11 @@ void CVideoPlayer::UpdateTimestamps(CCurrentStream& current, DemuxPacket* pPacke
   else if(pPacket->pts != DVD_NOPTS_VALUE)
     dts = pPacket->pts;
 
+  if (pPacket->dts == DVD_NOPTS_VALUE && pPacket->pts == DVD_NOPTS_VALUE)
+    current.unknownPackets++;
+  else
+    current.unknownPackets = 0;
+
   /* calculate some average duration */
   if(pPacket->duration != DVD_NOPTS_VALUE)
     current.dur = pPacket->duration;
@@ -2794,6 +2899,16 @@ static void UpdateLimits(double& minimum, double& maximum, double dts)
   if(maximum == DVD_NOPTS_VALUE || maximum < dts) maximum = dts;
 }
 
+double CVideoPlayer::GetMaxAudioVideoDts()
+{
+  double mindts = DVD_NOPTS_VALUE, maxdts = DVD_NOPTS_VALUE;
+  UpdateLimits(mindts, maxdts, m_CurrentAudio.dts);
+  UpdateLimits(mindts, maxdts, m_CurrentVideo.dts);
+  UpdateLimits(mindts, maxdts, m_CurrentAudio.dts_end());
+  UpdateLimits(mindts, maxdts, m_CurrentVideo.dts_end());
+  return maxdts;
+}
+
 bool CVideoPlayer::CheckContinuity(CCurrentStream& current, DemuxPacket* pPacket)
 {
   if (m_playSpeed < DVD_PLAYSPEED_PAUSE)
@@ -2802,18 +2917,14 @@ bool CVideoPlayer::CheckContinuity(CCurrentStream& current, DemuxPacket* pPacket
   if( pPacket->dts == DVD_NOPTS_VALUE || current.dts == DVD_NOPTS_VALUE)
     return false;
 
-  double mindts = DVD_NOPTS_VALUE, maxdts = DVD_NOPTS_VALUE;
-  UpdateLimits(mindts, maxdts, m_CurrentAudio.dts);
-  UpdateLimits(mindts, maxdts, m_CurrentVideo.dts);
-  UpdateLimits(mindts, maxdts, m_CurrentAudio.dts_end());
-  UpdateLimits(mindts, maxdts, m_CurrentVideo.dts_end());
+  const double maxdts = GetMaxAudioVideoDts();
 
-  /* if we don't have max and min, we can't do anything more */
-  if( mindts == DVD_NOPTS_VALUE || maxdts == DVD_NOPTS_VALUE )
+  /* if we don't have max, we can't do anything more */
+  if (maxdts == DVD_NOPTS_VALUE)
     return false;
 
   double correction = 0.0;
-  if( pPacket->dts > maxdts + DVD_MSEC_TO_TIME(1000))
+  if (IsForwardJump(pPacket->dts, maxdts))
   {
     CLog::Log(LOGDEBUG,
               "CVideoPlayer::CheckContinuity - resync forward :{}, prev:{:f}, curr:{:f}, diff:{:f}",
@@ -4479,6 +4590,7 @@ bool CVideoPlayer::RereadSubtitleData()
 
   m_CurrentAudio.replaying = m_CurrentAudio.id >= 0;
   m_CurrentVideo.replaying = m_CurrentVideo.id >= 0;
+  m_CurrentTeletext.replaying = m_CurrentTeletext.id >= 0;
 
   CLog::LogF(LOGDEBUG, "re-reading subtitle data from demuxer time {}", time.count());
   return true;
@@ -5091,6 +5203,9 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
     player->CloseStream(bWaitForBuffers);
   }
 
+  if (current.type == StreamType::TELETEXT)
+    ClearHeldTeletext();
+
   current.Clear();
   return true;
 }
@@ -5165,6 +5280,7 @@ void CVideoPlayer::FlushBuffers(const double pts,
   m_CurrentTeletext.dts      = DVD_NOPTS_VALUE;
   m_CurrentTeletext.startpts = startpts;
   m_CurrentTeletext.packets = 0;
+  ClearHeldTeletext();
 
   m_CurrentRadioRDS.dts      = DVD_NOPTS_VALUE;
   m_CurrentRadioRDS.startpts = startpts;

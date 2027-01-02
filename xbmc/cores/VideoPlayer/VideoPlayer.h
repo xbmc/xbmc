@@ -29,6 +29,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -144,6 +145,7 @@ public:
   bool demuxDisabled; // disabled in the demuxer since it was opened
   bool replaying; // Demuxer re-reads what was already delivered, up to dts
   unsigned int packets;
+  unsigned int unknownPackets; // packets in a row without a usable timestamp
   IDVDStreamPlayer::ESyncState syncState;
   double starttime;
   bool starttimePending;
@@ -184,6 +186,7 @@ public:
     demuxDisabled = false;
     replaying = false;
     packets = 0;
+    unknownPackets = 0;
     syncState = IDVDStreamPlayer::SYNC_STARTING;
     starttime = DVD_NOPTS_VALUE;
     starttimePending = false;
@@ -512,6 +515,8 @@ protected:
   void ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket);
   void ProcessSubData(CDemuxStream* pStream, DemuxPacket* pPacket);
   void ProcessTeletextData(CDemuxStream* pStream, DemuxPacket* pPacket);
+  void ReleaseHeldTeletext();
+  void ClearHeldTeletext();
   void ProcessRadioRDSData(CDemuxStream* pStream, DemuxPacket* pPacket);
   void ProcessAudioID3Data(CDemuxStream* pStream, DemuxPacket* pPacket);
 
@@ -579,6 +584,7 @@ protected:
   void QueueAutoSceneSkip(std::chrono::milliseconds seekTime);
   void MarkCommBreakSkipped(const EDL::Edit& edit, std::chrono::milliseconds seekTime);
   void CheckAutoSceneSkip();
+  double GetMaxAudioVideoDts();
   bool CheckContinuity(CCurrentStream& current, DemuxPacket* pPacket);
   bool CheckSceneSkip(const CCurrentStream& current);
   std::chrono::milliseconds GetEdlTime(const CCurrentStream& current) const;
@@ -736,6 +742,17 @@ protected:
   } m_SpeedState;
 
   double m_offset_pts;
+
+  struct HeldTeletext
+  {
+    std::shared_ptr<CDVDMsgDemuxerPacket> msg;
+    double maxdts; // newest audio or video time when the packet was read
+    double offset; // m_offset_pts when the packet was read
+  };
+  std::deque<HeldTeletext> m_heldTeletext;
+  double m_teletextLag{DVD_NOPTS_VALUE}; // how far teletext is behind maxdts without a jump
+  double m_lastTeletextDts{DVD_NOPTS_VALUE};
+  double m_teletextAlone{0.0}; // how long teletext has gone on without audio and video
 
   CDVDMessageQueue m_messenger;
   std::unique_ptr<CJobQueue> m_outboundEvents;

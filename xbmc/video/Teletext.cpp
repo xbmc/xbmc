@@ -18,6 +18,8 @@
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
+#include "cores/VideoPlayer/DVDClock.h"
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "filesystem/SpecialProtocol.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
@@ -25,6 +27,10 @@
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+
+#include <algorithm>
+#include <chrono>
+#include <utility>
 
 #include <harfbuzz/hb-ft.h>
 
@@ -39,6 +45,9 @@ static inline void SDL_memset4(uint32_t* dst, uint32_t val, size_t len)
 #define SDL_memcpy4(dst, src, len) memcpy(dst, src, (len) << 2)
 
 static const char *TeletextFont = "special://xbmc/media/Fonts/teletext.ttf";
+
+// minimum time to display subtitle delay text on screen after left/right key press
+static constexpr auto SUBTITLE_DELAY_TEXT_TIME = 2s;
 
 /* spacing attributes */
 #define alpha_black         0x00
@@ -504,15 +513,7 @@ bool CTeletextDecoder::HandleAction(const CAction &action)
     else if (m_RenderInfo.Boxed)
     {
       m_RenderInfo.SubtitleDelay++;
-          // display SubtitleDelay
-      m_RenderInfo.PosY = 0;
-      char ns[10];
-      SetPosX(1);
-      snprintf(ns, sizeof(ns), "+%d    ", m_RenderInfo.SubtitleDelay);
-      RenderCharFB(ns[0], &Text_AtrTable[ATR_WB]);
-      RenderCharFB(ns[1], &Text_AtrTable[ATR_WB]);
-      RenderCharFB(ns[2], &Text_AtrTable[ATR_WB]);
-      RenderCharFB(ns[4], &Text_AtrTable[ATR_WB]);
+      ShowSubtitleDelay();
     }
     else
     {
@@ -526,17 +527,9 @@ bool CTeletextDecoder::HandleAction(const CAction &action)
       CatchNextPage(0, -1);
     else if (m_RenderInfo.Boxed)
     {
+      if (m_RenderInfo.SubtitleDelay > 0)
         m_RenderInfo.SubtitleDelay--;
-
-        // display subtitledelay
-        m_RenderInfo.PosY = 0;
-        char ns[10];
-        SetPosX(1);
-        snprintf(ns, sizeof(ns), "+%d    ", m_RenderInfo.SubtitleDelay);
-        RenderCharFB(ns[0], &Text_AtrTable[ATR_WB]);
-        RenderCharFB(ns[1], &Text_AtrTable[ATR_WB]);
-        RenderCharFB(ns[2], &Text_AtrTable[ATR_WB]);
-        RenderCharFB(ns[4], &Text_AtrTable[ATR_WB]);
+      ShowSubtitleDelay();
     }
     else
     {
@@ -583,7 +576,7 @@ bool CTeletextDecoder::HandleAction(const CAction &action)
 
   if (m_RenderInfo.PageCatching)
   {
-    m_txtCache->PageUpdate    = true;
+    RequestPageUpdate();
     m_RenderInfo.PageCatching = false;
     return true;
   }
@@ -695,20 +688,125 @@ bool CTeletextDecoder::InitDecoder()
   /* set new colormap */
   SetColors(DefaultColors, 0, TXT_Color_SIZECOLTABLE);
 
-  for (int i = 0; i < 40 * 25; i++)
-  {
-    m_RenderInfo.PageChar[i]         = ' ';
-    m_RenderInfo.PageAtrb[i].fg      = TXT_ColorTransp;
-    m_RenderInfo.PageAtrb[i].bg      = TXT_ColorTransp;
-    m_RenderInfo.PageAtrb[i].charset = C_G0P;
-    m_RenderInfo.PageAtrb[i].doubleh = 0;
-    m_RenderInfo.PageAtrb[i].doublew = 0;
-    m_RenderInfo.PageAtrb[i].IgnoreAtBlackBgSubst = 0;
-  }
+  ClearPage();
 
   m_RenderInfo.TranspMode = false;
-  m_LastPage              = 0x100;
+  m_LastPage = 0x100;
 
+  std::unique_lock lock(m_txtCache->m_critSection);
+  m_SubtitleFlushGeneration = m_txtCache->FlushGeneration;
+  m_SubtitleCachePage = m_txtCache->Page;
+
+  return true;
+}
+
+void CTeletextDecoder::ClearPage()
+{
+  for (int i = 0; i < 40 * 25; i++)
+  {
+    m_RenderInfo.PageChar[i] = ' ';
+    m_RenderInfo.PageAtrb[i] = {};
+    m_RenderInfo.PageAtrb[i].fg = TXT_ColorTransp;
+    m_RenderInfo.PageAtrb[i].bg = TXT_ColorTransp;
+    m_RenderInfo.PageAtrb[i].charset = C_G0P;
+  }
+}
+
+void CTeletextDecoder::InvalidateSubtitleCache()
+{
+  for (TextSubtitleCache_t* const entry : m_RenderInfo.SubtitleCache)
+  {
+    if (entry)
+      entry->Valid = false;
+  }
+  m_RenderInfo.DelayStarted = false;
+  m_PageShown = false;
+  m_DelayTextTimer.SetExpired();
+}
+
+bool CTeletextDecoder::HasPendingSubtitle() const
+{
+  return std::ranges::any_of(m_RenderInfo.SubtitleCache, [](const TextSubtitleCache_t* entry)
+                             { return entry && entry->Valid; });
+}
+
+void CTeletextDecoder::QueueSubtitle(double pts)
+{
+  TextSubtitleCache_t* c = nullptr;
+  int j = -1;
+  for (int i = 0; i < SUBTITLE_CACHESIZE; i++)
+  {
+    if (j == -1 && !m_RenderInfo.SubtitleCache[i])
+      j = i;
+    if (m_RenderInfo.SubtitleCache[i] && !m_RenderInfo.SubtitleCache[i]->Valid)
+    {
+      c = m_RenderInfo.SubtitleCache[i];
+      break;
+    }
+  }
+  if (!c)
+  {
+    if (j == -1) // no more space in SubtitleCache
+      return;
+
+    c = new TextSubtitleCache_t{};
+    m_RenderInfo.SubtitleCache[j] = c;
+  }
+  c->Valid = true;
+  c->Order = m_RenderInfo.SubtitleOrder++;
+  c->Pts = pts;
+  c->NationalSubset = m_txtCache->NationalSubset;
+
+  if (m_txtCache->SubPageTable[m_txtCache->Page] != 0xFF)
+  {
+    // Mirror the direct path in RenderPage(): DoRenderPage() needs PageInfo for the header
+    // character set, and the Level 2.5 colour table has to be applied once decoded.
+    TextPageinfo_t* p = DecodePage(m_RenderInfo.Showl25, c->PageChar, c->PageAtrb,
+                                   m_RenderInfo.HintMode, m_RenderInfo.ShowFlof);
+    if (p)
+    {
+      m_RenderInfo.PageInfo = p;
+      m_RenderInfo.Boxed = p->boxed;
+    }
+
+    // DecodePage() may have switched the character set from packet X/28 or M/29. Keep that
+    // with the entry for when it is drawn and put the current set back, as the entry may not
+    // be due yet and the caller does not restore it on this path.
+    std::swap(c->NationalSubset, m_txtCache->NationalSubset);
+    if (m_txtCache->ColorTable)
+      SetColors(m_txtCache->ColorTable, 16, 16);
+  }
+}
+
+bool CTeletextDecoder::RenderDueSubtitle(double clock, int startRow, int nationalSubset)
+{
+  // Apply user subtitle delay to each entry when due.
+  const double due = clock - DVD_SEC_TO_TIME(m_RenderInfo.SubtitleDelay);
+
+  // Several entries may have come due since the last frame (e.g. after a long frame or when
+  // packets arrive in bursts). Show only the one queued last. Entries queued before it are out of
+  // date, even if their time is the same or later, which can happen around a timestamp jump.
+  // Keep the entries queued after it, they are scheduled for later.
+  TextSubtitleCache_t* latest = nullptr;
+  for (TextSubtitleCache_t* const c : m_RenderInfo.SubtitleCache)
+  {
+    if (c && c->Valid && due >= c->Pts && (!latest || c->Order > latest->Order))
+      latest = c;
+  }
+
+  if (!latest)
+    return false;
+
+  for (TextSubtitleCache_t* const c : m_RenderInfo.SubtitleCache)
+  {
+    if (c && c->Valid && c->Order <= latest->Order)
+      c->Valid = false;
+  }
+
+  memcpy(m_RenderInfo.PageChar, latest->PageChar, TELETEXT_PAGE_SIZE);
+  memcpy(m_RenderInfo.PageAtrb, latest->PageAtrb, TELETEXT_PAGE_SIZE * sizeof(TextPageAttr_t));
+  m_txtCache->NationalSubset = latest->NationalSubset; // DoRenderPage() restores nationalSubset
+  DoRenderPage(startRow, nationalSubset);
   return true;
 }
 
@@ -754,6 +852,13 @@ void CTeletextDecoder::EndDecoder()
     m_txtCache->PageUpdate = true;
     CLog::Log(LOGDEBUG, "Teletext: Rendering ended");
   }
+}
+
+void CTeletextDecoder::RequestPageUpdate()
+{
+  m_txtCache->PageUpdate = true;
+  m_KeyPageUpdate = true;
+  m_DelayTextTimer.SetExpired();
 }
 
 void CTeletextDecoder::PageInput(int Number)
@@ -831,7 +936,7 @@ void CTeletextDecoder::PageInput(int Number)
     if (subp != 0xFF)
     {
       m_txtCache->SubPage     = subp;
-      m_txtCache->PageUpdate  = true;
+      RequestPageUpdate();
     }
     else
     {
@@ -871,7 +976,7 @@ void CTeletextDecoder::GetNextPageOne(bool up)
 
     m_txtCache->SubPage     = subp;
     m_RenderInfo.HintMode   = false;
-    m_txtCache->PageUpdate  = true;
+    RequestPageUpdate();
   }
 }
 
@@ -896,17 +1001,38 @@ void CTeletextDecoder::GetNextSubPage(int offset)
       /* enable manual SubPage zapping */
       m_txtCache->ZapSubpageManual = true;
 
+      /* queued subtitle entries were decoded from the previous subpage */
+      InvalidateSubtitleCache();
+
       /* update page */
       if (m_RenderInfo.ZoomMode == 2) /* if zoomed to lower half */
         m_RenderInfo.ZoomMode = 1; /* activate upper half */
 
       m_txtCache->SubPage     = loop;
       m_RenderInfo.HintMode   = false;
-      m_txtCache->PageUpdate  = true;
+      RequestPageUpdate();
 
       return;
     }
   }
+}
+
+void CTeletextDecoder::ShowSubtitleDelay()
+{
+  m_DelayTextTimer.Set(SUBTITLE_DELAY_TEXT_TIME);
+  RenderSubtitleDelayText();
+}
+
+void CTeletextDecoder::RenderSubtitleDelayText()
+{
+  char ns[12];
+  snprintf(ns, sizeof(ns), "+%-3u", m_RenderInfo.SubtitleDelay);
+
+  m_RenderInfo.PosY = 0;
+  SetPosX(1);
+
+  for (int i = 0; i < 4; i++)
+    RenderCharFB(ns[i], &Text_AtrTable[ATR_WB]);
 }
 
 void CTeletextDecoder::SwitchZoomMode()
@@ -922,7 +1048,7 @@ void CTeletextDecoder::SwitchZoomMode()
       m_RenderInfo.ZoomMode = 0;
 
     /* update page */
-    m_txtCache->PageUpdate = true;
+    RequestPageUpdate();
   }
 }
 
@@ -940,12 +1066,12 @@ void CTeletextDecoder::SwitchTranspMode()
   if (!m_RenderInfo.TranspMode) /* normal text-only */
   {
     ClearBB(m_txtCache->FullScrColor);
-    m_txtCache->PageUpdate = true;
+    RequestPageUpdate();
   }
   else /* semi-transparent BG with FG text */
   {
     ClearBB(TXT_ColorTransp);
-    m_txtCache->PageUpdate = true;
+    RequestPageUpdate();
   }
 }
 
@@ -961,7 +1087,7 @@ void CTeletextDecoder::SwitchHintMode()
     m_RenderInfo.Showl25 ^= true;
   }
   /* update page */
-  m_txtCache->PageUpdate = true;
+  RequestPageUpdate();
 }
 
 void CTeletextDecoder::ColorKey(int target)
@@ -979,7 +1105,7 @@ void CTeletextDecoder::ColorKey(int target)
   m_txtCache->SubPage       = m_txtCache->SubPageTable[m_txtCache->Page];
   m_RenderInfo.InputCounter = 2;
   m_RenderInfo.HintMode     = false;
-  m_txtCache->PageUpdate    = true;
+  RequestPageUpdate();
 }
 
 void CTeletextDecoder::StartPageCatching()
@@ -1007,7 +1133,7 @@ void CTeletextDecoder::StartPageCatching()
     std::unique_lock lock(m_txtCache->m_critSection);
 
     m_RenderInfo.PageCatching = false;
-    m_txtCache->PageUpdate    = true;
+    RequestPageUpdate();
     return;
   }
 }
@@ -1023,7 +1149,7 @@ void CTeletextDecoder::StopPageCatching()
   m_LastPage                = m_txtCache->Page;
   m_txtCache->Page          = m_CatchedPage;
   m_RenderInfo.HintMode     = false;
-  m_txtCache->PageUpdate    = true;
+  RequestPageUpdate();
   m_RenderInfo.PageCatching = false;
 
   int subp = m_txtCache->SubPageTable[m_txtCache->Page];
@@ -1183,6 +1309,28 @@ void CTeletextDecoder::RenderPage()
 {
   std::unique_lock lock(m_txtCache->m_critSection);
 
+  // Queued entries are only valid for the stream position they were queued at and the page
+  // they were decoded from. Drop them after a flush or when the user navigates to another page.
+  if (m_txtCache->FlushGeneration != m_SubtitleFlushGeneration ||
+      m_txtCache->Page != m_SubtitleCachePage)
+  {
+    m_SubtitleFlushGeneration = m_txtCache->FlushGeneration;
+    m_SubtitleCachePage = m_txtCache->Page;
+    InvalidateSubtitleCache();
+  }
+
+  // Without a running player clock, there is no timeline to wait on, so pages render as they arrive.
+  const bool hasClock = m_txtCache->Clock != nullptr && !m_txtCache->ClockStalled;
+  const double clock = hasClock ? m_txtCache->Clock->GetClock() : 0.0;
+
+  // Waiting lines would stay queued until the clock runs again. Draw the newest one instead, which
+  // is the one in the text cache.
+  if (!hasClock && HasPendingSubtitle())
+  {
+    InvalidateSubtitleCache();
+    m_txtCache->PageUpdate = true;
+  }
+
   int StartRow = 0;
   int national_subset_bak = m_txtCache->NationalSubset;
 
@@ -1192,49 +1340,48 @@ void CTeletextDecoder::RenderPage()
   /* update page or timestring */
   if (m_txtCache->PageUpdate && m_txtCache->PageReceiving != m_txtCache->Page && m_RenderInfo.InputCounter == 2)
   {
-    /* reset update flag */
+    const bool isSubtitlePage = IsSubtitlePage(m_txtCache->Page);
+
+    // Packet timing is single use and only valid for the page the packet updated.
+    // If the user navigated to another page since the packet was decoded, ignore it.
+    const bool fromPacket = m_txtCache->PageUpdatePage == m_txtCache->Page;
+    const bool hasPacketPts = fromPacket && m_txtCache->PageUpdateHasPts;
+
+    // A packet can arrive between a key press and this frame, so the key press has its own flag
+    const bool fromKey = std::exchange(m_KeyPageUpdate, false);
+
+    // Reset update flag and consume packet timing
     m_txtCache->PageUpdate = false;
-    if (m_RenderInfo.Boxed && m_RenderInfo.SubtitleDelay)
+    m_txtCache->PageUpdateHasPts = false;
+    m_txtCache->PageUpdatePage = -1;
+
+    // Only defer rendering when there is something to wait for. A subtitle page with neither
+    // packet timing nor a user delay takes the direct path like any other page. Entries that
+    // are still waiting keep their own times; DelayStarted is only cleared when they are dropped.
+    const bool queueUpdate = hasPacketPts || (fromPacket && m_RenderInfo.SubtitleDelay);
+
+    // The text cache holds the newest received line, so an update from a key press must not take
+    // the direct path while older lines are still waiting.
+    if (hasClock && isSubtitlePage && (queueUpdate || (!fromPacket && HasPendingSubtitle())))
     {
-      TextSubtitleCache_t* c = NULL;
-      int j = -1;
-      for (int i = 0; i < SUBTITLE_CACHESIZE; i++)
+      if (queueUpdate)
       {
-        if (j == -1 && !m_RenderInfo.SubtitleCache[i])
-          j = i;
-        if (m_RenderInfo.SubtitleCache[i] && !m_RenderInfo.SubtitleCache[i]->Valid)
-        {
-          c = m_RenderInfo.SubtitleCache[i];
-          break;
-        }
+        QueueSubtitle(hasPacketPts ? m_txtCache->PageUpdatePts : clock);
+        m_RenderInfo.DelayStarted = true;
       }
-      if (c == NULL)
+
+      // While nothing is due, redraw the line on screen so a key press takes effect now, or blank
+      // the screen if it still shows the previously selected page. A packet alone must not redraw,
+      // that would wipe the subtitle delay or the page number highlighted by page catching.
+      if (!RenderDueSubtitle(clock, StartRow, national_subset_bak) && (fromKey || !m_PageShown))
       {
-        if (j == -1) // no more space in SubtitleCache
-          return;
-
-        c = new TextSubtitleCache_t;
-        if (c == NULL)
-          return;
-
-        *c = {};
-        m_RenderInfo.SubtitleCache[j] = c;
+        if (!m_PageShown)
+          ClearPage();
+        m_txtCache->NationalSubset = m_ShownNationalSubset; // restored by DoRenderPage()
+        DoRenderPage(StartRow, national_subset_bak);
       }
-      c->Valid = true;
-      c->Timestamp = std::chrono::steady_clock::now();
-
-      if (m_txtCache->SubPageTable[m_txtCache->Page] != 0xFF)
-      {
-        TextPageinfo_t * p = DecodePage(m_RenderInfo.Showl25, c->PageChar, c->PageAtrb, m_RenderInfo.HintMode, m_RenderInfo.ShowFlof);
-        if (p)
-        {
-          m_RenderInfo.Boxed = p->boxed;
-        }
-      }
-      m_RenderInfo.DelayStarted = true;
       return;
     }
-    m_RenderInfo.DelayStarted = false;
     /* decode page */
     if (m_txtCache->SubPageTable[m_txtCache->Page] != 0xFF)
     {
@@ -1259,23 +1406,10 @@ void CTeletextDecoder::RenderPage()
   }
   else
   {
-    if (m_RenderInfo.DelayStarted)
-    {
-      auto now = std::chrono::steady_clock::now();
-      for (TextSubtitleCache_t* const subtitleCache : m_RenderInfo.SubtitleCache)
-      {
-        if (subtitleCache && subtitleCache->Valid &&
-            std::chrono::duration_cast<std::chrono::seconds>(now - subtitleCache->Timestamp)
-                    .count() >= m_RenderInfo.SubtitleDelay)
-        {
-          memcpy(m_RenderInfo.PageChar, subtitleCache->PageChar, 40 * 25);
-          memcpy(m_RenderInfo.PageAtrb, subtitleCache->PageAtrb, 40 * 25 * sizeof(TextPageAttr_t));
-          DoRenderPage(StartRow, national_subset_bak);
-          subtitleCache->Valid = false;
-          return;
-        }
-      }
-    }
+    if (hasClock && m_RenderInfo.DelayStarted && m_RenderInfo.InputCounter == 2 &&
+        RenderDueSubtitle(clock, StartRow, national_subset_bak))
+      return;
+
     if (m_RenderInfo.ZoomMode != 2)
     {
       m_RenderInfo.PosY = 0;
@@ -1364,7 +1498,13 @@ bool CTeletextDecoder::IsSubtitlePage(int pageNumber) const
       return true;
   }
 
-  return false;
+  // Newsflash pages are boxed too, and SubtitlePages only has room for eight pages
+  const unsigned char subPage = m_txtCache->SubPageTable[pageNumber];
+  if (subPage == 0xFF)
+    return false;
+
+  const TextCachedPage_t* const page = m_txtCache->astCachetable[pageNumber][subPage];
+  return page && page->pageinfo.boxed;
 }
 
 void CTeletextDecoder::DoFlashing(int startrow)
@@ -1512,6 +1652,13 @@ void CTeletextDecoder::DoRenderPage(int startrow, int national_subset_bak)
 {
   std::unique_lock lock(m_txtCache->m_critSection);
 
+  // Without the header row, only redraw the old page while searching for the selected page
+  if (startrow == 0)
+  {
+    m_PageShown = true;
+    m_ShownNationalSubset = m_txtCache->NationalSubset;
+  }
+
   /* display first column?  */
   m_RenderInfo.nofirst = m_RenderInfo.Show39;
   for (int row = 1; row < 24; row++)
@@ -1619,6 +1766,9 @@ void CTeletextDecoder::DoRenderPage(int startrow, int national_subset_bak)
   /* update framebuffer */
   CopyBB2FB();
   m_txtCache->NationalSubset = national_subset_bak;
+
+  if (!m_DelayTextTimer.IsTimePast())
+    RenderSubtitleDelayText();
 }
 
 void CTeletextDecoder::Decode_BTT()
