@@ -2728,8 +2728,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     if (content == ContentType::MOVIES)
     {
-      // find local trailer first
-      std::string strTrailer = UTILS::FindTrailer(*pItem, videoFolder, &m_regexpCache);
+      // find local trailer first. A .strm that was just played has the stream it
+      // resolved to as its dynamic path, so look beside the scanned path itself
+      CFileItem movie{*pItem};
+      movie.SetDynPath("");
+      std::string strTrailer = UTILS::FindTrailer(movie, videoFolder, &m_regexpCache);
       if (!strTrailer.empty())
         movieDetails.m_strTrailer = strTrailer;
     }

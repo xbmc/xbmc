@@ -62,6 +62,7 @@
 #include "utils/ContentUtils.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/ItemProperties.h"
+#include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "video/VideoFileItemClassify.h"
 #include "windowing/GraphicContext.h"
@@ -749,7 +750,22 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       std::unique_ptr<CFileItem> trailerItem = ContentUtils::GeneratePlayableTrailerItem(
           *item, CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(20410));
 
-      if (PLAYLIST::IsPlayList(*item))
+      // Only the server's MIME type may show that an online trailer is a playlist. The playlist
+      // player, which a movie that is a playlist itself keeps, looks that type up on its own.
+      const bool playListMovie{PLAYLIST::IsPlayList(*item)};
+      if (!playListMovie)
+        trailerItem->FillInMimeType();
+
+      // Playlist types that PLAYLIST::IsPlayList() does not know but the playlist player expands
+      const std::string& mimeType{trailerItem->GetMimeType()};
+      const bool otherPlayListType{StringUtils::EqualsNoCase(mimeType, "audio/x-scpls") ||
+                                   StringUtils::EqualsNoCase(mimeType, "application/vnd.ms-wpl") ||
+                                   StringUtils::EqualsNoCase(mimeType, "application/xspf+xml")};
+      // With an audio/ type the playlist player refuses a video trailer. It looks the type up again.
+      if (otherPlayListType)
+        trailerItem->SetMimeType("");
+
+      if (playListMovie || otherPlayListType || PLAYLIST::IsPlayList(*trailerItem))
       {
         auto fileitemList{std::make_unique<CFileItemList>()};
         fileitemList->Add(std::move(trailerItem));
