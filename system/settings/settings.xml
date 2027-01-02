@@ -606,6 +606,11 @@
           <default>true</default>
           <control type="toggle" />
         </setting>
+        <setting id="slideshow.backdrop" type="boolean" label="36647" help="36648">
+          <level>1</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
         <setting id="slideshow.shuffle" type="boolean" label="13319" help="36314">
           <level>0</level>
           <default>false</default>
