@@ -56,7 +56,8 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
       set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_LOCATION_PATH lib/mariadb)
     endif()
 
-    list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/05-all-installtargets.patch")
+    list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/05-all-installtargets.patch"
+                        "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/07-all-fix_zstd_libraries.patch")
 
     if(CMAKE_SYSTEM_NAME STREQUAL Emscripten)
       list(APPEND patches "${CORE_SOURCE_DIR}/tools/depends/target/${${CMAKE_FIND_PACKAGE_NAME}_MODULE_LC}/06-emscripten-no-shared.patch")
@@ -99,44 +100,11 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
                    -DWITH_EXTERNAL_ZLIB:BOOL=ON
                    -DWITH_CURL:BOOL=OFF
                    -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF
+                   -DZSTD_ROOT=${DEPENDS_PATH}
                    ${CLIENT_PLUGINS}
                    ${BUILD_FLAGS})
 
-    get_target_property(_ZSTD_TARGET LIBRARY::ZSTD ALIASED_TARGET)
-    if(_ZSTD_TARGET AND NOT _ZSTD_TARGET STREQUAL "PkgConfig::zstd")
-      # Load the same package in MariaDB so its interface targets remain usable.
-      find_package(zstd CONFIG REQUIRED PATHS "${zstd_DIR}" NO_DEFAULT_PATH)
-      list(APPEND CMAKE_ARGS "-DCMAKE_PROJECT_INCLUDE=${zstd_CONFIG}")
-      set(ZSTD_INCLUDE_DIR "$<JOIN:$<TARGET_PROPERTY:LIBRARY::ZSTD,INTERFACE_INCLUDE_DIRECTORIES>,|>")
-      set(ZSTD_LIBRARY ${_ZSTD_TARGET})
-    else()
-      get_target_property(ZSTD_INCLUDE_DIR LIBRARY::ZSTD INTERFACE_INCLUDE_DIRECTORIES)
-      if(_ZSTD_TARGET STREQUAL "PkgConfig::zstd")
-        get_target_property(ZSTD_LIBRARY LIBRARY::ZSTD INTERFACE_LINK_LIBRARIES)
-      else()
-        set(ZSTD_LIBRARY "$<TARGET_LINKER_FILE:LIBRARY::ZSTD>")
-      endif()
-    endif()
-
-    set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_LIST_SEPARATOR LIST_SEPARATOR |)
-    if(ZSTD_INCLUDE_DIR)
-      string(REPLACE ";" "|" ZSTD_INCLUDE_DIR "${ZSTD_INCLUDE_DIR}")
-      list(APPEND CMAKE_ARGS "-DZSTD_INCLUDE_DIRS=${ZSTD_INCLUDE_DIR}")
-    endif()
-    if(ZSTD_LIBRARY)
-      string(REPLACE ";" "|" ZSTD_LIBRARY "${ZSTD_LIBRARY}")
-      list(APPEND CMAKE_ARGS "-DZSTD_LIBRARIES:STRING=${ZSTD_LIBRARY}")
-      if(WIN32 OR WINDOWS_STORE)
-        # MariaDB's unconditional FindCURL also uses the singular variable.
-        list(APPEND CMAKE_ARGS "-DZSTD_LIBRARY:STRING=${ZSTD_LIBRARY}")
-      endif()
-    endif()
-
     BUILD_DEP_TARGET()
-
-    unset(ZSTD_INCLUDE_DIR)
-    unset(ZSTD_LIBRARY)
-    unset(_ZSTD_TARGET)
 
     # Make INCLUDE_DIR match cmake config output
     string(APPEND ${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_INCLUDE_DIR "/mariadb")
@@ -173,26 +141,14 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
 
   if(${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_FOUND)
     if(TARGET PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} AND NOT TARGET ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
-      set(_mariadb_libs ${${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_LINK_LIBRARIES})
-      list(GET _mariadb_libs 0 _mariadb_lib)
-      if(KODI_DEPENDSBUILD AND NOT (WIN32 OR WINDOWS_STORE) AND _mariadb_lib MATCHES "\\${CMAKE_STATIC_LIBRARY_SUFFIX}$")
-        # In a depends build, a static libmariadb in the prefix comes from an earlier internal
-        # build, which has the zstd plugin built in, but libmariadb.pc doesn't list zstd. Make
-        # libmariadb itself depend on zstd, so zstd follows it on the link line even when another
-        # library (curl) has already pulled zstd in.
+      add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
+
+      # mariadb pkgconfig does not populate static plugin required libs in the pc file
+      # we assume that depends builds and windows will all have zstd plugin
+      if(KODI_DEPENDSBUILD OR (WIN32 OR WINDOWS_STORE))
         find_package(ZSTD REQUIRED ${SEARCH_QUIET})
-
-        list(REMOVE_AT _mariadb_libs 0)
-        set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_LIBRARY_RELEASE ${_mariadb_lib})
-        set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_INCLUDE_DIR ${${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME}_INCLUDE_DIRS})
-        set(${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_LINK_LIBRARIES ${_mariadb_libs} LIBRARY::ZSTD)
-
-        SETUP_BUILD_TARGET()
-      else()
-        add_library(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ALIAS PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME})
+        target_link_libraries(PkgConfig::${${CMAKE_FIND_PACKAGE_NAME}_SEARCH_NAME} INTERFACE LIBRARY::ZSTD)
       endif()
-      unset(_mariadb_lib)
-      unset(_mariadb_libs)
     else()
       SETUP_BUILD_TARGET()
 
