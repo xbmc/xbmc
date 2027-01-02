@@ -1,5 +1,6 @@
 set(SOURCES TestAddonBuilder.cpp
             TestAddonDatabase.cpp
+            TestAddonDll.cpp
             TestAddonInfoBuilder.cpp
             TestAddonInstaller.cpp
             TestAddonVersion.cpp

@@ -120,7 +120,7 @@ std::string CAddonDll::GetDllPath(const std::string &libPath)
       CLog::Log(LOGDEBUG, "ADDON: Trying to load {}", strAltFileName);
     }
 
-    if (XFILE::CFile::Exists(strAltFileName))
+    if (!strAltFileName.empty() && XFILE::CFile::Exists(strAltFileName))
       strFileName = strAltFileName;
     else
     {
