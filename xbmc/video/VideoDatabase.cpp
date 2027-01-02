@@ -1931,6 +1931,19 @@ bool CVideoDatabase::HasMusicVideoInfo(const std::string& strFilenameAndPath)
   return false;
 }
 
+bool CVideoDatabase::DeleteDetailsForMovie(int idMovie)
+{
+  // What the delete_movie trigger deletes, other than the movie's file
+  for (const char* table : {"genre_link", "actor_link", "director_link", "studio_link",
+                            "country_link", "writer_link", "tag_link", "rating", "uniqueid", "art"})
+  {
+    if (!ExecuteQuery(PrepareSQL("DELETE FROM %s WHERE media_id = %i AND media_type = '%s'", table,
+                                 idMovie, MediaTypeMovie)))
+      return false;
+  }
+  return ExecuteQuery(PrepareSQL("DELETE FROM movielinktvshow WHERE idMovie = %i", idMovie));
+}
+
 void CVideoDatabase::DeleteDetailsForTvShow(int idTvShow)
 {
   try
@@ -14000,8 +14013,11 @@ int CVideoDatabase::GetVideoVersionByTitle(const std::string& title) const
   if (!m_pDS2)
     return {};
 
-  const std::string id{GetSingleValue(
-      PrepareSQL("SELECT id FROM videoversiontype WHERE name='%s'", title.c_str()), *m_pDS2)};
+  // An extra can have the same name, but isn't an edition
+  const std::string id{
+      GetSingleValue(PrepareSQL("SELECT id FROM videoversiontype WHERE name='%s' AND itemType=%i",
+                                title.c_str(), static_cast<int>(VideoAssetType::VERSION)),
+                     *m_pDS2)};
 
   return id.empty() ? -1 : std::stoi(id);
 }
