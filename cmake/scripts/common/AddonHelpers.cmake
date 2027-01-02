@@ -9,6 +9,8 @@
 get_property(_isMultiConfig GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(_isMultiConfig)
   add_custom_target(addon-package DEPENDS PACKAGE)
+elseif(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
+  add_custom_target(addon-package COMMAND $(MAKE) -C ${CMAKE_BINARY_DIR} package)
 else()
   add_custom_target(addon-package
                     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target package)
