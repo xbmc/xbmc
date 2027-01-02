@@ -290,14 +290,15 @@ NPT_XbmcFile::Open(NPT_File::OpenMode mode)
         return NPT_ERROR_FILE_NOT_WRITABLE;
     } else {
 
-        file = CFileFactory::CreateLoader(name);
-        if (file.IsNull()) {
-            return NPT_ERROR_NO_SUCH_FILE;
-        }
+      const CURL url{URIUtils::SubstitutePath(CURL{name})};
+      file = CFileFactory::CreateLoader(url);
+      if (file.IsNull())
+      {
+        return NPT_ERROR_NO_SUCH_FILE;
+      }
 
         bool result;
-        const CURL url{name};
-        const CURL authUrl{URIUtils::AddCredentials(URIUtils::SubstitutePath(url))};
+        const CURL authUrl{URIUtils::AddCredentials(url)};
 
         // compute mode
         if (mode & NPT_FILE_OPEN_MODE_WRITE)

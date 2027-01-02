@@ -52,4 +52,11 @@ if(TARGET ${APP_NAME_LC}::NFS)
   list(APPEND SOURCES TestNfsFile.cpp)
 endif()
 
+if(ENABLE_UPNP)
+  list(APPEND SOURCES TestNptXbmcFile.cpp)
+endif()
+
 core_add_test_library(filesystem_test)
+if(ENABLE_STATIC_LIBS AND ENABLE_UPNP)
+  target_link_libraries(filesystem_test PRIVATE upnp)
+endif()
