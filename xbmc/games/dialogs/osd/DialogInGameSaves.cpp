@@ -196,11 +196,12 @@ bool CDialogInGameSaves::OnMenuAction()
     {
       CContextButtons buttons;
 
-      buttons.Add(0, 13206); // "Overwrite"
+      if (!focusedItem->GetProperty(SAVESTATE_AUTOSAVE).asBoolean())
+        buttons.Add(0, 13206); // "Overwrite"
       buttons.Add(1, 118); // "Rename"
       buttons.Add(2, 117); // "Delete"
 
-      const int index = CGUIDialogContextMenu::Show(buttons);
+      const int index = CGUIDialogContextMenu::ShowAndGetChoice(buttons);
 
       if (index == 0)
         OnOverwrite(*focusedItem);
@@ -222,7 +223,7 @@ bool CDialogInGameSaves::OnOverwriteAction()
   if (1 <= m_focusedItemIndex && static_cast<int>(m_focusedItemIndex) < 1 + m_savestateItems.Size())
   {
     CFileItemPtr focusedItem = m_savestateItems[m_focusedItemIndex - 1];
-    if (focusedItem)
+    if (focusedItem && !focusedItem->GetProperty(SAVESTATE_AUTOSAVE).asBoolean())
     {
       OnOverwrite(*focusedItem);
       return true;
