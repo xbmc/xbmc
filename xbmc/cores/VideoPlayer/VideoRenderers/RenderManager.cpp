@@ -695,8 +695,22 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
     presented = true;
   }
 
+  // HDR compositing draws both eyes without the GUI in between. Serve captures once per frame: in
+  // side by side after the first eye, before its HDR subtitles are drawn into the captured region,
+  // otherwise after the second one, when the region is complete
+  CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const RenderStereoMode stereoMode = gfx.GetStereoMode();
+  bool isCaptureDue = presented;
+  if (CServiceBroker::GetWinSystem()->IsHdrComposite() && stereoMode != RenderStereoMode::MONO)
+  {
+    const RenderStereoView skippedView = stereoMode == RenderStereoMode::SPLIT_VERTICAL
+                                             ? RenderStereoView::RIGHT
+                                             : RenderStereoView::LEFT;
+    isCaptureDue &= gfx.GetStereoView() != skippedView;
+  }
+
   // the just-presented region is video-only: OSD, GUI and subtitles come later
-  if (presented)
+  if (isCaptureDue)
     ServiceVideoCaptures();
 
   if (presented && !gui)
