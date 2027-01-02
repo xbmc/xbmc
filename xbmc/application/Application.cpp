@@ -906,7 +906,8 @@ void ServiceCaptureTaps(CApplicationPlayer& player)
   result.height = static_cast<unsigned int>(surface->GetHeight());
   result.stride = surface->GetStride();
   result.format = surface->GetFormat();
-  result.color = GetOutputColorMetadata(*winSystem);
+  result.color =
+      GetOutputColorMetadata(*winSystem, player.IsPlayingVideo() && !player.IsPlayingGame());
   result.content = CaptureContent::COMPOSITE; // this tap is the composite half
 
   if (!player.CompositeVideoCapture(result))
