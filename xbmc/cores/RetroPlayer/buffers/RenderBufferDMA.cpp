@@ -53,9 +53,7 @@ bool CRenderBufferDMA::Allocate(AVPixelFormat format, unsigned int width, unsign
   m_width = width;
   m_height = height;
 
-  m_bo->CreateBufferObject(m_fourcc, m_width, m_height);
-
-  return true;
+  return m_bo->CreateBufferObject(m_fourcc, m_width, m_height);
 }
 
 size_t CRenderBufferDMA::GetFrameSize() const
