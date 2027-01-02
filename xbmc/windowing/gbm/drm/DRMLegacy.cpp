@@ -46,6 +46,8 @@ bool CDRMLegacy::SetVideoMode(const RESOLUTION_INFO& res, struct gbm_bo* bo)
   CLog::LogF(LOGDEBUG, "set crtc mode: {}x{}{} @ {} Hz", m_mode->hdisplay, m_mode->vdisplay,
              m_mode->flags & DRM_MODE_FLAG_INTERLACE ? "i" : "", m_mode->vrefresh);
 
+  m_display_changed = true;
+
   return true;
 }
 
@@ -103,6 +105,7 @@ bool CDRMLegacy::QueueFlip(struct gbm_bo* bo)
     return false;
   }
 
+  m_display_changed = true;
   return true;
 }
 

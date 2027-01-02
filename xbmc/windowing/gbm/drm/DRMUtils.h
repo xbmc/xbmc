@@ -116,6 +116,7 @@ protected:
   CDRMCrtc* m_crtc{nullptr};
   CDRMCrtc* m_old_crtc{nullptr};
   CDRMCrtc* m_orig_crtc{nullptr};
+  bool m_display_changed{false};
   CDRMPlane* m_video_plane{nullptr};
   CDRMPlane* m_gui_plane{nullptr};
   drmModeModeInfo* m_mode = nullptr;
@@ -131,8 +132,11 @@ protected:
   std::vector<std::unique_ptr<CDRMPlane>> m_planes;
 
 private:
-  bool FindConnector();
+  bool OpenDrmDevice(bool needConnector, bool driven);
+  bool FindConnector(bool driven);
   bool FindEncoder();
+  CDRMCrtc* FindCrtcForEncoder(const CDRMEncoder& encoder) const;
+  bool IsCrtcUsable(const CDRMCrtc* crtc) const;
   bool FindCrtc();
   bool FindPreferredMode();
   bool RestoreOriginalMode();
