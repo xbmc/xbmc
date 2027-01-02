@@ -31,6 +31,10 @@
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
 
+#if defined(TARGET_DARWIN)
+#include "platform/darwin/avplayer/AVPlayerDarwin.h"
+#endif
+
 #include <mutex>
 #include <sstream>
 #include <utility>
@@ -130,6 +134,15 @@ void CPlayerCoreFactory::GetPlayers(const CFileItem& item, std::vector<std::stri
         defaultInputstreamPlayerOverride = ForcedPlayer::AUDIO_DEFAULT;
     }
   }
+
+#if defined(TARGET_DARWIN)
+  if (CAVPlayerDarwin::Handles(item))
+  {
+    CLog::Log(LOGDEBUG, "CPlayerCoreFactory::GetPlayers: FairPlay item, using VideoPlayer");
+    players = {"VideoPlayer"};
+    return;
+  }
+#endif
 
   std::vector<std::string>validPlayers;
   GetPlayers(validPlayers);

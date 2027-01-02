@@ -137,6 +137,7 @@ public:
 
 @implementation XBMCController
 @synthesize animating;
+@synthesize glView = m_glView;
 @synthesize lastGesturePoint;
 @synthesize screenScale;
 @synthesize touchBeginSignaled;

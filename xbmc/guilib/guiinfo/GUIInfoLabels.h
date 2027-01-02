@@ -651,7 +651,7 @@ constexpr uint32_t FANART_COLOR3                     = 1002;
 constexpr uint32_t FANART_IMAGE                      = 1003;
 
 constexpr uint32_t SYSTEM_PROFILEAUTOLOGIN           = 1004;
-// unused id 1005
+constexpr uint32_t SYSTEM_HAS_FAIRPLAY               = 1005;
 constexpr uint32_t SYSTEM_HAS_CMS                    = 1006;
 constexpr uint32_t SYSTEM_BUILD_VERSION_CODE         = 1007;
 constexpr uint32_t SYSTEM_BUILD_VERSION_GIT          = 1008;

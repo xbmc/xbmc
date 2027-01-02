@@ -32,6 +32,7 @@
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
+#include "video/Bookmark.h"
 
 #include <cmath>
 #include <memory>
@@ -991,18 +992,107 @@ public:
     if (m_closed.empty())
     {
       m_closed = file.GetDynPath();
+      m_position = bookmark.timeInSeconds;
       m_stoppedBeforeEnd =
           file.GetProperty(KODI::ITEM::PROPERTY::STOPPED_BEFORE_END).asBoolean(false);
       m_closedEvent.Set();
     }
   }
 
+  double m_position{0};
   std::string m_settingsFor;
   std::string m_closed;
   bool m_stoppedBeforeEnd{false};
   CEvent m_closedEvent;
 };
 } // namespace
+
+namespace
+{
+class CFakePlatformPlayback : public IPlatformPlayback
+{
+public:
+  bool Open(const CFileItem&, const CPlayerOptions&) override { return true; }
+  void Close() override { closed = true; }
+  State GetState() const override { return state; }
+  void SetSpeed(float value) override { speed = value; }
+  void SeekTime(int64_t ms) override { state.positionMs = ms; }
+  void SetVolume(float) override {}
+  void SetMute(bool) override {}
+
+  State state{Status::OPENING, 0, 60000};
+  float speed{1.0f};
+  bool closed{false};
+};
+
+class CPlatformTestPlayer : public CTestVideoPlayer
+{
+public:
+  explicit CPlatformTestPlayer(IPlayerCallback& callback) : CTestVideoPlayer(callback)
+  {
+    m_platformFactory = [](const CFileItem&) -> std::shared_ptr<IPlatformPlayback>
+    { return std::make_shared<CFakePlatformPlayback>(); };
+    m_messenger.Init();
+    Prepare();
+  }
+
+  ~CPlatformTestPlayer() override
+  {
+    ClosePlatform();
+    m_messenger.End();
+  }
+
+  auto Session() const { return std::static_pointer_cast<CFakePlatformPlayback>(Platform()); }
+  bool Tick() { return UpdatePlatformState(*Session()); }
+  bool Failed() const { return m_error; }
+  void ProcessCommands() { HandleMessages(); }
+  bool HasInput() const { return m_pInputStream || m_pDemuxer; }
+};
+} // namespace
+
+TEST_F(TestVideoPlayer, PlatformPlaybackControlsWithoutDemuxer)
+{
+  CTestPlayerCallback callback;
+  CPlatformTestPlayer player(callback);
+  EXPECT_FALSE(player.HasInput());
+  ASSERT_TRUE(player.Tick());
+  EXPECT_FALSE(player.CanSeek());
+  auto session = player.Session();
+  session->state.status = IPlatformPlayback::Status::READY;
+  session->state.positionMs = 3000;
+  ASSERT_TRUE(player.Tick());
+  EXPECT_TRUE(player.CanSeek());
+  player.Pause();
+  player.SeekTimeRelative(-4000);
+  player.ProcessCommands();
+  EXPECT_EQ(0.0f, session->speed);
+  EXPECT_EQ(0, session->state.positionMs);
+  session->state.status = IPlatformPlayback::Status::ENDED;
+  EXPECT_FALSE(player.Tick());
+  EXPECT_FALSE(player.Failed());
+}
+
+TEST_F(TestVideoPlayer, PlatformPlaybackReplacementIsolatesLateFailure)
+{
+  CClosedFileCallback callback;
+  CPlatformTestPlayer player(callback);
+  player.SetItem(CFileItem{"/first.m3u8", false});
+  auto first = player.Session();
+  first->state.status = IPlatformPlayback::Status::READY;
+  first->state.positionMs = 12500;
+  ASSERT_TRUE(player.Tick());
+  player.InvokeOpenFileInPlace(CFileItem{"/second.m3u8", false});
+  ASSERT_TRUE(callback.m_closedEvent.Wait(5s));
+  EXPECT_EQ("/first.m3u8", callback.m_closed);
+  EXPECT_DOUBLE_EQ(12.5, callback.m_position);
+  EXPECT_TRUE(first->closed);
+  EXPECT_NE(first, player.Session());
+  first->state.status = IPlatformPlayback::Status::FAILED;
+  EXPECT_TRUE(player.Tick());
+  player.Session()->state.status = IPlatformPlayback::Status::FAILED;
+  EXPECT_FALSE(player.Tick());
+  EXPECT_TRUE(player.Failed());
+}
 
 // A video started while a disc plays opens in place, which saves the disc as when it is stopped
 TEST_F(TestVideoPlayer, ADiscClosedByOpeningAnotherFileIsSavedAsTheTitleItPlayed)
