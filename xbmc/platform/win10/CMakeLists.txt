@@ -19,6 +19,7 @@ set(HEADERS AsyncHelpers.h
             input/RemoteControlXbox.h
             Win10App.h
             PlatformWin10.h
+            ViewThread.h
             ../win32/CharsetConverter.h
             ../win32/dirent.h
             ../win32/dxerr.h

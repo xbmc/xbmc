@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <string>
 
@@ -20,6 +21,9 @@ public:
   virtual ~CRemoteControlXbox();
   void Initialize();
   void Disconnect();
+  //! Read the setting for the key handler on the view's thread, which must not read it while
+  //! Kodi's thread may be reloading it
+  void UpdateRemoteDelay();
   bool IsRemoteDevice(const std::wstring &deviceId) const;
   void HandleAcceleratorKey(const winrt::Windows::UI::Core::CoreDispatcher&,
                             const winrt::Windows::UI::Core::AcceleratorKeyEventArgs&);
@@ -33,6 +37,7 @@ private:
   bool m_bInitialized;
   std::chrono::time_point<std::chrono::steady_clock> m_firstClickTime;
   uint32_t m_repeatCount;
+  std::atomic<int> m_remoteDelay{0};
   winrt::event_token m_token;
   winrt::event_token m_mediatoken;
 };
