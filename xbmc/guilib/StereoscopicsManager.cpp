@@ -516,8 +516,9 @@ void CStereoscopicsManager::ApplyStereoMode(const RenderStereoMode mode, bool no
         const RESOLUTION_INFO curInfo =
             CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
         const bool is3D = (mode != RenderStereoMode::OFF && mode != RenderStereoMode::MONO);
+        // this is the GUI's own refresh rate, so keep it
         RESOLUTION res = CResolutionUtils::ChooseBestResolution(
-            curInfo.fRefreshRate, curInfo.iScreenWidth, curInfo.iScreenHeight, is3D);
+            curInfo.fRefreshRate, curInfo.iScreenWidth, curInfo.iScreenHeight, is3D, false);
         CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, true);
       }
     }
