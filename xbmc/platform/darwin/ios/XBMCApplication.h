@@ -10,3 +10,6 @@
 
 @interface XBMCApplicationDelegate : UIResponder <UIApplicationDelegate>
 @end
+
+@interface XBMCSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@end

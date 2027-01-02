@@ -41,6 +41,8 @@
 - (bool)    willSwitchToExternal:(unsigned int) screenIdx;
 // returns true if switching to screenIdx will change from external to internal screen
 - (bool)    willSwitchToInternal:(unsigned int) screenIdx;
+// returns the connected window scene that is shown on the given screen
++ (UIWindowScene*)windowSceneForScreen:(UIScreen*)screen;
 // singleton access
 + (id)      sharedInstance;
 @end

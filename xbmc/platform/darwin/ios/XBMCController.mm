@@ -562,7 +562,7 @@ public:
   }
 }
 //--------------------------------------------------------------
-- (id)initWithFrame:(CGRect)frame withScreen:(UIScreen *)screen
+- (id)initWithWindowScene:(UIWindowScene*)windowScene
 {
   PRINT_SIGNATURE();
   m_screenIdx = 0;
@@ -575,9 +575,8 @@ public:
   m_isPlayingBeforeInactive = NO;
   m_bgTask = UIBackgroundTaskInvalid;
 
-  m_window = [[UIWindow alloc] initWithFrame:frame];
+  m_window = [[UIWindow alloc] initWithWindowScene:windowScene];
   [m_window setRootViewController:self];
-  m_window.screen = screen;
   /* Turn off autoresizing */
   m_window.autoresizingMask = 0;
   m_window.autoresizesSubviews = NO;
@@ -658,9 +657,7 @@ public:
   // this should make ios call prefersHomeIndicatorAutoHidden and
   // hide the home indicator on iPhoneX and other devices without
   // home button
-  if ([self respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
-    [self performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)];
-  }
+  [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 }
 //--------------------------------------------------------------
 - (BOOL)prefersHomeIndicatorAutoHidden
@@ -868,7 +865,7 @@ public:
   // reset the rotation of the view
   view.layer.transform = CATransform3DMakeRotation(static_cast<double>(angle), 0, 0.0, 1.0);
   view.layer.bounds = view.bounds;
-  m_window.screen = screen;
+  m_window.windowScene = [IOSScreenManager windowSceneForScreen:screen];
   [view setFrame:m_window.frame];
 }
 //--------------------------------------------------------------
