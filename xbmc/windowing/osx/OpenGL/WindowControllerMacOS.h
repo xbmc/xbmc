@@ -10,7 +10,11 @@
 
 #import <Cocoa/Cocoa.h>
 
+@class OSXGLView;
+
 @interface XBMCWindowControllerMacOS : NSWindowController <NSWindowDelegate>
+
+@property(nonatomic, readonly, strong, nullable) OSXGLView* glView;
 
 - (nullable instancetype)initWithTitle:(nonnull NSString*)title
                            defaultSize:(NSSize)size NS_DESIGNATED_INITIALIZER;

@@ -26,11 +26,13 @@ class CWinEventsOSX;
 @class NSWindowController;
 @class NSWindow;
 @class NSOpenGLContext;
+@class NSView;
 @class OSXGLView;
 @class NSEvent;
 #else
 struct NSWindow;
 struct NSOpenGLContext;
+struct NSView;
 struct OSXGLView;
 struct NSEvent;
 struct NSWindowController;
@@ -111,6 +113,10 @@ public:
   void signalMouseExited();
   void SendInputEvent(NSEvent* nsEvent);
 
+  void AttachVideoUnderlayLayer(void* calayer);
+  void DetachVideoUnderlayLayer();
+  void SetVideoUnderlayRect(bool fullScreen, float normX, float normY, float normW, float normH);
+
 protected:
   std::unique_ptr<KODI::WINDOWING::IOSScreenSaver> GetOSScreenSaverImpl() override;
 
@@ -128,6 +134,7 @@ protected:
   std::string m_name;
   NSWindow* m_appWindow;
   OSXGLView* m_glView;
+  NSView* m_avUnderlayView;
   unsigned long m_lastDisplayNr;
   double m_refreshRate;
 

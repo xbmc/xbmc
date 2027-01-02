@@ -479,6 +479,13 @@ bool CSystemGUIInfo::GetBool(bool& value,
       value = false;
 #endif
       return true;
+    case SYSTEM_HAS_AVFOUNDATION_PLAYER:
+#ifdef TARGET_DARWIN_OSX
+      value = true;
+#else
+      value = false;
+#endif
+      return true;
     case SYSTEM_PLATFORM_DARWIN_IOS:
 #ifdef TARGET_DARWIN_IOS
       value = true;

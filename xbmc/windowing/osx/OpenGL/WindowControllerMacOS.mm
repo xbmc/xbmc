@@ -20,6 +20,8 @@
 #include "windowing/osx/WinEventsOSX.h"
 #import "windowing/osx/WinSystemOSX.h"
 
+#import <QuartzCore/QuartzCore.h>
+
 namespace
 {
 void EnableRenderGUI(bool enable)
@@ -29,6 +31,10 @@ void EnableRenderGUI(bool enable)
     appPort->SetRenderGUI(enable);
 }
 } // unnamed namespace
+
+@interface XBMCWindowControllerMacOS ()
+@property(nonatomic, readwrite, strong, nullable) OSXGLView* glView;
+@end
 
 @implementation XBMCWindowControllerMacOS
 
@@ -56,7 +62,19 @@ void EnableRenderGUI(bool enable)
     self.windowFrameAutosaveName = @"OSXGLWindowPositionHeightWidth";
     self.shouldCascadeWindows = NO;
     window.delegate = self;
-    window.contentView = [[OSXGLView alloc] initWithFrame:NSZeroRect];
+
+    NSView* container = [[NSView alloc] initWithFrame:frame];
+    container.wantsLayer = YES;
+    container.layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+    container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+
+    OSXGLView* glView = [[OSXGLView alloc] initWithFrame:container.bounds];
+    glView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [container addSubview:glView];
+
+    self.glView = glView;
+    window.contentView = container;
+    [window makeFirstResponder:glView];
     window.acceptsMouseMovedEvents = YES;
   }
   g_application.m_AppFocused = true;

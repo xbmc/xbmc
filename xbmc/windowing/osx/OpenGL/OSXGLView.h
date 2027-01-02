@@ -25,4 +25,9 @@
  */
 - (void)FlushBuffer;
 
+/**
+ * @brief Toggles transparent OpenGL surface opacity so native underlay video layers show through.
+ */
+- (void)setTransparent:(BOOL)transparent;
+
 @end
