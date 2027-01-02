@@ -20,6 +20,7 @@
 #include "application/ApplicationPowerHandling.h"
 #include "application/ApplicationStackHelper.h"
 #include "cores/AudioEngine/Interfaces/AE.h"
+#include "cores/playercorefactory/PlayerCoreFactory.h"
 #include "dialogs/GUIDialogBusyNoCancel.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "guilib/GUIComponent.h"
@@ -288,7 +289,14 @@ void CPowerManager::StorePlayerState()
 {
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  if (appPlayer->IsPlaying())
+
+  bool isExternalOnAndroid = false;
+#if defined(TARGET_ANDROID)
+  isExternalOnAndroid =
+      CServiceBroker::GetPlayerCoreFactory().IsExternalPlayer(appPlayer->GetCurrentPlayer());
+#endif
+
+  if (appPlayer->IsPlaying() && !isExternalOnAndroid)
   {
     m_lastUsedPlayer = appPlayer->GetCurrentPlayer();
     m_lastPlayedFileItem = std::make_unique<CFileItem>(g_application.CurrentFileItem());
