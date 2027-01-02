@@ -77,6 +77,11 @@ constexpr size_t maxRequestBufferLength = 4 * 1024 * 1024;
 // Output queued for a peer that has stopped reading, beyond which it is dropped
 constexpr size_t maxQueuedOutput = 16 * 1024 * 1024;
 
+// A connection that has not sent its first bytes may still be mid-websocket-handshake,
+// so announcements wait this long for the peer's protocol to resolve; a client that
+// only listens never sends and is treated as a JSON-RPC peer once it expires
+constexpr auto newConnectionGracePeriod = 2s;
+
 // The server the calling thread runs requests for, if it is a request worker
 thread_local const CTCPServer* currentWorkerOf = nullptr;
 
@@ -370,6 +375,8 @@ void CTCPServer::OnAnnouncement(const ANNOUNCEMENT::Announcement& announcement)
     connections = m_connections;
   }
 
+  const auto now = std::chrono::steady_clock::now();
+
   // Temporary: clients are sent the JSON-RPC v14 notifications; removed with JSON-RPC v15.
   for (const auto& [flag, sender, message, data] : ANNOUNCEMENT::V14::NotificationsOf(announcement))
   {
@@ -382,6 +389,11 @@ void CTCPServer::OnAnnouncement(const ANNOUNCEMENT::Announcement& announcement)
       {
         std::unique_lock connLock(connection->m_critSection);
         if ((connection->GetAnnouncementFlags() & flag) == 0)
+          continue;
+        // Until the first bytes arrive the peer's protocol is unknown and a raw
+        // notification could corrupt a websocket handshake; the wait is bounded
+        // because a client that only listens never sends
+        if (connection->IsNew() && now - connection->GetAcceptedAt() < newConnectionGracePeriod)
           continue;
       }
 
@@ -642,7 +654,7 @@ void CTCPServer::Deinitialize()
 
 CTCPServer::CTCPClient::CTCPClient()
 {
-  m_new = true;
+  m_acceptedAt = std::chrono::steady_clock::now();
   m_announcementflags = ANNOUNCEMENT::ANNOUNCE_ALL;
   m_beginBrackets = 0;
   m_endBrackets = 0;
@@ -1043,7 +1055,8 @@ void CTCPServer::CTCPClient::Disconnect()
 
 void CTCPServer::CTCPClient::Copy(const CTCPClient& client)
 {
-  m_new               = client.m_new;
+  m_new = client.m_new.load();
+  m_acceptedAt = client.m_acceptedAt;
   m_socket            = client.m_socket;
   m_cliaddr           = client.m_cliaddr;
   m_addrlen           = client.m_addrlen;

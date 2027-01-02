@@ -297,8 +297,12 @@ protected:
     return client.Closing();
   }
 
-  //! \brief Read everything the server sends until it includes the text, for at most the time
-  static bool ReadUntil(SOCKET client, const std::string& text, std::chrono::milliseconds timeout)
+  //! \brief Read everything the server sends until it includes the text, for at most the time;
+  //! when all is given, every byte received is appended to it
+  static bool ReadUntil(SOCKET client,
+                        const std::string& text,
+                        std::chrono::milliseconds timeout,
+                        std::string* all = nullptr)
   {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     std::string received;
@@ -316,6 +320,8 @@ protected:
       if (read <= 0)
         return false;
       received.append(buffer, read);
+      if (all)
+        all->append(buffer, read);
       if (received.find(text) != std::string::npos)
         return true;
       // Keep only what could hold the start of the text
@@ -334,6 +340,28 @@ protected:
       std::this_thread::sleep_for(10ms);
     }
     return false;
+  }
+
+  //! \brief Wait until the server has accepted a connection, so an announcement
+  //! fired next is guaranteed to see it
+  static bool WaitForAcceptedConnection()
+  {
+    for (auto waited = 0ms; waited < 5s; waited += 10ms)
+    {
+      {
+        std::unique_lock lock(CTCPServer::ServerInstance->m_connectionsCritSection);
+        if (!CTCPServer::ServerInstance->m_connections.empty())
+          return true;
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+    return false;
+  }
+
+  //! \brief Deliver an announcement as the announcement manager would
+  static void Announce(const ANNOUNCEMENT::Announcement& announcement)
+  {
+    CTCPServer::ServerInstance->OnAnnouncement(announcement);
   }
 
   static bool RecvBytes(SOCKET client, void* data, size_t size, std::chrono::milliseconds timeout)
@@ -711,4 +739,72 @@ TEST_F(TestTCPServer, AWebSocketRequestIsAnswered)
   ASSERT_TRUE(CJSONVariantParser::Parse(payload, reply)) << "unparseable reply: " << payload;
   EXPECT_EQ(reply["id"].asInteger(), 1);
   EXPECT_EQ(reply["result"].asString(), "OK");
+}
+
+TEST_F(TestTCPServer, AnAnnouncementWaitsForTheFirstBytes)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  ASSERT_TRUE(WaitForAcceptedConnection()) << "the server did not accept the connection";
+
+  // The peer's protocol is unknown until its first bytes arrive, so a raw
+  // notification could corrupt a websocket handshake in flight
+  Announce(ANNOUNCEMENT::GUIEvent{ANNOUNCEMENT::EVENT::GUI::ScreensaverActivated{}});
+  EXPECT_FALSE(ReadUntil(client, "GUI.OnScreensaverActivated", 500ms))
+      << "an announcement reached a connection that has not sent its first bytes";
+
+  // Once the first request arrives the peer is a JSON-RPC client and
+  // announcements flow again
+  ASSERT_TRUE(Exchange(client, R"({"jsonrpc":"2.0","method":"JSONRPC.Ping","id":1})"));
+  Announce(ANNOUNCEMENT::GUIEvent{ANNOUNCEMENT::EVENT::GUI::ScreensaverActivated{}});
+  EXPECT_TRUE(ReadUntil(client, "GUI.OnScreensaverActivated", 5s))
+      << "an announcement did not reach an identified connection";
+}
+
+TEST_F(TestTCPServer, AnAnnouncementDoesNotPrecedeAWebSocketHandshake)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  ASSERT_TRUE(WaitForAcceptedConnection()) << "the server did not accept the connection";
+
+  // The peer's protocol is unresolved, so an announcement must not write raw
+  // JSON into what may become a websocket handshake
+  Announce(ANNOUNCEMENT::GUIEvent{ANNOUNCEMENT::EVENT::GUI::ScreensaverActivated{}});
+
+  const std::string handshake = "GET / HTTP/1.1\r\n"
+                                "Host: localhost\r\n"
+                                "Upgrade: websocket\r\n"
+                                "Connection: Upgrade\r\n"
+                                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                                "Sec-WebSocket-Version: 13\r\n"
+                                "\r\n";
+  ASSERT_EQ(static_cast<int>(handshake.size()),
+            send(client, handshake.data(), static_cast<int>(handshake.size()), 0))
+      << "socket error " << SocketError();
+
+  // The reply must be the handshake response itself; a notification sent while
+  // the peer was unresolved would precede it on the wire
+  std::string reply;
+  ASSERT_TRUE(ReadUntil(client, "\r\n\r\n", 5s, &reply)) << "the upgrade got no handshake response";
+  EXPECT_TRUE(reply.starts_with("HTTP/1.1 101"))
+      << "the handshake response did not come first: " << reply;
+}
+
+TEST_F(TestTCPServer, AClientThatOnlyListensGetsAnnouncements)
+{
+  const SOCKET client = Connect();
+  ASSERT_NE(INVALID_SOCKET, client);
+  ASSERT_TRUE(WaitForAcceptedConnection()) << "the server did not accept the connection";
+
+  // A silent peer could still be a websocket handshake in flight
+  Announce(ANNOUNCEMENT::GUIEvent{ANNOUNCEMENT::EVENT::GUI::ScreensaverActivated{}});
+  EXPECT_FALSE(ReadUntil(client, "GUI.OnScreensaverActivated", 300ms))
+      << "an announcement reached a connection inside its grace period";
+
+  // A client that only listens never sends, so once the grace period is over
+  // it is treated as a JSON-RPC peer and announcements flow
+  std::this_thread::sleep_for(2500ms);
+  Announce(ANNOUNCEMENT::GUIEvent{ANNOUNCEMENT::EVENT::GUI::ScreensaverActivated{}});
+  EXPECT_TRUE(ReadUntil(client, "GUI.OnScreensaverActivated", 5s))
+      << "an announcement did not reach a listen-only connection";
 }
