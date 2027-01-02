@@ -601,7 +601,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
         m_app.DoneInitializing();
 
         if (message.GetSenderId() == WINDOW_SETTINGS_PROFILES)
-          m_app.GetComponent<CApplicationSkinHandling>()->ReloadSkin(false);
+          m_app.GetComponent<CApplicationSkinHandling>()->ReloadSkinForProfile();
       }
       else if (message.GetParam1() == GUI_MSG_WINDOW_RESIZE)
       {
