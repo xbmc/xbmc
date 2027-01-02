@@ -27,7 +27,7 @@
 #include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
-#include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/AlarmClock.h"
 #include "utils/RssManager.h"
@@ -475,7 +475,8 @@ static int SetStereoMode(const std::vector<std::string>& params)
  */
 static int ToggleDirty(const std::vector<std::string>&)
 {
-  CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->ToggleDirtyRegionVisualization();
+  CServiceBroker::GetSettingsComponent()->GetSettings()->ToggleBool(
+      CSettings::SETTING_GUIRENDERING_VISUALIZEDIRTYREGIONS);
 
   return 0;
 }

@@ -37,7 +37,7 @@
 #include "pictures/GUIWindowSlideShow.h"
 #include "profiles/windows/GUIWindowSettingsProfile.h"
 #include "programs/GUIWindowPrograms.h"
-#include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/windows/GUIWindowScreenAlignment.h"
 #include "settings/windows/GUIWindowSettings.h"
@@ -211,8 +211,6 @@ CGUIWindowManager::~CGUIWindowManager() = default;
 
 void CGUIWindowManager::Initialize()
 {
-  m_tracker.SelectAlgorithm();
-
   m_initialized = true;
 
   LoadNotOnDemandWindows();
@@ -1366,7 +1364,8 @@ void CGUIWindowManager::RenderPass() const
   }
 
   const CRect clip = context.ClipToGui();
-  if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiFrontToBackRendering)
+  if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_GUIRENDERING_FRONTTOBACKRENDERING))
     RenderPassDual();
   else
     RenderPassSingle();
@@ -1375,6 +1374,8 @@ void CGUIWindowManager::RenderPass() const
 
 void CGUIWindowManager::RenderPassSingle() const
 {
+  CServiceBroker::GetWinSystem()->GetGfxContext().SetRenderOrder(RENDER_ORDER_ALL_BACK_TO_FRONT);
+
   CGUIWindow* pWindow = GetWindow(GetActiveWindow());
   if (pWindow)
     pWindow->DoRender();
@@ -1442,8 +1443,12 @@ bool CGUIWindowManager::Render()
   CSingleExit lock(CServiceBroker::GetWinSystem()->GetGfxContext());
 
   int bufferAge = CServiceBroker::GetWinSystem()->GetBufferAge();
-  bool visualizeDirtyRegions =
-      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiVisualizeDirtyRegions;
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const bool visualizeDirtyRegions =
+      settings->GetBool(CSettings::SETTING_GUIRENDERING_VISUALIZEDIRTYREGIONS);
+  const int algorithmDirtyRegions =
+      settings->GetInt(CSettings::SETTING_GUIRENDERING_ALGORITHMDIRTYREGIONS);
+  m_tracker.SelectAlgorithm(algorithmDirtyRegions);
   if (visualizeDirtyRegions)
     bufferAge = 20;
   // in the stereo modes Render() runs once per eye, age the regions once per frame
@@ -1473,16 +1478,13 @@ bool CGUIWindowManager::Render()
   // If we visualize the regions we will always render the entire viewport
   // If the buffer age is zero, the current content is undefined and has to be rendered
   if (visualizeDirtyRegions || bufferAge == 0 ||
-      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiAlgorithmDirtyRegions ==
-          DIRTYREGION_SOLVER_FILL_VIEWPORT_ALWAYS)
+      algorithmDirtyRegions == DIRTYREGION_SOLVER_FILL_VIEWPORT_ALWAYS)
   {
     RenderPass();
     hasRendered = true;
   }
   else if (bufferAge > MAX_BUFFER_AGE ||
-           CServiceBroker::GetSettingsComponent()
-                   ->GetAdvancedSettings()
-                   ->m_guiAlgorithmDirtyRegions == DIRTYREGION_SOLVER_FILL_VIEWPORT_ON_CHANGE)
+           algorithmDirtyRegions == DIRTYREGION_SOLVER_FILL_VIEWPORT_ON_CHANGE)
   {
     if (!dirtyRegions.empty())
     {

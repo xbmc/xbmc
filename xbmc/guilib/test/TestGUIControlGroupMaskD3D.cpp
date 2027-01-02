@@ -21,6 +21,7 @@
 #include "messaging/ApplicationMessenger.h"
 #include "rendering/dx/DeviceResources.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "test/TestUtils.h"
 #include "windowing/windows/WinSystemWin32DX.h"
@@ -371,14 +372,16 @@ class TestGUIControlGroupMaskD3DWindows : public TestGUIControlGroupMaskD3D
 protected:
   void SetUp() override
   {
-    auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
-    m_previousSmartRedraw = settings->m_guiSmartRedraw;
-    m_previousFrontToBack = settings->m_guiFrontToBackRendering;
-    m_previousDirtyRegions = settings->m_guiAlgorithmDirtyRegions;
-    m_previousVisualize = settings->m_guiVisualizeDirtyRegions;
-    settings->m_guiFrontToBackRendering = GetParam();
-    settings->m_guiAlgorithmDirtyRegions = DIRTYREGION_SOLVER_COST_REDUCTION;
-    settings->m_guiVisualizeDirtyRegions = false;
+    auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    m_previousSmartRedraw = settings->GetBool(CSettings::SETTING_GUIRENDERING_SMARTREDRAW);
+    m_previousFrontToBack = settings->GetBool(CSettings::SETTING_GUIRENDERING_FRONTTOBACKRENDERING);
+    m_previousDirtyRegions =
+        settings->GetInt(CSettings::SETTING_GUIRENDERING_ALGORITHMDIRTYREGIONS);
+    m_previousVisualize = settings->GetBool(CSettings::SETTING_GUIRENDERING_VISUALIZEDIRTYREGIONS);
+    settings->SetBool(CSettings::SETTING_GUIRENDERING_FRONTTOBACKRENDERING, GetParam());
+    settings->SetInt(CSettings::SETTING_GUIRENDERING_ALGORITHMDIRTYREGIONS,
+                     DIRTYREGION_SOLVER_COST_REDUCTION);
+    settings->SetBool(CSettings::SETTING_GUIRENDERING_VISUALIZEDIRTYREGIONS, false);
     m_previousMessenger = CServiceBroker::GetAppMessenger();
     auto messenger = std::make_shared<KODI::MESSAGING::CApplicationMessenger>();
     messenger->SetProcessThread(std::this_thread::get_id());
@@ -390,11 +393,11 @@ protected:
   void TearDown() override
   {
     TestGUIControlGroupMaskD3D::TearDown();
-    auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
-    settings->m_guiSmartRedraw = m_previousSmartRedraw;
-    settings->m_guiFrontToBackRendering = m_previousFrontToBack;
-    settings->m_guiAlgorithmDirtyRegions = m_previousDirtyRegions;
-    settings->m_guiVisualizeDirtyRegions = m_previousVisualize;
+    auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    settings->SetBool(CSettings::SETTING_GUIRENDERING_SMARTREDRAW, m_previousSmartRedraw);
+    settings->SetBool(CSettings::SETTING_GUIRENDERING_FRONTTOBACKRENDERING, m_previousFrontToBack);
+    settings->SetInt(CSettings::SETTING_GUIRENDERING_ALGORITHMDIRTYREGIONS, m_previousDirtyRegions);
+    settings->SetBool(CSettings::SETTING_GUIRENDERING_VISUALIZEDIRTYREGIONS, m_previousVisualize);
     CServiceBroker::RegisterAppMessenger(m_previousMessenger);
   }
 
@@ -429,7 +432,8 @@ TEST_P(TestGUIControlGroupMaskD3DWindows, CleanWindowAndOverlappingDialog)
   {
     SCOPED_TRACE(smartRedraw);
     SCOPED_TRACE(bufferAge);
-    CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiSmartRedraw = smartRedraw;
+    CServiceBroker::GetSettingsComponent()->GetSettings()->SetBool(
+        CSettings::SETTING_GUIRENDERING_SMARTREDRAW, smartRedraw);
     m_window->bufferAge = 0;
     Context().SetScissors(SCREEN);
     auto* window = new CMaskWindow<CGUIWindow>(5000);
