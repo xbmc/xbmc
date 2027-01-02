@@ -824,13 +824,23 @@ int CVideoDatabase::AddOrUpdateFile(const std::string& fileAndPath,
   std::string sql;
   try
   {
-    const CDateTime finalDateAdded{DateAddedOf(fileAndPath, fileInfo.m_dateAdded)};
-
     std::string strFileName;
     std::string strPath;
     SplitPath(fileAndPath, strPath, strFileName);
 
-    const int idPath{AddPath(strPath, parentPath, finalDateAdded)};
+    // Existing paths do not use the date when AddPath returns their id. Defer the date lookup
+    // (which can involve remote file I/O) until we actually need to write it.
+    std::optional<CDateTime> finalDateAdded;
+    const auto getFinalDateAdded = [&]() -> const CDateTime&
+    {
+      if (!finalDateAdded)
+        finalDateAdded = DateAddedOf(fileAndPath, fileInfo.m_dateAdded);
+      return *finalDateAdded;
+    };
+
+    int idPath{GetArchiveOrAliasPathId(strPath)};
+    if (idPath < 0)
+      idPath = AddPath(strPath, parentPath, getFinalDateAdded());
     if (idPath < 0)
       return -1;
 
@@ -844,6 +854,15 @@ int CVideoDatabase::AddOrUpdateFile(const std::string& fileAndPath,
                      strFileName.c_str(), idPath);
 
     m_pDS->query(sql);
+    if (m_pDS->num_rows() == 0 && !finalDateAdded)
+    {
+      m_pDS->close();
+      // A file may have been added by another database connection while resolving its date
+      // (which can involve slow remote I/O). Recheck before attempting the insert.
+      getFinalDateAdded();
+      m_pDS->query(sql);
+    }
+
     if (m_pDS->num_rows() > 0)
     {
       const int idFile{m_pDS->fv("idFile").get_asInt()};
@@ -860,7 +879,7 @@ int CVideoDatabase::AddOrUpdateFile(const std::string& fileAndPath,
                              ", "
                              "dateAdded = '%s' "
                              "WHERE idFile = %i",
-                         finalDateAdded.GetAsDBDateTime().c_str(), idFile);
+                         getFinalDateAdded().GetAsDBDateTime().c_str(), idFile);
 
         m_pDS->exec(sql);
       }
@@ -874,7 +893,7 @@ int CVideoDatabase::AddOrUpdateFile(const std::string& fileAndPath,
         "INSERT INTO files (idFile, idPath, strFileName, playCount, lastPlayed, dateAdded) "
         "VALUES(NULL, %i, '%s', " +
             playCount + ", " + lastPlayed + ", '%s')",
-        idPath, strFileName.c_str(), finalDateAdded.GetAsDBDateTime().c_str());
+        idPath, strFileName.c_str(), getFinalDateAdded().GetAsDBDateTime().c_str());
 
     m_pDS->exec(sql);
 
