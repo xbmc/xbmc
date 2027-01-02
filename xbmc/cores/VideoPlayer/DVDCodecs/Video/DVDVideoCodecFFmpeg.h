@@ -41,6 +41,7 @@ public:
   CDVDVideoCodec::VCReturn GetPicture(VideoPicture* pVideoPicture) override;
   const char* GetName() override { return m_name.c_str(); }; // m_name is never changed after open
   unsigned GetConvergeCount() override;
+  bool ReplayPacketsOnReopen() const override { return m_replayOnReopen; }
   unsigned GetAllowedReferences() override;
   bool GetCodecStats(double &pts, int &droppedFrames, int &skippedPics) override;
   void SetCodecControl(int flags) override;
@@ -89,12 +90,16 @@ protected:
   std::string m_name;
   int m_decoderState;
   int m_hwFailedCount = 0;
+  bool m_replayOnReopen = true;
+  // packets taken since a hardware failure closed the keyframe gate, -1 if it didn't
+  int m_keyframeWaitPackets = -1;
   IHardwareDecoder *m_pHardware = nullptr;
   int m_iLastKeyframe = 0;
   double m_dts = DVD_NOPTS_VALUE;
   bool m_started = false;
   bool m_keyframesOnly = false;
   bool m_startedInput = false;
+  bool m_flushPending = false;
   std::vector<AVPixelFormat> m_formats;
   double m_decoderPts = DVD_NOPTS_VALUE;
   int m_skippedDeint = 0;

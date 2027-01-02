@@ -571,6 +571,7 @@ public:
   unsigned GetAllowedReferences() override { return 4; }
 
   CDVDVideoCodec::VCReturn Check(AVCodecContext* avctx) override;
+  bool HasFailed() const override;
   const std::string Name() override { return "vaapi"; }
   void SetCodecControl(int flags) override;
 
@@ -602,7 +603,7 @@ protected:
   , VAAPI_LOST
   , VAAPI_ERROR
   } m_DisplayState;
-  CCriticalSection m_DecoderSection;
+  mutable CCriticalSection m_DecoderSection;
   CEvent m_DisplayEvent;
   int m_ErrorCount;
 

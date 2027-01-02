@@ -1118,6 +1118,12 @@ void CDecoder::DrainPostproc()
   m_vaapiOutput.m_controlPort.SendOutMessage(COutputControlProtocol::DRAIN);
 }
 
+bool CDecoder::HasFailed() const
+{
+  std::unique_lock lock(m_DecoderSection);
+  return m_DisplayState == VAAPI_ERROR;
+}
+
 CDVDVideoCodec::VCReturn CDecoder::Check(AVCodecContext* avctx)
 {
   EDisplayState state;
