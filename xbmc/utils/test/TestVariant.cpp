@@ -99,6 +99,18 @@ TEST(TestVariant, VariantTypeDouble)
   EXPECT_EQ((double)0.1f, b.asDouble());
 }
 
+TEST(TestVariant, AsDoubleFromString)
+{
+  EXPECT_DOUBLE_EQ(3.7, CVariant("3.7").asDouble());
+  EXPECT_DOUBLE_EQ(-1.5, CVariant(" -1.5 ").asDouble());
+  EXPECT_DOUBLE_EQ(2.5, CVariant(L"2.5").asDouble());
+  EXPECT_DOUBLE_EQ(50.0, CVariant("50%").asDouble());
+  EXPECT_DOUBLE_EQ(-1.0, CVariant("Information").asDouble(-1.0));
+  EXPECT_DOUBLE_EQ(-1.0, CVariant("abc").asDouble(-1.0));
+  EXPECT_DOUBLE_EQ(-1.0, CVariant("").asDouble(-1.0));
+  EXPECT_DOUBLE_EQ(-1.0, CVariant(L"").asDouble(-1.0));
+}
+
 TEST(TestVariant, VariantTypeArray)
 {
   std::vector<std::string> strarray;

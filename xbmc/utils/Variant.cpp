@@ -11,6 +11,7 @@
 #include "Variant.h"
 
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -110,14 +111,15 @@ double str2double(std::string_view str, double fallback /* = 0.0 */)
   cStr[copySize] = '\0';
   char* end = nullptr;
   double result = strtod(cStr, &end);
-  if (end == NULL || *end == '\0')
+  // Like str2int64, ignore anything after the number
+  if (end != cStr && std::isfinite(result))
     return result;
 
   // Use this once std::from_char with double is supported on all platform
   //std::string_view tmp = trim(str);
   //double result{};
   //const std::from_chars_result res = std::from_chars(tmp.data(), tmp.data() + tmp.size(), result);
-  //if (res.ec == std::errc() && res.ptr == tmp.data() + tmp.size())
+  //if (res.ec == std::errc() && std::isfinite(result))
   //  return result;
 
   return fallback;
@@ -132,7 +134,7 @@ double str2double(std::wstring_view str, double fallback /* = 0.0 */)
   wcStr[copySize] = '\0';
   wchar_t* end = nullptr;
   double result = wcstod(wcStr, &end);
-  if (end == NULL || *end == '\0')
+  if (end != wcStr && *end == '\0' && std::isfinite(result))
     return result;
 
   return fallback;
@@ -402,12 +404,10 @@ uint32_t CVariant::asUnsignedInteger32(uint32_t fallback) const
 double CVariant::asDouble(double fallback) const
 {
   return std::visit(
-      overloaded{
-          [](double d) { return d; }, [](int64_t i) { return static_cast<double>(i); },
-          [](uint64_t u) { return static_cast<double>(u); },
-          [=](const std::string& s) { return static_cast<double>(str2uint64(s, fallback)); },
-          [=](const std::wstring& ws) { return static_cast<double>(str2uint64(ws, fallback)); },
-          [=](const auto&) { return fallback; }},
+      overloaded{[](double d) { return d; }, [](int64_t i) { return static_cast<double>(i); },
+                 [](uint64_t u) { return static_cast<double>(u); }, [=](const std::string& s)
+                 { return str2double(s, fallback); }, [=](const std::wstring& ws)
+                 { return str2double(ws, fallback); }, [=](const auto&) { return fallback; }},
       m_data);
 }
 
