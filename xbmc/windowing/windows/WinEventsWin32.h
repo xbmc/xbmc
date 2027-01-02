@@ -11,6 +11,9 @@
 #include "input/touch/TouchTypes.h"
 #include "windowing/WinEvents.h"
 
+#include <map>
+#include <vector>
+
 class CGenericTouchSwipeDetector;
 
 class CWinEventsWin32 : public IWinEvents
@@ -28,5 +31,9 @@ private:
   static int m_originalZoomDistance;
   static Pointer m_touchPointer;
   static CGenericTouchSwipeDetector *m_touchSwipeDetector;
+  static RAWINPUTDEVICE m_rawInputDevice;
+  static std::vector<BYTE> m_rawInputBuffer;
+  static std::map<HANDLE, uint32_t> m_rawPressedKeys;
+  static std::map<HANDLE, std::vector<BYTE>> m_rawPreparsedData;
 };
 
