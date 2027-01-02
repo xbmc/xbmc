@@ -408,3 +408,17 @@ TEST(TestGUIFixedListContainer, WheelSelectsItemUnderPointer)
   EXPECT_EQ(container.GetCursorForTest(), 2);
   EXPECT_EQ(container.GetSelectedItemForTest(), 2);
 }
+
+TEST(TestGUIFixedListContainer, CursorRangeEndsAtLastFullyVisibleRow)
+{
+  TestGUIFixedListContainer container(0, 350, 0, 350, 100, 100, 1, 1, 10);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+
+  ASSERT_EQ(container.GetItemsPerPageForTest(), 3);
+
+  EXPECT_TRUE(container.SelectItemFromClickForTest(CPoint(325, 50)));
+  EXPECT_EQ(container.GetSelectedItemForTest(), 3);
+  EXPECT_EQ(container.GetCursorForTest(), 2);
+  EXPECT_EQ(container.GetOffsetForTest(), 1);
+}

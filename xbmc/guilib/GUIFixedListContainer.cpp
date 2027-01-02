@@ -383,7 +383,8 @@ int CGUIFixedListContainer::GetCurrentPage() const
 void CGUIFixedListContainer::GetCursorRange(int &minCursor, int &maxCursor) const
 {
   minCursor = std::max(m_fixedCursor - m_startCursorRange, 0);
-  maxCursor = std::min(m_fixedCursor + m_endCursorRange, m_itemsPerPage);
+  // The cursor stops at the last row that fits completely, before any partly visible row.
+  maxCursor = std::min(m_fixedCursor + m_endCursorRange, std::max(m_itemsPerPage - 1, 0));
 
   if (m_items.empty())
   {
