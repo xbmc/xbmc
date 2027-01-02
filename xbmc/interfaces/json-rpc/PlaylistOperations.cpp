@@ -201,11 +201,11 @@ JSONRPC_STATUS CPlaylistOperations::Clear(const CVariant& parameterObject, CVari
     case PLAYLIST::Id::TYPE_PICTURE:
     {
       CSlideShowDelegator& slideShow = CServiceBroker::GetSlideShowDelegator();
+      slideShow.Reset();
       //! @todo: Stop should be a delegator method to void GUI coupling! Same goes for other player controls.
       CServiceBroker::GetAppMessenger()->PostMsg(
           TMSG_GUI_ACTION, WINDOW_SLIDESHOW, -1,
           TransferToMessenger(std::make_unique<CAction>(ACTION_STOP)));
-      slideShow.Reset();
       break;
     }
     default:

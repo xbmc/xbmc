@@ -40,7 +40,9 @@ public:
                const int maxHeight,
                bool checkMotion,
                bool checkHdr);
-  bool IsLoading() { return m_isLoading; }
+  //! Hands a loaded picture to the slideshow, on the GUI thread
+  void HandOver();
+  bool IsLoading() { return m_isLoading; } //!< until the picture is handed over
   int SlideNumber() const { return m_iSlideNumber; }
   int Pic() const { return m_iPic; }
 
@@ -54,8 +56,15 @@ private:
   bool m_checkMotion = false;
   bool m_checkHdr = false;
 
+  std::unique_ptr<CTexture> m_texture;
+  bool m_isFullSize = false;
+  std::string m_motionClip;
+  std::unique_ptr<CTexture> m_gainMap;
+  KODI::PICTURE::GainMapParams m_gainMapParams;
+
   CEvent m_loadPic;
   std::atomic_bool m_isLoading{false};
+  std::atomic_bool m_isLoaded{false};
 
   CGUIWindowSlideShow* m_pCallback = nullptr;
 };
@@ -137,6 +146,9 @@ private:
                 SortOrder order = SortOrder::ASCENDING,
                 SortAttribute sortAttributes = SortAttributeNone);
   bool PlayVideo();
+  void SetUnplayable(CFileItem& slide);
+  void TakeSlides(); //!< Makes the waiting changes, if on the GUI thread
+  void ClearSlides();
   void VideoStopped();
   bool PlayMotion();
   void EndMotion();
@@ -145,8 +157,6 @@ private:
   std::string GetMotionClip(const CFileItem& item) const;
   void SetHdrOutput(bool hdr);
   bool ShowsHdr() const; //!< Whether this slideshow switches the display to HDR for HDR pictures
-  void ReplacePictures();
-  void ReplacePicturesIfPending();
   CSlideShowPic::DISPLAY_EFFECT GetDisplayEffect(int iSlideNumber) const;
   void RenderPause();
   void RenderErrorMessage();
@@ -192,14 +202,16 @@ private:
   bool m_hdrEntered = false; //!< An HDR picture has been shown in this slideshow
   //! Reset() has replaced the slideshow since its HDR state was set
   std::atomic_bool m_hdrStale{false};
-  //! Reset() ran on another thread and left replacing the pictures to the GUI thread
-  std::atomic_bool m_replacePictures{false};
   bool m_reloadAsSRGB[2]{false, false}; //!< slot is loading again as sRGB after leaving HDR
   std::unique_ptr<CTexture> m_sRGBTexture[2]; //!< loaded sRGB copy, swapped in by Process()
   int m_sRGBReloadSlide[2]{-1, -1}; //!< slide each slot last tried to load again as sRGB
   std::string m_picturePath[2]; //!< file each slot's picture is from, as a shuffle moves the slides
 
-  std::vector<CFileItemPtr> m_slides;
+  //! Held to change the slides and pictures, and to read them off the GUI thread
+  mutable CCriticalSection m_slidesSection;
+  std::vector<CFileItemPtr> m_slides; //!< changes on the GUI thread only
+  bool m_clearSlides{false}; //!< Reset() is waiting for TakeSlides()
+  std::vector<CFileItemPtr> m_addedSlides; //!< slides waiting for TakeSlides()
 
   std::unique_ptr<CSlideShowPic> m_Image[2];
 

@@ -35,6 +35,7 @@
 #include "messaging/ApplicationMessenger.h"
 #include "pictures/GUIViewStatePictures.h"
 #include "pictures/MotionPhoto.h"
+#include "pictures/PictureInfoTag.h"
 #include "pictures/PictureThumbLoader.h"
 #include "pictures/SlideShowDelegator.h"
 #include "pictures/UltraHdr.h"
@@ -54,6 +55,7 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
+#include "video/VideoInfoTag.h"
 #include "windowing/WinSystem.h"
 
 #include <algorithm>
@@ -145,7 +147,6 @@ void CBackgroundPicLoader::Process()
 
         totalTime += duration;
         count++;
-        // tell our parent
         bool bFullSize = false;
         if (texture)
         {
@@ -161,9 +162,12 @@ void CBackgroundPicLoader::Process()
               bFullSize = true;
           }
         }
-        m_pCallback->OnLoadPic(m_iPic, m_iSlideNumber, m_strFileName, std::move(texture), bFullSize,
-                               motionClip, std::move(gainMapTexture), gainMap.params);
-        m_isLoading = false;
+        m_texture = std::move(texture);
+        m_isFullSize = bFullSize;
+        m_motionClip = std::move(motionClip);
+        m_gainMap = std::move(gainMapTexture);
+        m_gainMapParams = gainMap.params;
+        m_isLoaded = true;
         // with smart redraw, Process() only runs while the window is dirty
         m_pCallback->MarkDirtyRegion();
       }
@@ -172,6 +176,16 @@ void CBackgroundPicLoader::Process()
   if (count > 0)
     CLog::Log(LOGDEBUG, "Time for loading {} images: {} ms, average {} ms", count,
               totalTime.count(), totalTime.count() / count);
+}
+
+void CBackgroundPicLoader::HandOver()
+{
+  if (!m_isLoaded.exchange(false))
+    return;
+
+  m_pCallback->OnLoadPic(m_iPic, m_iSlideNumber, m_strFileName, std::move(m_texture), m_isFullSize,
+                         m_motionClip, std::move(m_gainMap), m_gainMapParams);
+  m_isLoading = false;
 }
 
 void CBackgroundPicLoader::LoadPic(int iPic,
@@ -271,11 +285,42 @@ void CGUIWindowSlideShow::AnnounceShuffled()
 
 bool CGUIWindowSlideShow::IsPlaying() const
 {
+  std::unique_lock lock(m_slidesSection);
   return m_Image[m_iCurrentPic]->IsLoaded();
 }
 
 void CGUIWindowSlideShow::Reset()
 {
+  {
+    std::unique_lock lock(m_slidesSection);
+    m_clearSlides = true;
+    m_addedSlides.clear();
+  }
+  AnnouncePlaylistClear();
+  TakeSlides();
+}
+
+void CGUIWindowSlideShow::TakeSlides()
+{
+  if (!CServiceBroker::GetAppMessenger()->IsProcessThread())
+    return;
+
+  std::unique_lock lock(m_slidesSection);
+  if (m_clearSlides)
+  {
+    lock.unlock();
+    ClearSlides();
+    lock.lock();
+    m_clearSlides = false;
+  }
+  m_slides.insert(m_slides.end(), m_addedSlides.begin(), m_addedSlides.end());
+  m_addedSlides.clear();
+}
+
+void CGUIWindowSlideShow::ClearSlides()
+{
+  if (m_pBackgroundLoader)
+    m_pBackgroundLoader->HandOver();
   CloseMotionClip();
   m_bSlideShow = false;
   m_bShuffled = false;
@@ -303,11 +348,11 @@ void CGUIWindowSlideShow::Reset()
     m_Image[1]->Close();
   }
 
-  // The pictures can own GL resources, so only the GUI thread destroys them
-  if (!m_Image[0] || CServiceBroker::GetAppMessenger()->IsProcessThread())
-    ReplacePictures();
-  else
-    m_replacePictures = true;
+  {
+    std::unique_lock lock(m_slidesSection);
+    m_Image[0] = CSlideShowPic::CreateSlideShowPicture();
+    m_Image[1] = CSlideShowPic::CreateSlideShowPicture();
+  }
 
   m_fRotate = 0.0f;
   m_fInitialRotate = 0.0f;
@@ -319,25 +364,12 @@ void CGUIWindowSlideShow::Reset()
   m_iCurrentPic = 0;
   m_iDirection = 1;
   m_iLastFailedNextSlide = -1;
-  m_slides.clear();
-  AnnouncePlaylistClear();
-  // Reset() can run on another thread, so Process() switches the display
+  {
+    std::unique_lock lock(m_slidesSection);
+    m_slides.clear();
+  }
   m_hdrStale = true;
   m_Resolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution();
-}
-
-void CGUIWindowSlideShow::ReplacePictures()
-{
-  m_replacePictures = false;
-  m_Image[0] = CSlideShowPic::CreateSlideShowPicture();
-  m_Image[1] = CSlideShowPic::CreateSlideShowPicture();
-}
-
-void CGUIWindowSlideShow::ReplacePicturesIfPending()
-{
-  // The background loader fills the pictures from its own thread
-  if (m_replacePictures && !(m_pBackgroundLoader && m_pBackgroundLoader->IsLoading()))
-    ReplacePictures();
 }
 
 void CGUIWindowSlideShow::OnDeinitWindow(int nextWindowID)
@@ -366,7 +398,10 @@ void CGUIWindowSlideShow::OnDeinitWindow(int nextWindowID)
       // sleep until the loader finishes loading the current pic
       CLog::Log(LOGDEBUG,"Waiting for BackgroundLoader thread to close");
       while (m_pBackgroundLoader->IsLoading())
+      {
         KODI::TIME::Sleep(10ms);
+        m_pBackgroundLoader->HandOver();
+      }
       // stop the thread
       CLog::Log(LOGDEBUG,"Stopping BackgroundLoader thread");
       m_pBackgroundLoader->StopThread();
@@ -410,9 +445,13 @@ void CGUIWindowSlideShow::Add(const CFileItem *picture)
       // then it is a picture and force tag generation
       item->GetPictureInfoTag();
   }
-  AnnouncePlaylistAdd(item, m_slides.size());
+  AnnouncePlaylistAdd(item, NumSlides());
 
-  m_slides.emplace_back(std::move(item));
+  {
+    std::unique_lock lock(m_slidesSection);
+    m_addedSlides.emplace_back(std::move(item));
+  }
+  TakeSlides();
 }
 
 void CGUIWindowSlideShow::ShowNext()
@@ -443,6 +482,10 @@ void CGUIWindowSlideShow::ShowPrevious()
 
 void CGUIWindowSlideShow::Select(const std::string& strPicture)
 {
+  TakeSlides();
+  // only a picture that is still loading holds up the selected one
+  if (m_pBackgroundLoader)
+    m_pBackgroundLoader->HandOver();
   for (size_t i = 0; i < m_slides.size(); ++i)
   {
     const CFileItemPtr item = m_slides.at(i);
@@ -468,12 +511,19 @@ void CGUIWindowSlideShow::Select(const std::string& strPicture)
 
 void CGUIWindowSlideShow::GetSlideShowContents(CFileItemList &list)
 {
-  for (size_t index = 0; index < m_slides.size(); index++)
-    list.Add(std::make_shared<CFileItem>(*m_slides.at(index)));
+  std::unique_lock lock(m_slidesSection);
+  if (!m_clearSlides)
+  {
+    for (const auto& slide : m_slides)
+      list.Add(std::make_shared<CFileItem>(*slide));
+  }
+  for (const auto& slide : m_addedSlides)
+    list.Add(std::make_shared<CFileItem>(*slide));
 }
 
 std::shared_ptr<const CFileItem> CGUIWindowSlideShow::GetCurrentSlide()
 {
+  std::unique_lock lock(m_slidesSection);
   if (m_iCurrentSlide >= 0 && m_iCurrentSlide < static_cast<int>(m_slides.size()))
     return m_slides.at(m_iCurrentSlide);
   return CFileItemPtr();
@@ -486,6 +536,7 @@ bool CGUIWindowSlideShow::InSlideShow() const
 
 void CGUIWindowSlideShow::StartSlideShow()
 {
+  TakeSlides();
   m_bSlideShow = true;
   m_iDirection = 1;
   if (!m_slides.empty())
@@ -522,7 +573,9 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     m_showHdr = ShowsHdr();
     m_sRGBReloadSlide[0] = m_sRGBReloadSlide[1] = -1;
   }
-  ReplacePicturesIfPending();
+  TakeSlides();
+  if (m_pBackgroundLoader)
+    m_pBackgroundLoader->HandOver();
   int iSlides = m_slides.size();
   if (!iSlides)
     return;
@@ -598,7 +651,7 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
         {
           // try next if we are in slideshow
           CLog::Log(LOGINFO, "set image {} unplayable", m_slides.at(m_iCurrentSlide)->GetPath());
-          m_slides.at(m_iCurrentSlide)->SetProperty("unplayable", true);
+          SetUnplayable(*m_slides.at(m_iCurrentSlide));
         }
         if (m_bLoadNextPic || (bSlideShow && !m_bPause && !IsVideo(*m_slides.at(m_iCurrentSlide))))
         {
@@ -618,7 +671,7 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
       if (!IsVideo(*m_slides.at(m_iNextSlide)))
       {
         CLog::Log(LOGINFO, "set image {} unplayable", m_slides.at(m_iNextSlide)->GetPath());
-        m_slides.at(m_iNextSlide)->SetProperty("unplayable", true);
+        SetUnplayable(*m_slides.at(m_iNextSlide));
         // change to next item, wait loading.
         m_iNextSlide = GetNextSlide();
       }
@@ -645,7 +698,6 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     return;
   }
 
-  // swapped here, as freeing the old texture on the loader's thread can deadlock
   if (!m_pBackgroundLoader->IsLoading())
   {
     for (const int pic : {0, 1})
@@ -906,10 +958,29 @@ void CGUIWindowSlideShow::Process(unsigned int currentTime, CDirtyRegionList &re
     // The clip would take the player from any music playing, and the music wouldn't come back
     if (!appPlayer || !appPlayer->IsPlayingAudio())
       PlayMotion();
+    // The slides can be cleared while the clip is opened
+    if (m_slides.empty())
+      return;
   }
 
   if (m_Image[m_iCurrentPic]->IsLoaded())
-    CServiceBroker::GetGUI()->GetInfoManager().GetInfoProviders().GetPicturesInfoProvider().SetCurrentSlide(m_slides.at(m_iCurrentSlide).get());
+  {
+    auto& picturesInfo{
+        CServiceBroker::GetGUI()->GetInfoManager().GetInfoProviders().GetPicturesInfoProvider()};
+    CFileItem& slide{*m_slides.at(m_iCurrentSlide)};
+    const CFileItem* const current{picturesInfo.GetCurrentSlide()};
+    if (!current || current->GetPath() != slide.GetPath())
+    {
+      // Loads the tag, so into a copy: other threads can be reading the slide
+      CFileItem loaded{slide};
+      picturesInfo.SetCurrentSlide(&loaded);
+      if (loaded.HasPictureInfoTag())
+      {
+        std::unique_lock lock(m_slidesSection);
+        *slide.GetPictureInfoTag() = *loaded.GetPictureInfoTag();
+      }
+    }
+  }
 
   RenderPause();
   // Single-plane mode (video drawn into the GUI back buffer during the
@@ -1096,6 +1167,7 @@ EVENT_RESULT CGUIWindowSlideShow::OnMouseEvent(const CPoint& point, const MOUSE:
 
 bool CGUIWindowSlideShow::OnAction(const CAction &action)
 {
+  TakeSlides();
   switch (action.GetID())
   {
   case ACTION_SHOW_INFO:
@@ -1291,10 +1363,12 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
       else
         m_Resolution = CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution();
 
+      TakeSlides();
       m_showHdr = ShowsHdr();
       m_hdrEntered = false;
       m_hdrStale = false;
-      ReplacePicturesIfPending();
+      if (m_pBackgroundLoader)
+        m_pBackgroundLoader->HandOver();
       m_reloadAsSRGB[0] = m_reloadAsSRGB[1] = false;
       m_sRGBReloadSlide[0] = m_sRGBReloadSlide[1] = -1;
 
@@ -1435,7 +1509,7 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
           }
           // Skip it like a picture that won't load. m_iVideoSlide stays set, so it isn't retried.
           CLog::Log(LOGINFO, "set video {} unplayable", m_slides.at(m_iVideoSlide)->GetPath());
-          m_slides.at(m_iVideoSlide)->SetProperty("unplayable", true);
+          SetUnplayable(*m_slides.at(m_iVideoSlide));
           m_bPlayingVideo = false;
           MarkDirtyRegion();
         }
@@ -1554,13 +1628,19 @@ bool CGUIWindowSlideShow::PlayVideo()
   else
   {
     CLog::Log(LOGINFO, "set video {} unplayable", item->GetPath());
-    item->SetProperty("unplayable", true);
+    SetUnplayable(*item);
     MarkDirtyRegion();
   }
   // m_iVideoSlide stays set, so the video isn't retried while it's showing
   if (isLatest && !m_bPlayingMotion)
     m_bPlayingVideo = false;
   return false;
+}
+
+void CGUIWindowSlideShow::SetUnplayable(CFileItem& slide)
+{
+  std::unique_lock lock(m_slidesSection);
+  slide.SetProperty("unplayable", true);
 }
 
 void CGUIWindowSlideShow::VideoStopped()
@@ -1783,9 +1863,13 @@ void CGUIWindowSlideShow::OnLoadPic(int iPic,
 
 void CGUIWindowSlideShow::Shuffle()
 {
+  TakeSlides();
   const auto shown{GetCurrentSlide()};
   const bool isVideoShown{m_iVideoSlide == m_iCurrentSlide};
-  KODI::UTILS::RandomShuffle(m_slides.begin(), m_slides.end());
+  {
+    std::unique_lock lock(m_slidesSection);
+    KODI::UTILS::RandomShuffle(m_slides.begin(), m_slides.end());
+  }
   m_iCurrentSlide = 0;
   m_iNextSlide = GetNextSlide();
   // A video still shown plays on, or stays stopped. One that was stopped can have made way for
@@ -1801,12 +1885,14 @@ void CGUIWindowSlideShow::Shuffle()
 
 int CGUIWindowSlideShow::NumSlides() const
 {
-  return m_slides.size();
+  std::unique_lock lock(m_slidesSection);
+  return (m_clearSlides ? 0 : m_slides.size()) + m_addedSlides.size();
 }
 
 int CGUIWindowSlideShow::CurrentSlide() const
 {
-  return m_iCurrentSlide + 1;
+  std::unique_lock lock(m_slidesSection);
+  return (m_clearSlides ? 0 : m_iCurrentSlide) + 1;
 }
 
 void CGUIWindowSlideShow::AddFromPath(const std::string &strPath,
@@ -1839,6 +1925,7 @@ void CGUIWindowSlideShow::RunSlideShow(const std::string& strPath,
                                        SortAttribute sortAttributes /* = SortAttributeNone */,
                                        const std::string& strExtensions)
 {
+  TakeSlides();
   // stop any video
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPlayer = components.GetComponent<CApplicationPlayer>();
@@ -1857,7 +1944,7 @@ void CGUIWindowSlideShow::RunSlideShow(const std::string& strPath,
 
   AddFromPath(strPath, bRecursive, method, order, sortAttributes, strExtensions);
 
-  if (!NumSlides())
+  if (m_slides.empty())
     return;
 
   // mutually exclusive options
@@ -1942,11 +2029,18 @@ std::string CGUIWindowSlideShow::GetPicturePath(CFileItem *item)
     picturePath = item->GetArt(ART::TYPE::THUMB);
     if (picturePath.empty() && !item->HasProperty("nothumb"))
     {
+      // Into a copy, as other threads can be reading the slide
+      CFileItem loaded{*item};
       CPictureThumbLoader thumbLoader;
-      thumbLoader.LoadItem(item);
-      picturePath = item->GetArt(ART::TYPE::THUMB);
+      thumbLoader.LoadItem(&loaded);
+      picturePath = loaded.GetArt(ART::TYPE::THUMB);
       if (picturePath.empty())
-        item->SetProperty("nothumb", true);
+        loaded.SetProperty("nothumb", true);
+      std::unique_lock lock(m_slidesSection);
+      item->SetArt(loaded.GetArt());
+      item->AppendProperties(loaded);
+      if (loaded.HasVideoInfoTag())
+        *item->GetVideoInfoTag() = *loaded.GetVideoInfoTag();
     }
   }
   return picturePath;
@@ -1969,7 +2063,10 @@ void CGUIWindowSlideShow::RunSlideShow(const std::vector<std::string>& paths, in
     dialog->m_iDirection = 1;
     dialog->m_iCurrentSlide = start;
     dialog->m_iNextSlide = (start + 1) % items.size();
-    dialog->m_slides = std::move(items);
+    {
+      std::unique_lock lock(dialog->m_slidesSection);
+      dialog->m_slides = std::move(items);
+    }
     dialog->Open();
   }
 }
