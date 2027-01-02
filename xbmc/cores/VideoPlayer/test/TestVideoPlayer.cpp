@@ -166,6 +166,16 @@ public:
     return std::chrono::milliseconds{std::lround(DVD_TIME_TO_MSEC(m_CurrentVideo.startpts))};
   }
 
+  //! Rewinds, and then plays on at normal speed
+  void InvokeRewind()
+  {
+    m_messenger.Init();
+    for (const int speed : {-2 * DVD_PLAYSPEED_NORMAL, DVD_PLAYSPEED_NORMAL})
+      m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(
+          CDVDMsgPlayerSetSpeed::SpeedParams{speed, false}));
+    HandleMessages();
+  }
+
   static CVideoPlayer::SpeedChangeNotifications InvokeGetSpeedChangeNotifications(int previousSpeed,
                                                                                   int newSpeed,
                                                                                   bool isTempo)
@@ -784,6 +794,12 @@ TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
   EXPECT_EQ(130s, player.InvokeSceneSeek(130s));
   EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(129900ms, 0ms, false, 160s));
   EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(110s, 0ms, false, 160s));
+
+  // After a rewind the break still plays, but playing through the cut skips both again. Rewinding
+  // over a cut of a second or less queues no seek.
+  player.InvokeRewind();
+  EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(140s, 0ms, false, 160s));
+  EXPECT_EQ(160s, player.InvokeCheckAutoSceneSkip(110100ms, 0ms, false, 160s));
 
   // After a seek to before the cut, playing through it skips the cut and the break again.
   EXPECT_EQ(std::nullopt, player.InvokeSceneSeek(105s));

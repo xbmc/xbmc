@@ -3830,6 +3830,10 @@ void CVideoPlayer::HandleMessages()
       const auto msg = std::static_pointer_cast<CDVDMsgPlayerSetSpeed>(pMsg);
       const int speed = msg->GetSpeed();
 
+      // A rewind can lead back to before the cut, which is then skipped with the break again.
+      if (speed < DVD_PLAYSPEED_PAUSE)
+        m_seekedIntoCommBreak = false;
+
       // correct our current clock, as it would start going wrong otherwise
       if (m_State.timestamp > 0)
       {
