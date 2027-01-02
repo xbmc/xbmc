@@ -246,8 +246,10 @@ void CVideoInfoScannerExtras::AddVideoExtras(int dbId, const std::string& path)
             CLog::Log(LOGDEBUG, "VideoInfoScanner: Added video {} {}", kind,
                       CURL::GetRedacted(item->GetPath()));
             const CBookmark& resume{item->GetVideoInfoTag()->GetResumePoint()};
-            if (resume.IsSet())
+            if (resume.IsPartWay())
               m_database.AddBookMarkToFile(item->GetPath(), resume, CBookmark::RESUME);
+            else if (resume.IsSet())
+              m_database.ClearBookMarksOfFile(item->GetPath(), CBookmark::RESUME);
           }
           else
           {
@@ -568,8 +570,10 @@ bool CVideoInfoScannerExtras::AddNfoDiscExtras(const std::string& disc,
     }
 
     CLog::LogF(LOGDEBUG, "Added {} '{}' ({}) from its nfo", kind, title, CURL::GetRedacted(path));
-    if (assetTag.GetResumePoint().IsSet())
+    if (assetTag.GetResumePoint().IsPartWay())
       m_database.AddBookMarkToFile(path, assetTag.GetResumePoint(), CBookmark::RESUME);
+    else if (assetTag.GetResumePoint().IsSet())
+      m_database.ClearBookMarksOfFile(path, CBookmark::RESUME);
   }
   return !entries.empty();
 }
