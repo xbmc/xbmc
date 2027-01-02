@@ -13,6 +13,7 @@
 #include "guilib/GUIMessageIDs.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "input/mouse/MouseEvent.h"
 
 #include <gtest/gtest.h>
 
@@ -128,6 +129,11 @@ public:
     SetCursor(cursor);
     SetOffset(offset);
     m_scroller.SetValue(scrollValue);
+  }
+
+  EVENT_RESULT OnMouseEventForTest(const CPoint& point, const KODI::MOUSE::CMouseEvent& event)
+  {
+    return OnMouseEvent(point, event);
   }
 
 private:
@@ -381,4 +387,24 @@ TEST(TestGUIFixedListContainer, ClickSelectsItemDrawnWhileScrollingUp)
   EXPECT_EQ(container.GetSelectedItemForTest(), 3);
   EXPECT_EQ(container.GetCursorForTest(), 1);
   EXPECT_EQ(container.GetOffsetForTest(), 2);
+}
+
+TEST(TestGUIFixedListContainer, WheelSelectsItemUnderPointer)
+{
+  TestGUIFixedListContainer container(0, 400, 0, 400, 100, 100, 1, 1, 1);
+  container.AddItems(20);
+  container.PrepareForSelectionForTest();
+
+  const CPoint point(250, 50);
+  EXPECT_EQ(container.OnMouseEventForTest(point, KODI::MOUSE::CMouseEvent(ACTION_MOUSE_WHEEL_DOWN)),
+            EVENT_RESULT_HANDLED);
+  EXPECT_EQ(container.GetOffsetForTest(), 1);
+  EXPECT_EQ(container.GetCursorForTest(), 2);
+  EXPECT_EQ(container.GetSelectedItemForTest(), 3);
+
+  EXPECT_EQ(container.OnMouseEventForTest(point, KODI::MOUSE::CMouseEvent(ACTION_MOUSE_WHEEL_UP)),
+            EVENT_RESULT_HANDLED);
+  EXPECT_EQ(container.GetOffsetForTest(), 0);
+  EXPECT_EQ(container.GetCursorForTest(), 2);
+  EXPECT_EQ(container.GetSelectedItemForTest(), 2);
 }
