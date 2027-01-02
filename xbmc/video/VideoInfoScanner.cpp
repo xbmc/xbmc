@@ -1855,7 +1855,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
       // Refreshing the recorded playlists gives the durations, and so the stack times, that the
       // nfo does not hold. A part the nfo records no playlist for stays the disc.
-      if (URIUtils::IsStack(item.GetDynPath()) && ApplyStackParts(&item, loader->GetStackParts()))
+      // A movie refreshed in place stays on its file.
+      if (m_movieInPlace < 0 && URIUtils::IsStack(item.GetDynPath()) &&
+          ApplyStackParts(&item, loader->GetStackParts()))
         ResolveBlurayStack(&item, false);
 
       CVideoInfoTag* tag{item.GetVideoInfoTag()};
@@ -2656,9 +2658,16 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                                                       : DIR_FLAG_DEFAULTS};
       if (!movieDetails.HasStreamDetails())
       {
+        // A stack is only refreshed in place while one of its discs isn't there, and would be given
+        // the length of its first part
+        if (m_movieInPlace > 0 && URIUtils::IsStack(path))
+        {
+          CLog::LogF(LOGDEBUG, "Filestream details of stack {} left as they are",
+                     CURL::GetRedacted(path));
+        }
         // The episodes of a file are added one after the other, and the file is probed for the
         // first of them only: each still has its own external subtitles.
-        if (m_lastProbed && m_lastProbed->first == path)
+        else if (m_lastProbed && m_lastProbed->first == path)
         {
           CDVDFileInfo::AddExternalSubtitles(*pItem, m_lastProbed->second, listingFlags);
           CLog::LogF(LOGDEBUG, "Filestream details of video file {} already extracted",
@@ -2922,12 +2931,19 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     if (!pItem->IsFolder())
     {
+      CVideoInfoTag watched;
+      if (m_keepWatched)
+        m_database.GetFileInfo(path, watched);
+
       if ((libraryImport || m_advancedSettings->m_bVideoLibraryImportWatchedState) &&
-          (movieDetails.IsPlayCountSet() || movieDetails.m_lastPlayed.IsValid()))
-        m_database.SetPlayCount(*pItem, movieDetails.GetPlayCount(), movieDetails.m_lastPlayed);
+          (movieDetails.IsPlayCountSet() || movieDetails.m_lastPlayed.IsValid()) &&
+          watched.GetPlayCount() <= 0)
+        m_database.SetPlayCount(*pItem, movieDetails.GetPlayCount(),
+                                watched.m_lastPlayed.IsValid() ? watched.m_lastPlayed
+                                                               : movieDetails.m_lastPlayed);
 
       if ((libraryImport || m_advancedSettings->m_bVideoLibraryImportResumePoint) &&
-          movieDetails.GetResumePoint().IsSet())
+          movieDetails.GetResumePoint().IsSet() && !watched.GetResumePoint().IsSet())
         m_database.AddBookMarkToFile(path, movieDetails.GetResumePoint(), CBookmark::RESUME);
     }
 
