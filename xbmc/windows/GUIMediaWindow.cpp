@@ -392,6 +392,8 @@ bool CGUIMediaWindow::OnMessage(CGUIMessage& message)
         {
           if (message.GetParam2()) // param2 is used for resetting the history
             SetHistoryForPath(message.GetStringParam());
+          else if (m_canFilterAdvanced)
+            m_history.UpdateCurrentFilterPath(m_vecItems->GetPath(), m_strFilterPath);
 
           CFileItemList list(message.GetStringParam());
           list.RemoveDiscCache(GetID());
@@ -1202,22 +1204,16 @@ bool CGUIMediaWindow::OnClick(int iItem, const std::string &player)
     if (!items.AlwaysCache())
       items.RemoveDiscCache(GetID());
 
-    // if we have a filtered list, we need to add the filtered
-    // path to be able to come back to the filtered view
-    std::string strCurrentDirectory = m_vecItems->GetPath();
-    if (m_canFilterAdvanced && !m_filter->IsEmpty() &&
-        !URIUtils::PathEquals(m_strFilterPath, strCurrentDirectory))
-    {
-      m_history.RemoveParentPath();
-      m_history.AddPath(strCurrentDirectory, m_strFilterPath);
-    }
-
     if (m_vecItemsUpdating)
     {
       CLog::Log(LOGWARNING, "CGUIMediaWindow::OnClick - updating in progress");
       return true;
     }
     CUpdateGuard ug(m_vecItemsUpdating);
+
+    // Keep the current view in history, including when its filter was cleared.
+    if (m_canFilterAdvanced)
+      m_history.UpdateCurrentFilterPath(m_vecItems->GetPath(), m_strFilterPath);
 
     CFileItem directory(*pItem);
     if (!Update(directory.GetPath()))
