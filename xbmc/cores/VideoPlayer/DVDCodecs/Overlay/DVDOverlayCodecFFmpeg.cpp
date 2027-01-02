@@ -314,6 +314,11 @@ std::shared_ptr<CDVDOverlay> CDVDOverlayCodecFFmpeg::GetOverlay()
     overlay->source_width = m_width;
     overlay->source_height = m_height;
 
+    // DVB not marked: that path also carries broadcast logos and graphics
+    const AVCodecID codecId = m_pCodecContext->codec_id;
+    overlay->SetBitmapSubtitle(codecId == AV_CODEC_ID_HDMV_PGS_SUBTITLE ||
+                               codecId == AV_CODEC_ID_DVD_SUBTITLE);
+
     const std::size_t pixelCount = static_cast<std::size_t>(rect.w) * rect.h;
     const uint8_t* source = rect.data[0];
     if (rect.linesize[0] == rect.w)
