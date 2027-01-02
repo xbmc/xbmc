@@ -208,7 +208,7 @@ CRendererBase::~CRendererBase()
       DX::Windowing()->SetHdrColorSpace(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
   }
 
-  Flush(false);
+  CRendererBase::Flush(false);
 }
 
 CRenderInfo CRendererBase::GetRenderInfo()
