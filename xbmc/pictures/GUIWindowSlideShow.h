@@ -111,6 +111,7 @@ public:
   void Render() override;
   void RenderEx() override;
   bool WantsRenderEx() const override { return m_hdrOutput; }
+  bool HidesWindowsBelow() const override { return !m_slides.empty() && !IsShowingVideo(); }
   void Process(unsigned int currentTime, CDirtyRegionList& regions) override;
   void OnDeinitWindow(int nextWindowID) override;
 
