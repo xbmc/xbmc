@@ -87,7 +87,6 @@ public:
 
   void OnSettingAction(const std::shared_ptr<const CSetting>& setting) override;
 
-  bool bMasterUser;
   int iMasterLockRetriesLeft;
 
 private:

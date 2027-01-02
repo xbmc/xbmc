@@ -10,7 +10,6 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
-#include "GUIPassword.h"
 #include "ServiceBroker.h"
 #include "addons/AddonManager.h"
 #include "addons/addoninfo/AddonType.h"
@@ -610,7 +609,7 @@ bool CSystemGUIInfo::GetBool(bool& value,
                       ->GetProfileManager()
                       ->GetMasterProfile()
                       .getLockMode() != LockMode::EVERYONE &&
-              g_passwordManager.bMasterUser;
+              CServiceBroker::GetSettingsComponent()->GetProfileManager()->IsMasterMode();
       return true;
     case SYSTEM_ISFULLSCREEN:
       value = CServiceBroker::GetWinSystem()->IsFullScreen();

@@ -11,6 +11,7 @@
 #include "FileItemList.h"
 #include "MediaSource.h"
 #include "ServiceBroker.h"
+#include "URL.h"
 #include "dialogs/GUIDialogYesNo.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
@@ -31,6 +32,7 @@
 #include "video/VideoInfoTag.h"
 #include "video/VideoManagerTypes.h"
 #include "video/dialogs/GUIDialogVideoInfo.h"
+#include "video/windows/GUIWindowVideoNav.h"
 
 #include <filesystem>
 #include <memory>
@@ -358,4 +360,71 @@ TEST_F(TestDeleteVideoItem, DeletesTheFolderOfATvShow)
 
   EXPECT_FALSE(XFILE::CDirectory::Exists(m_folder, false));
   EXPECT_TRUE(XFILE::CFile::Exists(m_other, false));
+}
+
+namespace
+{
+class CTestVideoNav : public CGUIWindowVideoNav
+{
+public:
+  CTestVideoNav() { m_vecItems->SetPath("videodb://movies/sets/"); }
+  void Delete(const std::shared_ptr<CFileItem>& item) { OnDeleteItem(item); }
+};
+} // namespace
+
+TEST_F(TestDeleteVideoItem, DeletingASetRemovesAFlattenedMovieWithItsVersions)
+{
+  const CScopedSetting flatten{CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS, true};
+  AddMovie(File(m_folder, "Film.mkv"));
+  CFileItem version{File(m_folder, "Cut.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(
+      VideoDbContentType::MOVIES, m_idMovie,
+      m_db.AddVideoVersionType("Cut", VideoAssetTypeOwner::USER, VideoAssetType::VERSION),
+      VideoAssetType::VERSION, version));
+  const int idSet{m_db.AddSet("Set")};
+  m_db.SetMovieSet(m_idMovie, idSet);
+
+  const std::string path{"videodb://movies/sets/" + std::to_string(idSet) + "/"};
+  CFileItemList before;
+  ASSERT_TRUE(XFILE::CDirectory::GetDirectory(path, before, "", XFILE::DIR_FLAG_BYPASS_CACHE));
+  EXPECT_EQ(2, before.Size());
+
+  // A refusal is shown in a dialog, which another thread would wait for
+  CServiceBroker::GetAppMessenger()->SetGUIThread(std::this_thread::get_id());
+  CTestVideoNav window;
+  const auto set{std::make_shared<CFileItem>(path, true)};
+  window.Delete(set);
+  CServiceBroker::GetAppMessenger()->SetGUIThread({});
+
+  EXPECT_EQ(nullptr, ListedMovie());
+}
+
+TEST_F(TestDeleteVideoItem, DeletingAFilteredSetRemovesAMovieListedByAnotherVersion)
+{
+  const CScopedSetting flatten{CSettings::SETTING_VIDEOLIBRARY_FLATTENVERSIONS, true};
+  AddMovie(File(m_folder, "Film.mkv"));
+  CFileItem version{File(m_folder, "Cut.mkv"), false};
+  ASSERT_TRUE(m_db.AddVideoAsset(
+      VideoDbContentType::MOVIES, m_idMovie,
+      m_db.AddVideoVersionType("Cut", VideoAssetTypeOwner::USER, VideoAssetType::VERSION),
+      VideoAssetType::VERSION, version));
+  const int idSet{m_db.AddSet("Set")};
+  m_db.SetMovieSet(m_idMovie, idSet);
+
+  // Lists the version that isn't the default one only
+  const std::string path{
+      "videodb://movies/sets/" + std::to_string(idSet) + "/?xsp=" +
+      CURL::Encode(R"({"type":"movies","rules":{"and":[{"field":"filename","operator":"is",)"
+                   R"("value":["Cut.mkv"]}]}})")};
+  CFileItemList before;
+  ASSERT_TRUE(XFILE::CDirectory::GetDirectory(path, before, "", XFILE::DIR_FLAG_BYPASS_CACHE));
+  ASSERT_EQ(1, before.Size());
+  ASSERT_FALSE(before[0]->GetVideoInfoTag()->IsDefaultVideoVersion());
+
+  CServiceBroker::GetAppMessenger()->SetGUIThread(std::this_thread::get_id());
+  CTestVideoNav window;
+  window.Delete(std::make_shared<CFileItem>(path, true));
+  CServiceBroker::GetAppMessenger()->SetGUIThread({});
+
+  EXPECT_EQ(nullptr, ListedMovie());
 }

@@ -18,6 +18,7 @@
 #include "addons/Scraper.h"
 #include "addons/addoninfo/AddonInfo.h"
 #include "imagefiles/ImageFileURL.h"
+#include "media/ItemCapabilities.h"
 #include "messaging/ApplicationMessenger.h"
 #include "utils/ArtTypes.h"
 #include "utils/ItemProperties.h"
@@ -642,6 +643,9 @@ JSONRPC_STATUS CVideoLibrary::SetMovieDetails(const CVariant& parameterObject, C
       infos.m_iDbId <= 0)
     return NotFound;
 
+  if (!CJSONRPCUtils::AllowsChanges(CFileItem{infos}, parameterObject, {"movieid"}))
+    return FailedToExecute;
+
   // get artwork
   KODI::ART::Artwork artwork;
   videodatabase.GetArtForItem(infos.m_iDbId, infos.m_type, artwork);
@@ -691,6 +695,9 @@ JSONRPC_STATUS CVideoLibrary::SetMovieSetDetails(const CVariant& parameterObject
     return NotFound;
   }
 
+  if (!CJSONRPCUtils::AllowsChanges(CFileItem{infos}, parameterObject, {"setid"}))
+    return FailedToExecute;
+
   // get artwork
   KODI::ART::Artwork artwork;
   videodatabase.GetArtForItem(infos.m_iDbId, infos.m_type, artwork);
@@ -721,6 +728,9 @@ JSONRPC_STATUS CVideoLibrary::SetTVShowDetails(const CVariant& parameterObject, 
   CFileItem showItem;
   if (!videodatabase.GetTvShowInfo("", infos, id, &showItem) || infos.m_iDbId <= 0)
     return NotFound;
+
+  if (!CJSONRPCUtils::AllowsChanges(CFileItem{infos}, parameterObject, {"tvshowid"}))
+    return FailedToExecute;
 
   // get artwork
   KODI::ART::Artwork artwork;
@@ -799,6 +809,9 @@ JSONRPC_STATUS CVideoLibrary::SetSeasonDetails(const CVariant& parameterObject, 
     return NotFound;
   }
 
+  if (!CJSONRPCUtils::AllowsChanges(CFileItem{infos}, parameterObject, {"seasonid"}))
+    return FailedToExecute;
+
   // get artwork
   KODI::ART::Artwork artwork;
   videodatabase.GetArtForItem(infos.m_iDbId, infos.m_type, artwork);
@@ -841,6 +854,9 @@ JSONRPC_STATUS CVideoLibrary::SetEpisodeDetails(const CVariant& parameterObject,
     videodatabase.Close();
     return NotFound;
   }
+
+  if (!CJSONRPCUtils::AllowsChanges(CFileItem{infos}, parameterObject, {"episodeid"}))
+    return FailedToExecute;
 
   // get artwork
   KODI::ART::Artwork artwork;
@@ -892,6 +908,9 @@ JSONRPC_STATUS CVideoLibrary::SetMusicVideoDetails(const CVariant& parameterObje
     return NotFound;
   }
 
+  if (!CJSONRPCUtils::AllowsChanges(CFileItem{infos}, parameterObject, {"musicvideoid"}))
+    return FailedToExecute;
+
   // get artwork
   KODI::ART::Artwork artwork;
   videodatabase.GetArtForItem(infos.m_iDbId, infos.m_type, artwork);
@@ -942,6 +961,9 @@ JSONRPC_STATUS CVideoLibrary::RefreshMovie(const CVariant& parameterObject, CVar
       infos.m_iDbId <= 0)
     return NotFound;
 
+  if (!KODI::MEDIA::Can(CFileItem{infos}, KODI::MEDIA::Capability::REFRESH))
+    return FailedToExecute;
+
   bool ignoreNfo = parameterObject["ignorenfo"].asBoolean();
   std::string searchTitle = parameterObject["title"].asString();
   CVideoLibraryQueue::GetInstance().RefreshItem(std::make_shared<CFileItem>(infos), ignoreNfo, true,
@@ -964,6 +986,8 @@ JSONRPC_STATUS CVideoLibrary::RefreshTVShow(const CVariant& parameterObject, CVa
     return NotFound;
 
   item->SetFromVideoInfoTag(infos);
+  if (!KODI::MEDIA::Can(*item, KODI::MEDIA::Capability::REFRESH))
+    return FailedToExecute;
 
   bool ignoreNfo = parameterObject["ignorenfo"].asBoolean();
   bool refreshEpisodes = parameterObject["refreshepisodes"].asBoolean();
@@ -986,6 +1010,8 @@ JSONRPC_STATUS CVideoLibrary::RefreshEpisode(const CVariant& parameterObject, CV
     return NotFound;
 
   CFileItemPtr item = std::make_shared<CFileItem>(infos);
+  if (!KODI::MEDIA::Can(*item, KODI::MEDIA::Capability::REFRESH))
+    return FailedToExecute;
   // We need to set the correct base path to get the valid fanart
   int tvshowid = infos.m_iIdShow;
   if (tvshowid <= 0)
@@ -1009,6 +1035,9 @@ JSONRPC_STATUS CVideoLibrary::RefreshMusicVideo(const CVariant& parameterObject,
   CVideoInfoTag infos;
   if (!videodatabase.GetMusicVideoInfo("", infos, id) || infos.m_iDbId <= 0)
     return NotFound;
+
+  if (!KODI::MEDIA::Can(CFileItem{infos}, KODI::MEDIA::Capability::REFRESH))
+    return FailedToExecute;
 
   bool ignoreNfo = parameterObject["ignorenfo"].asBoolean();
   std::string searchTitle = parameterObject["title"].asString();
@@ -1373,6 +1402,21 @@ JSONRPC_STATUS CVideoLibrary::RemoveVideo(const CVariant &parameterObject)
   CVideoDatabase videodatabase;
   if (!videodatabase.Open())
     return InternalError;
+
+  CVideoInfoTag infos;
+  if (parameterObject.isMember("movieid"))
+    videodatabase.GetMovieInfo("", infos, static_cast<int>(parameterObject["movieid"].asInteger()));
+  else if (parameterObject.isMember("tvshowid"))
+    videodatabase.GetTvShowInfo("", infos,
+                                static_cast<int>(parameterObject["tvshowid"].asInteger()));
+  else if (parameterObject.isMember("episodeid"))
+    videodatabase.GetEpisodeInfo("", infos,
+                                 static_cast<int>(parameterObject["episodeid"].asInteger()));
+  else if (parameterObject.isMember("musicvideoid"))
+    videodatabase.GetMusicVideoInfo("", infos,
+                                    static_cast<int>(parameterObject["musicvideoid"].asInteger()));
+  if (infos.m_iDbId > 0 && !KODI::MEDIA::Can(CFileItem{infos}, KODI::MEDIA::Capability::REMOVE))
+    return FailedToExecute;
 
   if (parameterObject.isMember("movieid"))
   {

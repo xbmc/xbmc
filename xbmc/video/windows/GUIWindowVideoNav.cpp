@@ -10,7 +10,6 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
-#include "GUIPassword.h"
 #include "PartyModeManager.h"
 #include "ServiceBroker.h"
 #include "Util.h"
@@ -27,6 +26,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "media/ItemCapabilities.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicDatabase.h"
@@ -57,7 +57,6 @@
 #include "video/VideoInfoScanner.h"
 #include "video/VideoLibrary.h"
 #include "video/VideoLibraryQueue.h"
-#include "video/VideoUtils.h"
 #include "video/dialogs/GUIDialogVideoInfo.h"
 #include "video/jobs/VideoLibraryRefreshingSourceJob.h"
 #include "view/GUIViewState.h"
@@ -109,7 +108,8 @@ bool CGUIWindowVideoNav::OnAction(const CAction &action)
     if (pItem && pItem->HasVideoInfoTag())
     {
       const bool watched = pItem->GetVideoInfoTag()->GetPlayCount() == 0;
-      if (VIDEO::UTILS::CanMarkWatched(*pItem, watched))
+      if (MEDIA::Can(*pItem, watched ? MEDIA::Capability::MARK_FINISHED
+                                     : MEDIA::Capability::MARK_UNFINISHED))
         CVideoLibraryQueue::GetInstance().MarkAsWatched(pItem, watched);
       return true;
     }
@@ -759,8 +759,27 @@ void CGUIWindowVideoNav::OnDeleteItem(const CFileItemPtr& pItem)
     {
       CFileItemList items;
       CDirectory::GetDirectory(pItem->GetPath(),items,"",DIR_FLAG_NO_FILE_DIRS);
-      for (int i=0;i<items.Size();++i)
-        OnDeleteItem(items[i]);
+      // With versions flattened, each movie is removed once with all its versions, whichever of
+      // them are listed; by its default version if that is listed, whose file is the movie's
+      std::vector<std::shared_ptr<CFileItem>> toRemove;
+      std::map<int, size_t> movies;
+      for (const auto& item : items)
+      {
+        if (!VIDEO::IsVideoAssetFile(*item))
+        {
+          toRemove.emplace_back(item);
+          continue;
+        }
+        const CVideoInfoTag& tag{*item->GetVideoInfoTag()};
+        auto movie{std::make_shared<CFileItem>(
+            *item, StringUtils::Format("{}{}", VIDEO::DB_PATH::MOVIE_TITLES, tag.m_iDbId))};
+        if (const auto [it, added]{movies.try_emplace(tag.m_iDbId, toRemove.size())}; added)
+          toRemove.emplace_back(std::move(movie));
+        else if (tag.IsDefaultVideoVersion())
+          toRemove[it->second] = std::move(movie);
+      }
+      for (const auto& item : toRemove)
+        OnDeleteItem(item);
 
       CVideoDatabaseDirectory dir;
       CQueryParams params;
@@ -793,9 +812,6 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
 
   CGUIWindowVideoBase::GetContextButtons(itemNumber, buttons);
 
-  CVideoDatabaseDirectory dir;
-  const auto node = dir.GetDirectoryChildType(m_vecItems->GetPath());
-
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
 
   if (!item)
@@ -807,8 +823,7 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
     // get the usual shares
     CGUIDialogContextMenu::GetContextButtons(MediaSection::VIDEO, item, buttons);
     if (!item->IsDVD() && item->GetPath() != ITEM::PLACEHOLDER::ADD_SOURCE &&
-        !item->IsParentFolder() &&
-        (profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser))
+        !item->IsParentFolder() && (profileManager->CanWriteDatabases()))
     {
       ADDON::ScraperPtr info = VIDEO::LIBRARY::GetScraperForPath(item->GetPath());
 
@@ -858,25 +873,24 @@ void CGUIWindowVideoNav::GetContextButtons(int itemNumber, CContextButtons &butt
       VIDEO::SScanSettings settings;
       GetScraperForItem(item.get(), info, settings);
 
-      // can we update the database?
-      if (profileManager->GetCurrentProfile().canWriteDatabases() || g_passwordManager.bMasterUser)
+      if (VIDEO::IsVideoDb(*item) && item->HasVideoInfoTag())
       {
-        if (!CVideoLibraryQueue::GetInstance().IsScanningLibrary() && VIDEO::IsVideoDb(*item) &&
-            item->HasVideoInfoTag())
+        const auto can{[&item](MEDIA::Capability capability)
+                       { return MEDIA::Can(*item, capability); }};
+        // Actors have no "Manage" menu, only "Choose art"
+        if (item->GetVideoInfoTag()->GetMediaType() == MEDIA::TYPE::ACTOR)
         {
-          const MEDIA::TYPE type = item->GetVideoInfoTag()->GetMediaType();
-          if (type == MEDIA::TYPE::MOVIE || type == MEDIA::TYPE::TV_SHOW ||
-              type == MEDIA::TYPE::SEASON || type == MEDIA::TYPE::EPISODE ||
-              type == MEDIA::TYPE::MUSIC_VIDEO || type == MEDIA::TYPE::VIDEO_COLLECTION ||
-              type == MEDIA::TYPE::TAG)
-            buttons.Add(CONTEXT_BUTTON_EDIT, 16106);
-        }
-        if (node == NodeType::ACTOR)
-        {
-          // Add 'Choose art' for all not 'all items' folders
-          if (item->IsFolder() && !CVideoDatabaseDirectory::IsAllItem(item->GetPath()))
+          if (can(MEDIA::Capability::CHOOSE_ART))
             buttons.Add(CONTEXT_BUTTON_SET_ART, 13511); // Choose art
         }
+        else if (!CVideoLibraryQueue::GetInstance().IsScanningLibrary() &&
+                 (can(MEDIA::Capability::EDIT_DETAILS) || can(MEDIA::Capability::CHOOSE_ART) ||
+                  can(MEDIA::Capability::REMOVE) || can(MEDIA::Capability::MANAGE_SETS) ||
+                  can(MEDIA::Capability::MANAGE_TAGS) || can(MEDIA::Capability::MANAGE_VARIANTS) ||
+                  can(MEDIA::Capability::MANAGE_EXTRAS) ||
+                  (can(MEDIA::Capability::LINK_TVSHOW) &&
+                   VIDEO::LIBRARY::HasContent(VideoDbContentType::TVSHOWS))))
+          buttons.Add(CONTEXT_BUTTON_EDIT, 16106);
       }
 
       if (!VIDEO::IsVideoDb(*m_vecItems) && !m_vecItems->IsVirtualDirectoryRoot())

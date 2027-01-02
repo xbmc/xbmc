@@ -14,11 +14,13 @@
 
 #include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 class CFileItem;
 class CVariant;
@@ -417,5 +419,16 @@ inline const char* PermissionToString(const OperationPermission& permission)
     static void NotifyItemUpdated();
     static void NotifyItemUpdated(const std::shared_ptr<CFileItem>& item);
     static void NotifyItemUpdated(const CVideoInfoTag& info, const KODI::ART::Artwork& artwork);
+
+    /*!
+     \brief Whether \p item allows every change \p parameterObject asks for, as the GUI would
+     offer it: the play count and the resume point as marking and clearing, the user rating, the
+     art and the set as their capabilities, and any other field, tags included, as editing
+     details.
+     \param idKeys The parameters that name the item, which change nothing
+     */
+    static bool AllowsChanges(const CFileItem& item,
+                              const CVariant& parameterObject,
+                              std::initializer_list<std::string_view> idKeys);
   };
 }

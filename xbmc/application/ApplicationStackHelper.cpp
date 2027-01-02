@@ -16,7 +16,7 @@
 #include "cores/VideoPlayer/DVDFileInfo.h"
 #include "filesystem/Directory.h"
 #include "filesystem/StackDirectory.h"
-#include "profiles/ProfileManager.h"
+#include "media/ItemCapabilities.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/MediaSettings.h"
 #include "settings/SettingsComponent.h"
@@ -315,10 +315,8 @@ void CApplicationStackHelper::SetNextPartBookmark()
 {
   std::unique_lock stackLock(m_critSection);
 
-  if (m_stackMap.empty() || !CServiceBroker::GetSettingsComponent()
-                                 ->GetProfileManager()
-                                 ->GetCurrentProfile()
-                                 .canWriteDatabases())
+  if (m_stackMap.empty() ||
+      !KODI::MEDIA::Can(*m_stackMap.begin()->second->stackItem, KODI::MEDIA::Capability::RESUME))
     return;
 
   // When parts are played completely but the size of subsequent parts is not known (ie. blurays)

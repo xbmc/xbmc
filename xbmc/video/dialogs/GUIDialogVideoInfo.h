@@ -38,19 +38,11 @@ public:
   const CFileItemList& CurrentDirectory() const { return *m_castList; }
   bool HasListItems() const override { return true; }
 
-  /*!
-   * \brief May the user request a refresh of the item displayed by the dialog
-            note: call before displaying the dialog
-   * \param[in] enable true to allow or false to block the action
-   */
-  void EnableItemRefresh(bool enable) { m_refreshEnabled = enable; }
-
   static void AddItemPathToFileBrowserSources(std::vector<CMediaSource>& sources,
                                               const CFileItem& item);
 
   static int ManageVideoItem(const std::shared_ptr<CFileItem>& item);
   static bool UpdateVideoItemTitle(const std::shared_ptr<CFileItem>& pItem);
-  static bool CanDeleteVideoItem(const std::shared_ptr<CFileItem>& item);
   static bool DeleteVideoItemFromDatabase(const std::shared_ptr<CFileItem>& item,
                                           bool unavailable = false);
   static bool DeleteVideoItem(const std::shared_ptr<CFileItem>& item, bool unavailable = false);
@@ -126,7 +118,6 @@ protected:
   bool m_hasUpdatedUserrating = false;
   int m_startUserrating = -1;
   bool m_hasUpdatedItems{false}; //!< Other items changed, or the art of an item moved on from
-  bool m_refreshEnabled{false}; //!< May the item be refreshed
 
 private:
   static bool ManageVideoItemArtwork(const std::shared_ptr<CFileItem>& item,

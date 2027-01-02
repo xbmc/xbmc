@@ -130,6 +130,42 @@ bool GetResumeBookMark(const std::string& strFilenameAndPath, CBookmark& bookmar
 
 ADDON::ScraperPtr GetScraperForPath(const std::string& strPath);
 
+/*!
+ * \brief Whether \p scraper, found for a folder with \p settings, is that of the root folder of a
+ * TV show source, whose items aren't shows to look up.
+ */
+bool IsTvShowSourceRoot(const ADDON::ScraperPtr& scraper,
+                        const SScanSettings& settings,
+                        bool foundDirectly);
+
+/*!
+ * \brief Whether \p item is a library item held by its own path rather than a library path, as an
+ * add-on lists it or the info dialog holds it after a refresh.
+ */
+bool IsLibraryItemAtItsPath(const CFileItem& item);
+
+/*!
+ * \brief The path by whose folder the scraper of a movie or music video at \p path is found.
+ * The Blu-ray playlist path of a movie or music video is below its disc, so the settings are taken
+ * from the disc's own path, as the scan does. A stack's settings are those of its first part, as
+ * GetScraperForPath() finds them.
+ */
+std::string SettingsPathOf(std::string path);
+
+/*!
+ * \brief Whether a refresh of \p item would find a scraper. Without \p wait, for callers that
+ * ask on every frame, the answer is remembered per folder until the content of a folder is set or
+ * removed, an add-on changes or another profile is loaded. A folder not looked up yet is then
+ * looked up in the background, and has none until that is done.
+ */
+bool HasScraperFor(const CFileItem& item, bool wait = true);
+
+//! \brief Remember whether \p folder has a scraper, as HasScraperFor() does after a lookup.
+void RememberFolderScraper(const std::string& folder, bool hasScraper);
+
+//! \brief Forget what HasScraperFor() remembered.
+void ForgetFolderScrapers();
+
 bool GetSeasonsByWhere(const std::string& strBaseDir,
                        const CDatabase::Filter& filter,
                        CFileItemList& items,

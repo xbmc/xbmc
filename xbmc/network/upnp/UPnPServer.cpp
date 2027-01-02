@@ -29,6 +29,7 @@
 #include "guilib/WindowIDs.h"
 #include "imagefiles/ImageFileURL.h"
 #include "interfaces/AnnouncementManager.h"
+#include "media/ItemCapabilities.h"
 #include "music/Artist.h"
 #include "music/MusicDatabase.h"
 #include "music/MusicDbPaths.h"
@@ -1359,6 +1360,24 @@ NPT_Result CUPnPServer::OnUpdateObject(PLT_ActionReference& action,
     playCount = new_vals["playCount"];
     lastPlayed = new_vals["lastPlaybackTime"];
 
+    // The item is asked first, so that a refused change leaves the others unmade too
+    if (!position.IsEmpty() && position.Compare(current_vals["lastPlaybackPosition"]) != 0)
+    {
+      NPT_UInt32 resume;
+      NPT_CHECK_LABEL(position.ToInteger32(resume), args);
+      if (!MEDIA::Can(updated,
+                      resume > 0 ? MEDIA::Capability::RESUME : MEDIA::Capability::CLEAR_POSITION))
+        goto restricted;
+    }
+    if (!playCount.IsEmpty() && playCount.Compare(current_vals["playCount"]) != 0)
+    {
+      NPT_UInt32 count;
+      NPT_CHECK_LABEL(playCount.ToInteger32(count), args);
+      if (!MEDIA::Can(updated, count > 0 ? MEDIA::Capability::MARK_FINISHED
+                                         : MEDIA::Capability::MARK_UNFINISHED))
+        goto restricted;
+    }
+
     if (!position.IsEmpty() && position.Compare(current_vals["lastPlaybackPosition"]) != 0)
     {
       NPT_UInt32 resume;
@@ -1441,6 +1460,11 @@ NPT_Result CUPnPServer::OnUpdateObject(PLT_ActionReference& action,
 
   NPT_CHECK_LABEL(service->PauseEventing(false), error);
   return NPT_SUCCESS;
+
+restricted:
+  err = 711;
+  msg = "Restricted object";
+  goto failure;
 
 args:
   err = 402;

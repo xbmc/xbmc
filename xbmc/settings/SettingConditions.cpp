@@ -147,7 +147,7 @@ bool IsMasterUser(const std::string& /*condition*/,
                   const std::string& /*value*/,
                   const SettingConstPtr& /*setting*/)
 {
-  return g_passwordManager.bMasterUser;
+  return CServiceBroker::GetSettingsComponent()->GetProfileManager()->IsMasterMode();
 }
 
 bool HasSubtitlesFontExtensions(const std::string& /*condition*/,

@@ -43,7 +43,6 @@ using KODI::MEDIA::MediaSection;
 CGUIPassword::CGUIPassword(void)
 {
   iMasterLockRetriesLeft = -1;
-  bMasterUser = false;
 }
 CGUIPassword::~CGUIPassword(void) = default;
 
@@ -63,7 +62,7 @@ bool CGUIPassword::IsItemUnlocked(T pItem,
   while (pItem->GetLockInfo().GetState() > LOCK_STATE_LOCK_BUT_UNLOCKED)
   {
     int iResult = 0; // init to user succeeded state, doing this to optimize switch statement below
-    if (!g_passwordManager.bMasterUser) // Check if we are the MasterUser!
+    if (!profileManager->IsMasterMode()) // Check if we are the MasterUser!
     {
       const KODI::UTILS::CLockInfo& lockInfo{pItem->GetLockInfo()};
       if (0 != settings->GetInt(CSettings::SETTING_MASTERLOCK_MAXRETRIES) &&
@@ -222,10 +221,9 @@ bool CGUIPassword::IsProfileLockUnlocked(int iProfile)
 
 bool CGUIPassword::IsProfileLockUnlocked(int iProfile, bool& bCanceled, bool prompt)
 {
-  if (g_passwordManager.bMasterUser)
-    return true;
-
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
+  if (profileManager->IsMasterMode())
+    return true;
 
   int iProfileToCheck = iProfile;
   if (iProfile == -1)
@@ -277,14 +275,15 @@ bool CGUIPassword::IsMasterLockUnlocked(bool bPromptUser, bool& bCanceled)
 
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
 
-  if ((LockMode::EVERYONE < profileManager->GetMasterProfile().getLockMode() && !bMasterUser) &&
+  if ((LockMode::EVERYONE < profileManager->GetMasterProfile().getLockMode() &&
+       !profileManager->IsMasterMode()) &&
       !bPromptUser)
   {
     // not unlocked, but calling code doesn't want to prompt user
     return false;
   }
 
-  if (g_passwordManager.bMasterUser ||
+  if (profileManager->IsMasterMode() ||
       profileManager->GetMasterProfile().getLockMode() == LockMode::EVERYONE)
     return true;
 
@@ -368,7 +367,7 @@ bool CGUIPassword::CheckLock(LockMode btnType,
 
   if (btnType == LockMode::EVERYONE || strPassword == "-" ||
       profileManager->GetMasterProfile().getLockMode() == LockMode::EVERYONE ||
-      g_passwordManager.bMasterUser)
+      profileManager->IsMasterMode())
   {
     return true;
   }
@@ -605,7 +604,7 @@ bool CGUIPassword::IsDatabasePathUnlocked(const std::string& strPath,
 {
   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
 
-  if (g_passwordManager.bMasterUser ||
+  if (profileManager->IsMasterMode() ||
       profileManager->GetMasterProfile().getLockMode() == LockMode::EVERYONE)
     return true;
 
@@ -634,7 +633,7 @@ bool CGUIPassword::IsMediaPathUnlocked(const std::shared_ptr<CProfileManager>& p
   if (!StringUtils::StartsWithNoCase(m_strMediaSourcePath, "root") &&
       !URIUtils::IsLibraryFolder(m_strMediaSourcePath))
   {
-    if (!g_passwordManager.bMasterUser &&
+    if (!profileManager->IsMasterMode() &&
         profileManager->GetMasterProfile().getLockMode() != LockMode::EVERYONE)
     {
       std::vector<CMediaSource>& sources = CMediaSourceSettings::GetInstance().GetSources(section);

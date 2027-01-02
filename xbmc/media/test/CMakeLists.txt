@@ -1,4 +1,5 @@
-set(SOURCES TestLibraryQuery.cpp
+set(SOURCES TestItemCapabilities.cpp
+            TestLibraryQuery.cpp
             TestLibraryQueryDatabase.cpp
             TestLibraryQueryType.cpp
             TestLibraryQueryWhere.cpp
