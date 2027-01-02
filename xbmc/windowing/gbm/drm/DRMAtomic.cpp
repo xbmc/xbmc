@@ -9,15 +9,13 @@
 #include "DRMAtomic.h"
 
 #include "ServiceBroker.h"
-#include "application/ApplicationComponents.h"
-#include "application/ApplicationPlayer.h"
-#include "guilib/GUIComponent.h"
-#include "guilib/GUIWindowManager.h"
 #include "settings/Settings.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <chrono>
 #include <errno.h>
+#include <iterator>
 #include <mutex>
 #include <string.h>
 #include <thread>
@@ -29,13 +27,17 @@
 
 using namespace KODI::WINDOWING::GBM;
 
-void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer)
+void CDRMAtomic::DrmAtomicCommit(
+    int fb_id, int flags, bool rendered, bool videoLayer, bool guiVisible)
 {
   // Declared at function scope so the blob outlives drmModeAtomicCommit.
   // DRM requires the blob to remain alive for the duration of the commit;
   // destroying it before the commit returns leaves the atomic request
   // referencing an invalid id and the kernel rejects with EINVAL.
   CDRMPropertyBlob modeBlob;
+
+  m_commitFellBack = false;
+  m_commitFailed = false;
 
   if (m_old_crtc != nullptr)
   {
@@ -72,6 +74,9 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     }
     m_old_crtc = nullptr;
   }
+
+  // the modeset request is spent from here on, whether or not the commit goes through
+  m_flipModeset = (flags & DRM_MODE_ATOMIC_ALLOW_MODESET) != 0;
 
   if (flags & DRM_MODE_ATOMIC_ALLOW_MODESET)
   {
@@ -114,18 +119,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
       AddProperty(outputPlane, "IN_FENCE_FD", m_inFenceFd);
     }
   }
-  //! @todo Reaching out to the window manager and application player
-  //! singletons from inside the DRM layer is a layering violation. The
-  //! "should the GUI plane be attached this frame" decision is GUI/player
-  //! policy and should be computed at the WinSystem caller and passed in
-  //! as a parameter on FlipPage. Until that refactor lands, do the lookups
-  //! in place to match the surrounding master code pattern.
-  else if (m_gui_plane && m_video_plane &&
-           !CServiceBroker::GetGUI()->GetWindowManager().HasVisibleControls() &&
-           !CServiceBroker::GetAppComponents()
-                .GetComponent<CApplicationPlayer>()
-                ->HasVisibleOverlay() &&
-           !HasQuirk(QUIRK_NEEDSPRIMARY))
+  else if (m_gui_plane && m_video_plane && !guiVisible && !HasQuirk(QUIRK_NEEDSPRIMARY))
   {
     AddProperty(m_gui_plane, "FB_ID", 0);
     AddProperty(m_gui_plane, "CRTC_ID", 0);
@@ -134,6 +128,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   if (CServiceBroker::GetLogging().CanLogComponent(LOGWINDOWING))
     m_req->LogAtomicRequest();
 
+  m_flipSubmitted = true;
+
   auto ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr);
   if (ret < 0)
   {
@@ -141,6 +137,8 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
                "test commit failed: ({}) - falling back to last successful atomic "
                "request",
                strerror(errno));
+
+    m_commitFellBack = true;
 
     auto oldRequest = m_atomicRequestQueue.front().get();
     CDRMAtomicRequest::LogAtomicDiff(m_req, oldRequest);
@@ -155,6 +153,7 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   if (ret < 0)
   {
     CLog::LogF(LOGERROR, "atomic commit failed: {}", strerror(errno));
+    m_commitFailed = true;
     m_atomicRequestQueue.pop_back();
   }
   else
@@ -174,7 +173,12 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
       m_flipFailed = false;
 
     if (m_atomicRequestQueue.size() > 1)
-      m_atomicRequestQueue.pop_front();
+    {
+      if (m_commitFellBack)
+        m_atomicRequestQueue.pop_back(); // discard the rejected request
+      else
+        m_atomicRequestQueue.pop_front(); // discard the previous accepted request
+    }
   }
 
   if (m_inFenceFd != -1)
@@ -187,9 +191,28 @@ void CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   m_req = m_atomicRequestQueue.back().get();
 }
 
-void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async)
+void CDRMAtomic::FlipPage(
+    struct gbm_bo* bo, bool rendered, bool videoLayer, bool async, bool guiVisible)
 {
   std::unique_lock lock(m_reqLock);
+
+  m_commitFellBack = false;
+  m_commitFailed = false;
+  m_flipSubmitted = false;
+  m_flipModeset = false;
+
+  // Nothing can be committed before a mode is found. The modeset stays pending for the next mode.
+  if (!m_mode)
+  {
+    CLog::LogF(LOGDEBUG, "no mode, skipping commit");
+
+    if (m_inFenceFd != -1)
+    {
+      close(m_inFenceFd);
+      m_inFenceFd = -1;
+    }
+    return;
+  }
 
   struct drm_fb* drm_fb = nullptr;
   uint32_t flags = 0;
@@ -218,7 +241,7 @@ void CDRMAtomic::FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, boo
     CLog::LogF(LOGDEBUG, "Execute modeset at next commit");
   }
 
-  DrmAtomicCommit(!drm_fb ? 0 : drm_fb->fb_id, flags, rendered, videoLayer);
+  DrmAtomicCommit(!drm_fb ? 0 : drm_fb->fb_id, flags, rendered, videoLayer, guiVisible);
 }
 
 bool CDRMAtomic::InitDrm()

@@ -41,6 +41,20 @@ public:
 
   std::vector<uint8_t> GetEDID() const;
 
+  //! What the HDMI Forum block of the EDID tells about the sink, all zero without that block
+  struct HdmiForumInfo
+  {
+    //! Max_FRL_Rate, 0 if it does no FRL. 1 is 3 Gbit/s x 3 lanes, 2 is 6x3, 3 is 6x4, 4 is 8x4,
+    //! 5 is 10x4 and 6 is 12x4
+    int maxFrlRate{0};
+    //! It takes YCbCr 4:2:0 above 8 bit (DC_30bit_420, DC_36bit_420 or DC_48bit_420)
+    bool deepColor420{false};
+  };
+  HdmiForumInfo GetHdmiForumInfo() const;
+
+  //! True if the connector has a mode with a pixel clock above the given one, in kHz
+  bool HasModeAboveClock(uint32_t clockKHz) const;
+
 private:
   struct DrmModeConnectorDeleter
   {

@@ -105,3 +105,12 @@ TEST_F(TestVideoPicture, AnotherStereoModeIsMoreThanAnotherSize)
   m_half.stereoMode = "left_right";
   EXPECT_FALSE(m_full.IsSameParamsExceptSize(m_half));
 }
+
+TEST_F(TestVideoPicture, AnotherBitDepthIsMoreThanAnotherSize)
+{
+  Describe(m_half, 3840, 2160);
+  m_half.colorBits = 10;
+
+  EXPECT_FALSE(m_full.IsSameParams(m_half));
+  EXPECT_FALSE(m_full.IsSameParamsExceptSize(m_half));
+}

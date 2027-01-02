@@ -559,12 +559,23 @@ void CDVDVideoCodecDRMPRIME::SetPictureParams(VideoPicture* pVideoPicture)
   pVideoPicture->chroma_position = m_pFrame->chroma_location;
 
   pVideoPicture->colorBits = 8;
-  if (m_pCodecContext->codec_id == AV_CODEC_ID_HEVC &&
-      m_pCodecContext->profile == AV_PROFILE_HEVC_MAIN_10)
-    pVideoPicture->colorBits = 10;
-  else if (m_pCodecContext->codec_id == AV_CODEC_ID_H264 &&
-           (m_pCodecContext->profile == AV_PROFILE_H264_HIGH_10 ||
-            m_pCodecContext->profile == AV_PROFILE_H264_HIGH_10_INTRA))
+  const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(m_pCodecContext->sw_pix_fmt);
+  // a stream with a bit depth may be 8 bit in a 10 bit profile, only go by its profile without one
+  const auto hasProfile = [this](int profile)
+  {
+    return m_pCodecContext->profile == profile ||
+           (m_hints.bitdepth == 0 && m_hints.profile == profile);
+  };
+  if (desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
+    pVideoPicture->colorBits = desc->comp[0].depth;
+  // some decoders (e.g. rkmpp) don't name the software format, go by the stream then
+  else if (m_hints.bitdepth > 8)
+    pVideoPicture->colorBits = m_hints.bitdepth;
+  // streams without a bit depth, e.g. from PVR add-ons, may still have a profile
+  else if ((m_pCodecContext->codec_id == AV_CODEC_ID_HEVC && hasProfile(AV_PROFILE_HEVC_MAIN_10)) ||
+           (m_pCodecContext->codec_id == AV_CODEC_ID_H264 &&
+            (hasProfile(AV_PROFILE_H264_HIGH_10) || hasProfile(AV_PROFILE_H264_HIGH_10_INTRA))) ||
+           (m_pCodecContext->codec_id == AV_CODEC_ID_VP9 && hasProfile(AV_PROFILE_VP9_2)))
     pVideoPicture->colorBits = 10;
 
   pVideoPicture->hdrType = m_hints.hdrType;

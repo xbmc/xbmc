@@ -155,7 +155,7 @@ bool VideoPicture::IsSameParamsExceptSize(const VideoPicture& pic, bool liveHDRM
 {
   return this->stereoMode == pic.stereoMode && this->color_primaries == pic.color_primaries &&
          this->color_transfer == pic.color_transfer && this->hdrType == pic.hdrType &&
-         CompareDisplayMetadata(pic, liveHDRMetadata);
+         this->colorBits == pic.colorBits && CompareDisplayMetadata(pic, liveHDRMetadata);
 }
 
 bool VideoPicture::CompareLightMetadata(const VideoPicture& pic) const
