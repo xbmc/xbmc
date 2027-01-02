@@ -38,6 +38,8 @@
 #include "video/VideoLibraryQueue.h"
 #include "windowing/WinSystem.h"
 
+#include <mutex>
+
 void CApplicationPowerHandling::ResetScreenSaver()
 {
   // reset our timers
@@ -196,7 +198,12 @@ bool CApplicationPowerHandling::WakeUpScreenSaver(bool bPowerOffKeyPressed /* = 
     }
     else
     { // we're in screensaver window
-      if (m_pythonScreenSaver)
+      ADDON::AddonPtr pythonScreenSaver;
+      {
+        std::unique_lock lock(m_pythonScreenSaverSection);
+        pythonScreenSaver.swap(m_pythonScreenSaver);
+      }
+      if (pythonScreenSaver)
       {
 // What sound does a python screensaver make?
 #define SCRIPT_ALARM "sssssscreensaver"
@@ -207,8 +214,7 @@ bool CApplicationPowerHandling::WakeUpScreenSaver(bool bPowerOffKeyPressed /* = 
         * If we don't do this, we may simply lockup.
         */
         g_alarmClock.Start(SCRIPT_ALARM, SCRIPT_TIMEOUT,
-                           "StopScript(" + m_pythonScreenSaver->LibPath() + ")", true, false);
-        m_pythonScreenSaver.reset();
+                           "StopScript(" + pythonScreenSaver->LibPath() + ")", true, false);
       }
       if (CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_SCREENSAVER)
         CServiceBroker::GetGUI()->GetWindowManager().PreviousWindow(); // show the previous window
@@ -399,16 +405,17 @@ void CApplicationPowerHandling::ActivateScreenSaver(bool forceType /*= false */)
       m_screensaverIdInUse = "screensaver.xbmc.builtin.dim";
   }
 
+  ADDON::AddonPtr addon;
   if (m_screensaverIdInUse == "screensaver.xbmc.builtin.dim" ||
       m_screensaverIdInUse == "screensaver.xbmc.builtin.black" || m_screensaverIdInUse.empty())
   {
     return;
   }
-  else if (CServiceBroker::GetAddonMgr().GetAddon(m_screensaverIdInUse, m_pythonScreenSaver,
+  else if (CServiceBroker::GetAddonMgr().GetAddon(m_screensaverIdInUse, addon,
                                                   ADDON::AddonType::SCREENSAVER,
                                                   ADDON::OnlyEnabled::CHOICE_YES))
   {
-    std::string libPath = m_pythonScreenSaver->LibPath();
+    std::string libPath = addon->LibPath();
     if (CScriptInvocationManager::GetInstance().HasLanguageInvoker(libPath))
     {
       CLog::Log(LOGDEBUG, "using python screensaver add-on {}", m_screensaverIdInUse);
@@ -416,13 +423,16 @@ void CApplicationPowerHandling::ActivateScreenSaver(bool forceType /*= false */)
       // Don't allow a previously-scheduled alarm to kill our new screensaver
       g_alarmClock.Stop(SCRIPT_ALARM, true);
 
+      {
+        std::unique_lock lock(m_pythonScreenSaverSection);
+        m_pythonScreenSaver = addon;
+      }
+
       if (!CScriptInvocationManager::GetInstance().Stop(libPath))
         CScriptInvocationManager::GetInstance().ExecuteAsync(
-            libPath,
-            ADDON::AddonPtr(new ADDON::CAddon(dynamic_cast<ADDON::CAddon&>(*m_pythonScreenSaver))));
+            libPath, ADDON::AddonPtr(new ADDON::CAddon(dynamic_cast<ADDON::CAddon&>(*addon))));
       return;
     }
-    m_pythonScreenSaver.reset();
   }
 
   CServiceBroker::GetGUI()->GetWindowManager().ActivateWindow(WINDOW_SCREENSAVER);
