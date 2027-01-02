@@ -19,14 +19,59 @@ Reviews are a great way to get familiar with the codebase. If you would like to 
 * **Code against master branch**. Unless release-specific, all Kodi development occurs in the `master` branch. If it needs backporting it can be done after it hits master.
 * **One topic branch per change**. Found something that needs fixing but is unrelated to the current work? Create a new topic branch and open another *pull request*.
 * **Use a coherent commit history**. Make sure each individual commit in your *pull request* is meaningful and organized in logical chunks. Tidy up and squash commits before submitting.
-* **Be descriptive, but concise**. The *pull request* and *commits* should have a useful title and follow the format:<br/>
-`[Component(s)] Short description...` or alternative format `Component(s): Short description...`<br/>
-By "component", we mean that you should identify the area of the code (gui, video, depends, builds, etc), the code context (e.g. class name), etc. You can easily find hints by browsing through the git history. An example:<br/>
-`[Python][xbmcgui] Fix x problem...` or `Python/xbmcgui: Fix x problem...`<br/>
-instead of something like `[README.md] Update`, which is **not** descriptive enough.<br/>
-Also, adding a short description to the *commit* (under the title) is a good thing to consider to give a better explanation of the commit changes.<br/>
-The *pull request* description should only contain information relevant to the change.
+* **Be descriptive, but concise**. *Commits* follow the **[commit message rules](#commit-messages)** below. The *pull request* should have a useful title that summarizes the change, and its description should only contain information relevant to the change.
 * **Draft PR**. If your work requires further development, and you wish to ask the opinion of other developers on how to proceed, you can publish your PR as Draft.
+
+## Commit messages
+Kodi follows **[Conventional Commits](https://www.conventionalcommits.org)**. A commit message names the kind of change (*type*) and the area of the code it touches (*scope*) in its first line, the *header*:
+
+```
+<type>(<scope>): <subject>
+
+<body>
+
+<footers>
+```
+
+* **Type**. One of:
+  * `feat`: a new feature or user-visible behaviour
+  * `fix`: a bug fix
+  * `perf`: makes something faster or use less memory
+  * `refactor`: changes code without changing its behaviour, including static analysis cleanups (clang-tidy, cppcheck)
+  * `style`: formatting only (clang-format, whitespace)
+  * `docs`: documentation only, including Doxygen
+  * `test`: tests only
+  * `build`: build system, dependencies and packaging
+  * `ci`: CI configuration
+  * `revert`: reverts an earlier commit, named in the body (`This reverts commit <sha>.`)
+  * `chore`: anything else that touches no product code, e.g. release bumps or translation updates
+* **Scope**. The area of the code, from the list in **[`conventionalcommit.json`](../conventionalcommit.json)**, e.g. `videoplayer`, `guilib`, `pvr`, `python`, `android` or `depends`. Scopes name areas, not classes: a change to `CVideoDatabase` is `database/video`. A change that spans two areas names both, most specific first: `feat(python,peripherals): ...`. A change that belongs to no single area leaves the scope out: `refactor: ...`. If an area is missing from the list, add it in your *pull request*.
+* **Subject**. In the imperative mood, starting in lowercase, without a period at the end. The whole header has at most 72 characters.
+* **Body**. After an empty line: why the change is needed, and anything a reviewer needs that the diff doesn't show.
+* **Breaking changes**. A change that skins, add-ons or users must adapt to adds `!` after the scope, and a `BREAKING CHANGE:` footer that explains what breaks and how to adapt.
+* **Wiki updates**. A change that makes a page of the **[wiki](https://kodi.wiki)** outdated, such as a new setting, a changed skinning or add-on feature, or an API change listed for the release, adds a `Wiki:` footer that names the page and what changes on it: `Wiki: Settings/Player/Language, the new setting`. What is documented in the code with Doxygen needs no footer.
+* **Footers**. After an empty line, e.g. `Fixes: #12345` for an issue the commit fixes, `Refs: #12345` for a related one, `Co-authored-by: Name <email>` for another author.
+
+Examples:
+
+```
+fix(videoplayer): video seek freeze during 1.6x tempo
+feat(python,peripherals): add xbmc.getCecAdapterNames()
+build(depends): bump OpenSSL to 3.5.10
+refactor(database/video): list the four video types through one listing
+feat(windowing/wayland): use viewports for surface scaling
+```
+
+### Checking your commit messages
+The `commit-msg` hook in **[`.githooks/`](../.githooks/)** checks each message against `conventionalcommit.json` when you commit, and tells you what to fix. Enable it once in your clone:
+
+```
+git config core.hooksPath .githooks
+```
+
+It needs nothing but *bash*, *awk* and *grep*, which every *git* installation has (on Windows, *Git for Windows* brings them). Note that `core.hooksPath` replaces `.git/hooks/`, so move any hooks of your own from there to `.githooks/` in your clone. Commits *git* writes itself, such as merges and `fixup!` commits, are not checked. To fix the message of a commit you already made, use `git commit --amend`, or `git rebase -i` for older commits (see the **[git guide](GIT-FU.md)**).
+
+Popular IDEs should be able to pick up `conventionalcommit.json` or `commitlint.config.mjs` and suggest the types and scopes while you write the message, either out of the box or with a plugin.
 
 ## Pull request merge guidelines
 * **First rule, be patient, be kind, rewind**. We're all volunteers with busy lives but usually very responsive in cataloging *pull requests* and pinging the relevant maintainer(s). Although not valid for the whole codebase, specific components of Kodi have a set of [maintainers/code owners](https://github.com/xbmc/xbmc/blob/master/.github/CODEOWNERS) whose review will be automatically requested when you open a pull request.
