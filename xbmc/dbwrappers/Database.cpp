@@ -669,6 +669,8 @@ CDatabase::ConnectionState CDatabase::Connect(const std::string& dbName,
       break;
     case DB_CONNECTION_DATABASE_NOT_FOUND:
       return STATE_DATABASE_NOT_FOUND;
+    case DB_CONNECTION_SERVER_STARTING:
+      return STATE_SERVER_STARTING;
     case DB_CONNECTION_NONE:
       return STATE_ERROR;
     default:

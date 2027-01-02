@@ -26,6 +26,11 @@ public:
   bool WakeUpHost (const CURL& fileUrl);
   bool WakeUpHost (const std::string& hostName, const std::string& customMessage);
 
+  /*!
+   \brief Whether Kodi wakes this host up when it is accessed.
+   */
+  bool IsWakeUpHost(const std::string& hostName);
+
   void QueueMACDiscoveryForAllRemotes();
 
   void OnJobComplete(unsigned int jobID, bool success, CJob *job) override;

@@ -66,6 +66,13 @@ struct MySQLDbVersion
   unsigned int m_patch{0};
 };
 
+// Whether a connection failed without an answer from the database server
+bool IsServerUnreachable(unsigned int error)
+{
+  return error == CR_CONNECTION_ERROR || error == CR_CONN_HOST_ERROR ||
+         error == CR_SERVER_GONE_ERROR || error == CR_SERVER_LOST;
+}
+
 MySQLDbVersion VersionNumber(std::string_view str)
 {
   // Expected format: xx.yy.zz
@@ -327,6 +334,10 @@ int MysqlDatabase::connect(bool create_new)
 
     CLog::Log(LOGERROR, "Unable to open database: {} [{}]({})", db, mysql_errno(conn),
               mysql_error(conn));
+
+    // A host answers before all it runs has started
+    if (IsServerUnreachable(mysql_errno(conn)) && CWakeOnAccess::GetInstance().IsWakeUpHost(host))
+      return DB_CONNECTION_SERVER_STARTING;
 
     return DB_CONNECTION_NONE;
   }
