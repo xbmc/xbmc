@@ -24,6 +24,7 @@
 #include "guilib/DispResource.h"
 #include "language/LanguageTag.h"
 #include "media/MediaStreams.h"
+#include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 #include "threads/Thread.h"
 
@@ -483,7 +484,9 @@ protected:
   //! \brief Pause a stream player just opened if presentation is suspended, or start it.
   void SendPresentationState(IDVDStreamPlayer& player);
   void ForgetSubtitleSelection();
-  bool ShouldDeferSync(bool ready, std::chrono::steady_clock::time_point now);
+  bool ShouldDeferSync(bool ready, bool canVideoFollow, std::chrono::steady_clock::time_point now);
+  bool CanVideoFollow() const; //!< Whether the video player can still get a picture to start with
+  void ExtendSyncWait(std::chrono::steady_clock::duration readTime);
   bool ShouldWaitForSync(std::chrono::steady_clock::time_point now);
   bool OpenStream(CCurrentStream& current, int64_t demuxerId, int iStream, int source, bool reset = true);
   bool OpenAudioStream(CDVDStreamInfo& hint, bool reset = true);
@@ -719,6 +722,11 @@ protected:
   int m_playSpeed;
   int m_streamPlayerSpeed;
   int m_demuxerSpeed = DVD_PLAYSPEED_NORMAL;
+  void ApplySpeedDuringRead(int speed); // needs m_readSection
+  void PutJump(const std::shared_ptr<CDVDMsg>& msg, int priority = 0);
+  CCriticalSection m_readSection;
+  bool m_reading{false}; // the player thread reads from the demuxer, guarded by m_readSection
+  bool m_pausedDuringRead{false}; // until the player thread handles the message
   struct SSpeedState
   {
     double lastpts{0.0}; // holds last display pts during ff/rw operations
@@ -790,6 +798,7 @@ protected:
   XbmcThreads::EndTime<> m_syncTimer;
 
   std::optional<std::chrono::steady_clock::time_point> m_syncStartPtsWait;
+  bool m_demuxerEof{false};
 
   std::optional<std::chrono::steady_clock::time_point> m_syncWait;
 
