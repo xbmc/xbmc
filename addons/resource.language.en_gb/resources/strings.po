@@ -25941,7 +25941,7 @@ msgstr ""
 #. Help text for setting "Network graphic" of label #39794
 #: system/settings/settings.xml
 msgctxt "#39795"
-msgid "Graphic of how full the cache was (blue) and how fast the file was delivered over the last minutes, below the A/V sync graphic. The dashed line is the file's average bitrate. Only for files that are read through the cache."
+msgid "Graphic of how fast the file was delivered over the last minutes, below the A/V sync graphic. The dashed line is the file's average bitrate. Without the buffer graphic, it also has how full the cache was (blue). Only for files that are read through the cache."
 msgstr ""
 
 #. Option of the settings "Lines" and "Lines at the bottom": names what is wrong with playback, if anything
@@ -26071,7 +26071,7 @@ msgstr ""
 #. Help text for setting "Buffer graphic" of label #39817
 #: system/settings/settings.xml
 msgctxt "#39818"
-msgid "Graphic of how many decoded pictures waited for their time and how full the queues of the video (blue) and audio (pink) were, with the values of the lines Audio, Video and Player. They run dry before playback stutters."
+msgid "Graphic of how many decoded pictures waited for their time and how full the queues of the video (blue) and audio (pink) and the file cache (orange) were, with the values of the lines Audio, Video and Player. They run dry before playback stutters."
 msgstr ""
 
 #: system/settings/settings.xml

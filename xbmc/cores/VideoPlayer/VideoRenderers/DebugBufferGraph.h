@@ -19,23 +19,18 @@
 #include <vector>
 
 /*!
- * \brief How many decoded pictures waited for their time and how full the player's queues were, which
- * run dry before playback stutters. The text below has the values of the player's own lines.
+ * \brief How many decoded pictures waited for their time and how full the player's queues and the
+ * file cache were, which run dry before playback stutters. The text below has the values of the
+ * player's own lines.
  */
 class CDebugBufferGraph
 {
 public:
   explicit CDebugBufferGraph(CDebugDrawThread& drawThread) : m_plot(drawThread) {}
 
-  //! The values that other graphics on screen have too, which are left out here
-  struct ShownElsewhere
-  {
-    bool cacheFill; //!< in percent and bytes
-    bool frameRate;
-  };
-
   //! Take a sample if the last one is a second old. Call while the graphic is shown.
-  void Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhere& elsewhere);
+  //! frameRateShown: another graphic on screen has the frame rate, so it is left out here
+  void Update(const DEBUG_INFO_PLAYER& info, bool frameRateShown);
   //! See CDebugPlot::Prepare(), empty if there is nothing to show
   CSize Prepare(float scale, const DebugTimeAxis& axis, float maxHeight);
   bool Redrew() const { return m_plot.Redrew(); }
@@ -50,6 +45,7 @@ private:
     int pictures;
     float video; //!< level of the queue, 0 to 1, negative without the stream
     float audio;
+    float cache; //!< like the queues, negative without a cache
     uint8_t events; //!< KODI::DEBUG_EVENTS in this second
   };
   //! The newest values, as text
@@ -62,6 +58,7 @@ private:
     std::string cache;
     std::string videoSeconds;
     std::string audioSeconds;
+    std::string cacheSeconds;
     std::string maxPictures;
   };
   //! Runs on the draw thread

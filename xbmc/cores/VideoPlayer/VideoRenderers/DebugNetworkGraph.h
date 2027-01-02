@@ -18,8 +18,8 @@
 struct DEBUG_INFO_NETWORK;
 
 /*!
- * \brief How full the file cache was over the last minute, and how fast the file's source, e.g. an
- * SMB share, delivered it against the rate the file is played at.
+ * \brief How fast the file's source, e.g. an SMB share, delivered it over the last minutes against
+ * the rate the file is played at, and how full the file cache was unless the buffer graphic has it.
  */
 class CDebugNetworkGraph
 {
@@ -31,9 +31,11 @@ public:
   //! Take a sample if the last one is a second old. Call while the graphic is shown.
   //! cacheLevel: 0 to 1
   //! cacheBytes: negative if not known
+  //! cacheShown: another graphic on screen has the cache, so it is left out here
   void Update(const DEBUG_INFO_NETWORK& network,
               double cacheLevel,
               int64_t cacheBytes,
+              bool cacheShown,
               Clock::time_point now = Clock::now());
   //! See CDebugPlot::Prepare(), empty if there is nothing to show, e.g. without a file cache
   CSize Prepare(float scale, const DebugTimeAxis& axis, float maxHeight);
@@ -53,7 +55,8 @@ private:
   static void Draw(CDebugPlot::Canvas& canvas,
                    const std::vector<Sample>& history,
                    float fileRate,
-                   int64_t cacheBytes);
+                   int64_t cacheBytes,
+                   bool cacheShown);
 
   CDebugPlot m_plot;
   Clock::time_point m_lastSample;
@@ -61,5 +64,6 @@ private:
   std::vector<Sample> m_history; //!< oldest first, at most one minute
   float m_fileRate{0.0f}; //!< in Mb/s, 0 if not known
   int64_t m_cacheBytes{-1};
+  bool m_cacheShown{false};
   bool m_changed{false};
 };

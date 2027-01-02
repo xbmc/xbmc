@@ -20,13 +20,14 @@ namespace
 // For a 1080 pixel high screen
 constexpr float READY_HEIGHT = 30.0f;
 constexpr float QUEUE_TOP = READY_HEIGHT + 6.0f;
-constexpr float QUEUE_HEIGHT = 34.0f;
+constexpr float QUEUE_HEIGHT = 50.0f;
 constexpr float TEXT_TOP = QUEUE_TOP + QUEUE_HEIGHT + 6.0f;
 constexpr float ROW_HEIGHT = CDebugCanvas::TEXT_HEIGHT + 5.0f;
 constexpr float HEIGHT = TEXT_TOP + 2 * ROW_HEIGHT + CDebugCanvas::TEXT_HEIGHT;
 
 constexpr uint32_t COLOR_VIDEO = 0xFF3F8CFF;
 constexpr uint32_t COLOR_AUDIO = 0xFFFF6AD5;
+constexpr uint32_t COLOR_CACHE = 0xFFFFB547;
 
 float Level(const DEBUG_INFO_QUEUE& queue)
 {
@@ -39,7 +40,7 @@ std::string Seconds(const DEBUG_INFO_QUEUE& queue)
 }
 } // namespace
 
-void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhere& elsewhere)
+void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info, bool frameRateShown)
 {
   m_ready = std::min(m_ready, info.readyPictures);
 
@@ -61,7 +62,9 @@ void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhe
   const DEBUG_INFO_QUEUE& audio = info.audioSync.queue;
   m_history.push_back(
       {static_cast<float>(ready) / static_cast<float>(std::max(info.maxReadyPictures, 1)), ready,
-       Level(video), Level(audio), events});
+       Level(video), Level(audio),
+       info.cacheBytes < 0 ? -1.0f : static_cast<float>(std::clamp(info.cacheLevel, 0.0, 1.0)),
+       events});
   if (m_history.size() > DebugTimeAxis::MAX_SECONDS)
     m_history.erase(m_history.begin());
 
@@ -81,7 +84,7 @@ void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhe
   {
     m_text.video =
         StringUtils::Format("{}%  {:.2f} Mb/s  ", video.level, video.bitRate / (KBIT * KBIT));
-    if (!elsewhere.frameRate)
+    if (!frameRateShown)
       m_text.video += StringUtils::Format("{:.3f} fps  ", info.decoderState.fps);
     m_text.video +=
         "pc " + (info.decoderState.timePattern > 0 ? std::to_string(info.decoderState.timePattern)
@@ -97,14 +100,15 @@ void CDebugBufferGraph::Update(const DEBUG_INFO_PLAYER& info, const ShownElsewhe
       m_text.audio += StringUtils::Format("  rate {:.5f}", 1.0 / info.audioSync.resampleRatio);
   }
   if (info.cacheBytes < 0)
-    m_text.cache = "-";
+    m_text.cache = m_text.cacheSeconds = "-";
   else
   {
-    if (!elsewhere.cacheFill)
-      m_text.cache = StringUtils::Format("{:.0f}%  {}  ", info.cacheLevel * 100,
-                                         StringUtils::SizeToString(info.cacheBytes));
-    m_text.cache +=
-        StringUtils::Format("{:.1f} s  at {:.2f}%", info.cacheTime, info.cacheOffset * 100);
+    m_text.cache =
+        StringUtils::Format("{:.0f}%  {}  at {:.2f}%", info.cacheLevel * 100,
+                            StringUtils::SizeToString(info.cacheBytes), info.cacheOffset * 100);
+    // A big cache can hold several minutes, which leave no room for the decimal
+    m_text.cacheSeconds =
+        StringUtils::Format("{:.{}f} s", info.cacheTime, info.cacheTime < 99.95 ? 1 : 0);
   }
   m_changed = true;
 }
@@ -173,7 +177,8 @@ void CDebugBufferGraph::Draw(CDebugPlot::Canvas& canvas,
       canvas.Column(i, history.size(), history[i].video, (COLOR_VIDEO & 0x00FFFFFF) | 0x5A000000);
   }
   for (const auto& [level, line] :
-       {std::pair{&Sample::video, COLOR_VIDEO}, std::pair{&Sample::audio, COLOR_AUDIO}})
+       {std::pair{&Sample::cache, COLOR_CACHE}, std::pair{&Sample::video, COLOR_VIDEO},
+        std::pair{&Sample::audio, COLOR_AUDIO}})
   {
     for (size_t i = first; i < history.size(); ++i)
     {
@@ -187,9 +192,11 @@ void CDebugBufferGraph::Draw(CDebugPlot::Canvas& canvas,
   }
   marks();
   canvas.Labels("fill", "level", CDebugCanvas::COLOR_TEXT);
-  canvas.Values({{text.videoSeconds, COLOR_VIDEO}, {text.audioSeconds, COLOR_AUDIO}});
+  canvas.Values({{text.videoSeconds, COLOR_VIDEO},
+                 {text.audioSeconds, COLOR_AUDIO},
+                 {text.cacheSeconds, COLOR_CACHE}});
 
   canvas.Row(TEXT_TOP, "video", COLOR_VIDEO, text.video);
   canvas.Row(TEXT_TOP + ROW_HEIGHT, "audio", COLOR_AUDIO, text.audio);
-  canvas.Row(TEXT_TOP + 2 * ROW_HEIGHT, "cache", CDebugCanvas::COLOR_UNIT, text.cache);
+  canvas.Row(TEXT_TOP + 2 * ROW_HEIGHT, "cache", COLOR_CACHE, text.cache);
 }
