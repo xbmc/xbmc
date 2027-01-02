@@ -64,6 +64,8 @@ extern "C"
   int mse_set_duration(int handle, double seconds);
   // Queues data for a track; the bridge appends it in order.
   int mse_append(int handle, int video, const uint8_t* data, int size, int session);
+  // Tells the bridge where the video has a key frame: it frees what has played up to one.
+  void mse_add_key_frame(int handle, double seconds);
   // No more data for the track at this session; the source ends once every track has.
   void mse_end_track(int handle, int video, int session);
 

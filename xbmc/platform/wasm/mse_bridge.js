@@ -84,33 +84,46 @@ mergeInto(LibraryManager.library, {
         if (e.name === 'QuotaExceededError')
         {
           track.full = true;
-          Mse.evict(source, track);
+          // Tries again a little later when nothing can go yet.
+          if (!Mse.evict(source, track))
+            setTimeout(function() {
+              if (Mse.sources.get(source.handle) === source)
+                Mse.pump(source, track);
+            }, 250);
         }
         else
           Mse.fail(source, 1, 'append: ' + e.message);
       }
     },
 
-    // Removes what has played to make room, or tries again a little later.
+    // Removes what has played. Returns whether a removal has started.
     evict : function(source, track) {
-      var buffered = track.buffer.buffered;
-      var played = source.video.currentTime - 2;
-      if (buffered.length > 0 && played > buffered.start(0))
+      var position = source.video.currentTime;
+      var end = position - 2;
+      if (track.video)
       {
-        try
-        {
-          track.buffer.remove(buffered.start(0), played);
-          track.removing = true;
-          return;
-        }
-        catch (e)
-        {
-        }
+        // Removing a picture shown before its key frame takes all that this key frame starts.
+        // So stop before the key frame that precedes the one the picture on screen needs.
+        var keyFrames = source.keyFrames;
+        while (keyFrames.length > 2 && keyFrames[2] <= position)
+          keyFrames.shift();
+        if (keyFrames.length < 2 || keyFrames[1] > position)
+          return false;
+        end = keyFrames[0] - 1;
       }
-      setTimeout(function() {
-        if (Mse.sources.get(source.handle) === source)
-          Mse.pump(source, track);
-      }, 250);
+      try
+      {
+        var buffered = track.buffer.buffered;
+        if (buffered.length === 0 || end - buffered.start(0) < 1)
+          return false;
+        track.buffer.remove(buffered.start(0), end);
+        track.removing = true;
+        return true;
+      }
+      catch (e)
+      {
+        return false;
+      }
     },
 
     updated : function(source, track) {
@@ -123,6 +136,8 @@ mergeInto(LibraryManager.library, {
           track.full = false;
         }
         track.appending = null;
+        if (Mse.evict(source, track))
+          return;
       }
       else
         track.removing = false;
@@ -195,6 +210,7 @@ mergeInto(LibraryManager.library, {
       listeners : [],
       frameRequest : null,
       startPosition : null,
+      keyFrames : [],
     };
     Mse.sources.set(handle, source);
 
@@ -327,6 +343,14 @@ mergeInto(LibraryManager.library, {
     return 0;
   },
 
+  mse_add_key_frame__deps : [ '$Mse' ],
+  mse_add_key_frame__proxy : 'sync',
+  mse_add_key_frame : function(handle, seconds) {
+    var source = Mse.sources.get(handle);
+    if (source)
+      source.keyFrames.push(seconds);
+  },
+
   mse_end_track__deps : [ '$Mse' ],
   mse_end_track__proxy : 'sync',
   mse_end_track : function(handle, video, session) {
@@ -398,6 +422,7 @@ mergeInto(LibraryManager.library, {
       }
       Mse.publishSession(source, track);
     });
+    source.keyFrames = [];
     Mse.store(source, Mse.ENDED, 0);
     // The element does not keep a position it gets before the metadata.
     source.startPosition = source.video.readyState === 0 ? seconds : null;
