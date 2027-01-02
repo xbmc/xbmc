@@ -286,6 +286,7 @@ void CGUIWindowSlideShow::Reset()
   m_iMotionSlide = -1;
   m_iMotionClipsSlide = -1;
   m_bErrorMessage = false;
+  m_overrides = {};
   {
     std::unique_lock lock(m_motionClipsSection);
     m_motionClips.clear();
@@ -1347,6 +1348,11 @@ bool CGUIWindowSlideShow::OnMessage(CGUIMessage& message)
         if ((iParams & 8) == 8)
           bPause = true;
       }
+      m_nextOverrides.stayTime = message.GetParam2();
+      if (iParams & 16)
+        m_nextOverrides.displayEffects = true;
+      else if (iParams & 32)
+        m_nextOverrides.displayEffects = false;
       RunSlideShow(strFolder, bRecursive, bRandom, bNotRandom, beginSlidePath, !bPause);
     }
     break;
@@ -1705,7 +1711,11 @@ void CGUIWindowSlideShow::SetHdrOutput(bool hdr)
 CSlideShowPic::DISPLAY_EFFECT CGUIWindowSlideShow::GetDisplayEffect(int iSlideNumber) const
 {
   if (m_bSlideShow && !m_bPause && !IsVideo(*m_slides.at(iSlideNumber)))
-    return CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_SLIDESHOW_DISPLAYEFFECTS) ? CSlideShowPic::EFFECT_RANDOM : CSlideShowPic::EFFECT_NONE;
+    return m_overrides.displayEffects.value_or(
+               CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+                   CSettings::SETTING_SLIDESHOW_DISPLAYEFFECTS))
+               ? CSlideShowPic::EFFECT_RANDOM
+               : CSlideShowPic::EFFECT_NONE;
   else
     return CSlideShowPic::EFFECT_NO_TIMEOUT;
 }
@@ -1743,6 +1753,7 @@ void CGUIWindowSlideShow::OnLoadPic(int iPic,
     }
     m_Image[iPic]->SetOriginalSize(pTexture->GetOriginalWidth(), pTexture->GetOriginalHeight(),
                                    bFullSize);
+    m_Image[iPic]->SetStayTime(m_overrides.stayTime);
     m_Image[iPic]->SetTexture(iSlideNumber, std::move(pTexture), GetDisplayEffect(iSlideNumber));
     m_picturePath[iPic] = strFileName;
     if (gainMap)
@@ -1818,6 +1829,8 @@ void CGUIWindowSlideShow::AddFromPath(const std::string &strPath,
   {
     // reset the slideshow
     Reset();
+    // The loader can finish a picture while the folder is listed
+    m_overrides = m_nextOverrides;
     if (bRecursive)
     {
       path_set recursivePaths;
@@ -1856,6 +1869,9 @@ void CGUIWindowSlideShow::RunSlideShow(const std::string& strPath,
     m_bPause = false;
 
   AddFromPath(strPath, bRecursive, method, order, sortAttributes, strExtensions);
+  m_overrides = std::exchange(m_nextOverrides, {});
+  for (const auto& image : m_Image)
+    image->SetStayTime(m_overrides.stayTime);
 
   if (!NumSlides())
     return;

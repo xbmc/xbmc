@@ -19,6 +19,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -210,4 +211,12 @@ private:
   bool m_bLoadNextPic;
   RESOLUTION m_Resolution = RES_INVALID;
   CPoint m_firstGesturePoint;
+  //! What a slideshow uses instead of the settings
+  struct Overrides
+  {
+    int stayTime = 0; //!< Seconds per picture, or 0 for the setting
+    std::optional<bool> displayEffects;
+  };
+  Overrides m_overrides;
+  Overrides m_nextOverrides; //!< For the slideshow that RunSlideShow() starts next
 };
