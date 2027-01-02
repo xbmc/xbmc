@@ -37,6 +37,10 @@ if(TARGET ${APP_NAME_LC}::OpenGl)
                       OverlayRendererGL.h)
 endif()
 
+if(TARGET ${APP_NAME_LC}::Vulkan)
+  list(APPEND SOURCES OverlayRendererVulkan.cpp)
+endif()
+
 if(TARGET ${APP_NAME_LC}::OpenGLES AND ("android" IN_LIST CORE_PLATFORM_NAME_LC OR
                             "ios" IN_LIST CORE_PLATFORM_NAME_LC OR
                             "tvos" IN_LIST CORE_PLATFORM_NAME_LC OR

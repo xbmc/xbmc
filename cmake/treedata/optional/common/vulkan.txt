@@ -1,0 +1,2 @@
+xbmc/rendering/vulkan rendering/vulkan # VULKAN
+xbmc/rendering/vulkan/test test/rendering/vulkan # VULKAN

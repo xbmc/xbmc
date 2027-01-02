@@ -125,6 +125,8 @@ sudo make -C tools/depends/target/waylandpp PREFIX=/usr/local
 > [!WARNING]  
 > Building `waylandpp` has some dependencies of its own, namely `libpugixml-dev and libwayland-dev (>= 1.11.0)`
 
+Building with the Vulkan render system (`-DAPP_RENDER_SYSTEM=vulkan`) needs the Vulkan headers and loader, `glm` and `shaderc`. They are packaged as `libvulkan-dev`, `libglm-dev` and `libshaderc-dev` on Debian and Ubuntu.
+
 > [!TIP]
 > Complete list of dependencies is available **[here](https://github.com/xbmc/xbmc/tree/master/tools/depends/target)**.
 
@@ -176,6 +178,14 @@ cmake ../kodi -DCMAKE_INSTALL_PREFIX=/usr/local -DCORE_PLATFORM_NAME=wayland -DA
 
 > [!NOTE]  
 > You can use `gles` instead of `gl` if you want to build with `GLES`.
+
+Or configure build for Wayland with Vulkan:
+```
+cmake ../kodi -DCMAKE_INSTALL_PREFIX=/usr/local -DCORE_PLATFORM_NAME=wayland -DAPP_RENDER_SYSTEM=vulkan
+```
+
+> [!NOTE]  
+> Vulkan is only available with Wayland windowing, and needs the libraries from [3.1](#31-build-missing-dependencies). It only renders the GUI, video is not shown yet.
 
 Or configure build for GBM:
 ```

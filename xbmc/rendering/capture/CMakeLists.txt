@@ -20,6 +20,11 @@ if(TARGET ${APP_NAME_LC}::OpenGl OR TARGET ${APP_NAME_LC}::OpenGLES)
   list(APPEND HEADERS CaptureBlitGL.h)
 endif()
 
+if(TARGET ${APP_NAME_LC}::Vulkan)
+  list(APPEND SOURCES CaptureBlitVulkan.cpp)
+  list(APPEND HEADERS CaptureBlitVulkan.h)
+endif()
+
 if(CORE_SYSTEM_NAME STREQUAL windows OR CORE_SYSTEM_NAME STREQUAL windowsstore)
   list(APPEND SOURCES CaptureBlitDX.cpp)
   list(APPEND HEADERS CaptureBlitDX.h)

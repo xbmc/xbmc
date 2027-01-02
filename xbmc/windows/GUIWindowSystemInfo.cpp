@@ -166,16 +166,23 @@ void CGUIWindowSystemInfo::FrameMove()
     auto renderingSystem = CServiceBroker::GetRenderSystem();
     if (renderingSystem)
     {
+#if defined(HAS_VULKAN)
+      int renderVendorLabel = 22025;
+#else
+      int renderVendorLabel = 22007;
+#endif
       static std::string vendor = renderingSystem->GetRenderVendor();
       if (!vendor.empty())
-        SET_CONTROL_LABEL(
-            i++,
-            StringUtils::Format(
-                "{} {}", CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(22007),
-                vendor));
+        SET_CONTROL_LABEL(i++, StringUtils::Format(
+                                   "{} {}",
+                                   CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
+                                       renderVendorLabel),
+                                   vendor));
 
 #if defined(HAS_DX)
       int renderVersionLabel = 22024;
+#elif defined(HAS_VULKAN)
+      int renderVersionLabel = 22026;
 #else
       int renderVersionLabel = 22009;
 #endif

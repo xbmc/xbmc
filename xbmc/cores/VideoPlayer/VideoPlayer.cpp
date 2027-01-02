@@ -32,6 +32,7 @@
 #include "VideoPlayerAudio.h"
 #include "VideoPlayerRadioRDS.h"
 #include "VideoPlayerVideo.h"
+#include "VideoRenderers/RenderFactory.h"
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationContentGeometry.h"
@@ -3937,7 +3938,8 @@ void CVideoPlayer::HandleMessages()
       m_bAbortRequest = true;
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_SET_UPDATE_STREAM_DETAILS))
-      m_updateStreamDetails = true;
+      // without a video renderer there is no video stream to save the details of
+      m_updateStreamDetails = !VIDEOPLAYER::CRendererFactory::GetRenderers().empty();
   }
 }
 
@@ -4887,6 +4889,13 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
 
   if (hint.flags & AV_DISPOSITION_ATTACHED_PIC)
     return false;
+
+  // a render system without video renderers can only play the audio
+  if (VIDEOPLAYER::CRendererFactory::GetRenderers().empty())
+  {
+    CLog::LogF(LOGERROR, "there is no video renderer");
+    return false;
+  }
 
   // set desired refresh rate
   if (m_CurrentVideo.id < 0 && m_playerOptions.fullscreen &&

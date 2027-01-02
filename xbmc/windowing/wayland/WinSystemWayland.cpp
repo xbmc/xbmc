@@ -22,7 +22,6 @@
 #include "WinEventsWayland.h"
 #include "WindowDecorator.h"
 #include "application/Application.h"
-#include "cores/RetroPlayer/process/wayland/RPProcessInfoWayland.h"
 #include "cores/VideoPlayer/Process/wayland/ProcessInfoWayland.h"
 #include "cores/VideoPlayer/VideoReferenceClock.h"
 #include "guilib/DispResource.h"
@@ -162,7 +161,6 @@ bool CWinSystemWayland::InitWindowSystem()
     return false;
 
   VIDEOPLAYER::CProcessInfoWayland::Register();
-  RETRO::CRPProcessInfoWayland::Register();
 
   m_registry = std::make_unique<CRegistry>(*m_connection);
 
@@ -403,6 +401,11 @@ bool CWinSystemWayland::CreateNewWindow(const std::string& name,
   m_colorManager->SetSurface(m_surface);
 
   return true;
+}
+
+void CWinSystemWayland::ReleaseColorManagementSurface()
+{
+  m_colorManager->UnsetSurface();
 }
 
 IShellSurface* CWinSystemWayland::CreateShellSurface(const std::string& name)
