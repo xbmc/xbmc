@@ -19,10 +19,16 @@ using namespace winrt::Windows::UI::Core;
 
 void CWinIdleTimer::StartZero()
 {
+  // UWP has no request that only concerns the system idle timer
+  CStopWatch::StartZero();
+}
+
+void CWinDisplayIdleTimer::StartZero()
+{
   static DisplayRequest displayRequest = nullptr;
   const auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-  if (!appPower->IsDPMSActive())
+  if (!appPower->IsDPMSActive() && appPower->GetRenderGUI())
   {
     if (!displayRequest)
     {
