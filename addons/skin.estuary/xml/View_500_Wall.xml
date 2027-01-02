@@ -23,6 +23,10 @@
 				<scrolltime tween="cubic" easing="out">500</scrolltime>
 				<visible>Container.Content(movies) | Container.Content(sets) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(episodes) | Container.Content(artists) | Container.Content(albums) | Container.Content(musicvideos) | Container.Content(addons) | Container.Content(images) | Container.Content(videos) | Container.Content(games) | Container.Content(favourites) | $EXP[videoasset_true]</visible>
 				<itemlayout height="445" width="300" condition="Container.Content(movies) | Container.Content(sets) | Container.Content(tvshows) | Container.Content(seasons) | [Container.Content(musicvideos) + Skin.HasSetting(show_musicvideoposter)]">
+					<hitoffsetx>35</hitoffsetx>
+					<hitoffsety>130</hitoffsety>
+					<hitwidth>250</hitwidth>
+					<hitheight>375</hitheight>
 					<control type="group">
 						<top>120</top>
 						<include>InfoWallMovieLayout</include>
@@ -40,6 +44,10 @@
 					</control>
 				</focusedlayout>
 				<itemlayout height="301" width="300" condition="Container.Content(episodes) | Container.Content(videos) | [Container.Content(musicvideos) + !Skin.HasSetting(show_musicvideoposter)]">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>140</hitoffsety>
+					<hitwidth>276</hitwidth>
+					<hitheight>248</hitheight>
 					<control type="group">
 						<top>110</top>
 						<include content="InfoWallEpisodeLayout">
@@ -61,6 +69,10 @@
 					</control>
 				</focusedlayout>
 				<itemlayout height="425" width="442" condition="Container.Content(images)">
+					<hitoffsetx>60</hitoffsetx>
+					<hitoffsety>160</hitoffsety>
+					<hitwidth>336</hitwidth>
+					<hitheight>340</hitheight>
 					<control type="group">
 						<left>40</left>
 						<top>150</top>
@@ -80,6 +92,10 @@
 					</control>
 				</focusedlayout>
 				<itemlayout height="401" width="300" condition="Container.Content(artists) | Container.Content(albums)">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>170</hitoffsety>
+					<hitwidth>276</hitwidth>
+					<hitheight>346</hitheight>
 					<control type="group">
 						<top>150</top>
 						<include content="InfoWallMusicLayout">
@@ -100,6 +116,10 @@
 					</control>
 				</focusedlayout>
 				<itemlayout height="401" width="300" condition="Container.Content(addons)">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>170</hitoffsety>
+					<hitwidth>276</hitwidth>
+					<hitheight>346</hitheight>
 					<control type="group">
 						<top>150</top>
 						<include content="InfoWallMusicLayout">
@@ -120,6 +140,10 @@
 					</control>
 				</focusedlayout>
 				<itemlayout height="401" width="300" condition="Container.Content(favourites)">
+					<hitoffsetx>20</hitoffsetx>
+					<hitoffsety>170</hitoffsety>
+					<hitwidth>276</hitwidth>
+					<hitheight>346</hitheight>
 					<control type="group">
 						<top>150</top>
 						<include content="InfoWallMusicLayout">

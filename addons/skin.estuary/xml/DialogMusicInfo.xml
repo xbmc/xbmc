@@ -294,6 +294,10 @@
 						</control>
 					</focusedlayout>
 					<itemlayout height="360" width="236" condition="Container.Content(artists)">
+						<hitoffsetx>16</hitoffsetx>
+						<hitoffsety>6</hitoffsety>
+						<hitwidth>218</hitwidth>
+						<hitheight>280</hitheight>
 						<control type="image">
 							<top>-10</top>
 							<width>250</width>
