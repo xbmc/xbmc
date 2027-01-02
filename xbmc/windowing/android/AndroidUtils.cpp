@@ -10,6 +10,8 @@
 #include "ServiceBroker.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
+#include "settings/lib/SettingsManager.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 #include "windowing/GraphicContext.h"
@@ -97,6 +99,7 @@ std::string HdrTypeString(int type)
 } // unnamed namespace
 
 const std::string CAndroidUtils::SETTING_LIMITGUI = "videoscreen.limitgui";
+const std::string CAndroidUtils::SETTING_HOMESCREEN = "lookandfeel.androidhomescreen";
 
 CAndroidUtils::CAndroidUtils()
 {
@@ -143,7 +146,21 @@ CAndroidUtils::CAndroidUtils()
   }
   CLog::Log(LOGDEBUG, "CAndroidUtils: selected resolution: {}x{}", m_width, m_height);
 
+  const auto settingsManager =
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetSettingsManager();
+  settingsManager->RegisterCallback(this, {CAndroidUtils::SETTING_HOMESCREEN});
+  settingsManager->RegisterSettingsHandler(this);
+  OnSettingsLoaded();
+
   LogDisplaySupportedHdrTypes();
+}
+
+CAndroidUtils::~CAndroidUtils()
+{
+  const auto settingsManager =
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetSettingsManager();
+  settingsManager->UnregisterSettingsHandler(this);
+  settingsManager->UnregisterCallback(this);
 }
 
 bool CAndroidUtils::GetNativeResolution(RESOLUTION_INFO* res) const
@@ -233,6 +250,20 @@ bool CAndroidUtils::IsHDRDisplay()
   }
   CLog::Log(LOGDEBUG, "CAndroidUtils: IsHDRDisplay: {}", ret ? "true" : "false");
   return ret;
+}
+
+void CAndroidUtils::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
+{
+  if (setting->GetId() == CAndroidUtils::SETTING_HOMESCREEN)
+    CXBMCApp::Get().setHomeScreen(
+        std::static_pointer_cast<const CSettingBool>(setting)->GetValue());
+}
+
+void CAndroidUtils::OnSettingsLoaded()
+{
+  // The setting is stored per profile, the home screen state by Android: keep them in sync
+  CXBMCApp::Get().setHomeScreen(
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(SETTING_HOMESCREEN));
 }
 
 std::vector<int> CAndroidUtils::GetDisplaySupportedHdrTypes()

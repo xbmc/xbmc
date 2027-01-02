@@ -26755,3 +26755,15 @@ msgstr ""
 msgctxt "#40871"
 msgid "Go to album"
 msgstr ""
+
+#. Setting "lookandfeel.androidhomescreen"
+#: system/settings/android.xml
+msgctxt "#40872"
+msgid "Use as home screen"
+msgstr ""
+
+#. Help of setting "lookandfeel.androidhomescreen"
+#: system/settings/android.xml
+msgctxt "#40873"
+msgid "Offer Kodi as the Android home screen. Once enabled, Android asks which home screen to use the next time the home button is pressed, unless Kodi is the only one."
+msgstr ""
