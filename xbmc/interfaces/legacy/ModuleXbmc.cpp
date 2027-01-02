@@ -121,8 +121,11 @@ namespace XBMCAddon
       }
 
       if (wait)
+      {
+        DelayedCallGuard dg;
         CServiceBroker::GetAppMessenger()->SendMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
                                                    function);
+      }
       else
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
                                                    function);

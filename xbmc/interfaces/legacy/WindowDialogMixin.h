@@ -24,6 +24,15 @@ namespace XBMCAddon
     {
     private:
       Window* w;
+      unsigned int m_showCount = 0;
+
+      /*!
+       * \brief Send an action to the window and wait until the main thread has processed it.
+       *
+       * The action is queued before the GIL is released, so that the main thread processes the
+       * actions in the order of the calls.
+       */
+      void SendAction(int actionId);
 
     protected:
       inline explicit WindowDialogMixin(Window* window) : w(window) {}
