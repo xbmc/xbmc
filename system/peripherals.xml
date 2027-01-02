@@ -19,23 +19,24 @@
     <setting key="cec_wake_screensaver" type="bool" value="1" label="36010" order="7" />
     <setting key="standby_pc_on_tv_standby" type="enum" value="13011" label="36029" order="8" lvalues="36028|13005|13011|13010|13009|36044|36045" />
     <setting key="standby_tv_on_pc_standby" type="bool" value="1" label="36026" order="9" />
-    <setting key="use_tv_menu_language" type="bool" value="1" label="36018" order="10" />
+    <setting key="standby_tv_on_app_exit" type="bool" value="1" label="36060" order="10" />
+    <setting key="use_tv_menu_language" type="bool" value="1" label="36018" order="11" />
     <setting key="pause_playback_on_deactivate" type="bool" value="1" label="36033" configurable="0" />
-    <setting key="pause_or_stop_playback_on_deactivate" type="enum" value="231" label="36033" order="11" lvalues="231|36044|36045" />
-    <setting key="connected_device" type="enum" label="36019" value="36037" lvalues="36037|36038" order="12" />
-    <setting key="cec_hdmi_port" type="int" value="1" min="1" max="15" label="36015" order="13" />
-    <setting key="physical_address" type="string" label="36021" value="0" order="14" />
-    <setting key="power_avr_on_as" type="bool" label="36046" value="0" order="15" />
-    <setting key="volume_control" type="enum" value="36058" label="36057" lvalues="231|36058|20422" order="16" />
+    <setting key="pause_or_stop_playback_on_deactivate" type="enum" value="231" label="36033" order="12" lvalues="231|36044|36045" />
+    <setting key="connected_device" type="enum" label="36019" value="36037" lvalues="36037|36038" order="13" />
+    <setting key="cec_hdmi_port" type="int" value="1" min="1" max="15" label="36015" order="14" />
+    <setting key="physical_address" type="string" label="36021" value="0" order="15" />
+    <setting key="power_avr_on_as" type="bool" label="36046" value="0" order="16" />
+    <setting key="volume_control" type="enum" value="36058" label="36057" lvalues="231|36058|20422" order="17" />
 
     <setting key="tv_vendor" type="int" value="0" configurable="0" />
     <setting key="device_name" type="string" value="Kodi" configurable="0" />
     <setting key="wake_devices_advanced" type="string" value="" configurable="0" />
     <setting key="standby_devices_advanced" type="string" value="" configurable="0" />
-    <setting key="double_tap_timeout_ms" type="int" min="0" max="1000" step="50" value="0" label="36054" order="17" />
-    <setting key="button_repeat_rate_ms" type="int" min="0" max="250" step="10" value="0" label="36048" order="18" />
-    <setting key="button_release_delay_ms" type="int" min="0" max="500" step="50" value="0" label="36049" order="19" />
-    <setting key="device_type" type="enum" value="36051" label="36013" lvalues="36051|36052|36053" order="20" />
+    <setting key="double_tap_timeout_ms" type="int" min="0" max="1000" step="50" value="0" label="36054" order="18" />
+    <setting key="button_repeat_rate_ms" type="int" min="0" max="250" step="10" value="0" label="36048" order="19" />
+    <setting key="button_release_delay_ms" type="int" min="0" max="500" step="50" value="0" label="36049" order="20" />
+    <setting key="device_type" type="enum" value="36051" label="36013" lvalues="36051|36052|36053" order="21" />
     <setting key="appearance" type="addon" addontype="kodi.game.controller" value="game.controller.cec.adapter" configurable="0"/>
   </peripheral>
 
