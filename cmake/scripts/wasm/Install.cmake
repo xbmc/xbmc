@@ -8,9 +8,10 @@ set(APP_INCLUDE_DIR ${includedir}/${APP_NAME_LC})
 configure_file(${CMAKE_SOURCE_DIR}/cmake/KodiConfig.cmake.in
                ${CORE_BUILD_DIR}/scripts/${APP_NAME}Config.cmake @ONLY)
 
-# Stage a servable browser build. kodi.html loads kodi.js relative to itself and
-# kodi.js finds kodi.wasm and kodi.data beside the script, so one directory
-# holding the launcher and the link outputs is all a browser build needs.
+# Stage a servable browser build. kodi.html loads kodi.data.js and kodi.js
+# relative to itself, and these find kodi.data and kodi.wasm there too, so one
+# directory holding the launcher and the build outputs is all a browser build
+# needs.
 set(WASM_PACKAGE_DIR ${CMAKE_BINARY_DIR}/wasm_packaging)
 
 add_custom_target(package
@@ -26,6 +27,7 @@ add_custom_target(package
           ${CMAKE_BINARY_DIR}/${APP_NAME_LC}.js
           ${CMAKE_BINARY_DIR}/${APP_NAME_LC}.wasm
           ${CMAKE_BINARY_DIR}/${APP_NAME_LC}.data
+          ${CMAKE_BINARY_DIR}/${APP_NAME_LC}.data.js
           ${CMAKE_BINARY_DIR}/audio_worklet_processor.js
           ${WASM_PACKAGE_DIR}
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}

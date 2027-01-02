@@ -255,13 +255,14 @@ Build:
 make -C $HOME/kodi/build-wasm -j$(getconf _NPROCESSORS_ONLN)
 ```
 
-The build produces four files in the build directory:
+The build produces five files in the build directory:
 
 | File | Contents |
 |---|---|
 | `kodi.js` | Emscripten loader and JS glue |
 | `kodi.wasm` | Compiled Kodi |
 | `kodi.data` | Virtual filesystem image: `addons`, `media`, `system` and `userdata` mounted at `/kodi`, plus the Python standard library. It is LZ4-compressed: it stays compressed in memory and is decompressed as files are read. Its files are read-only and cannot be memory-mapped |
+| `kodi.data.js` | List of the files in `kodi.data`. The page has to load it before `kodi.js` |
 | `audio_worklet_processor.js` | Audio processor, loaded by `kodi.js` as an `AudioWorklet` module |
 
 **[back to top](#table-of-contents)**
@@ -329,7 +330,7 @@ This section assumes **[README.Tizen.md](README.Tizen.md)** has been followed: t
 make -C $HOME/kodi/build-wasm package_tizen
 ```
 
-This assembles a complete Tizen web project in `$HOME/kodi/build-wasm/tizen_packaging/Kodi/`: the template files, `index.html` (a copy of the shared browser shell `tools/wasm/kodi.html`), `media/splash.jpg`, and the four build artifacts. The directory can also be opened directly in Tizen Studio.
+This assembles a complete Tizen web project in `$HOME/kodi/build-wasm/tizen_packaging/Kodi/`: the template files, `index.html` (a copy of the shared browser shell `tools/wasm/kodi.html`), `media/splash.jpg`, and the five build artifacts. The directory can also be opened directly in Tizen Studio.
 
 Staging needs no SDK — only the two steps below do.
 

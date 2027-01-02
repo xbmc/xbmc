@@ -314,7 +314,7 @@
     };
 
     window.addEventListener('error', function (e) {
-      if (e && e.filename && /kodi\.(js|wasm|data)(\?|$)/i.test(e.filename)) {
+      if (e && e.filename && /kodi\.(js|wasm|data|data\.js)(\?|$)/i.test(e.filename)) {
         showError('Failed to load ' + e.filename.split('/').pop());
       }
     });
@@ -322,10 +322,16 @@
     setStatusText('Downloading Kodi…');
     setProgress(null);
 
+    // kodi.data.js has to run first: it registers the download of kodi.data.
     function loadKodi() {
+      loadScript('kodi.data.js', function () { loadScript('kodi.js'); });
+    }
+
+    function loadScript(name, onload) {
       var script = document.createElement('script');
-      script.src = 'kodi.js';
-      script.onerror = function () { showError('Could not load kodi.js'); };
+      script.src = name;
+      script.onload = onload;
+      script.onerror = function () { showError('Could not load ' + name); };
       document.body.appendChild(script);
     }
 

@@ -53,6 +53,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     "SHELL:-sGL_SUPPORT_EXPLICIT_SWAP_CONTROL=1"
     "SHELL:-lidbfs.js"
     "SHELL:-sLZ4"
+    # ${APP_NAME_LC}.data is packed apart from the link, see WASM_PRELOADS.
+    "SHELL:-sFORCE_FILESYSTEM"
     # Keeps __wasm_init_memory and main small. The browser optimises both during start, which takes
     # over 100 MB when they are huge.
     "SHELL:-sBINARYEN_EXTRA_PASSES=--skip-pass=memory-packing,--one-caller-inline-max-function-size=1000"
@@ -136,13 +138,14 @@ endif()
 # The data is copied into the build tree by cmake install rules; we reference it from there.
 set(WASM_PRELOAD_ROOT "${CMAKE_BINARY_DIR}")
 set(WASM_VFS_PREFIX "/kodi")
+set(WASM_PRELOADS "")
 foreach(_dir addons media system userdata)
-  add_link_options("SHELL:--preload-file ${WASM_PRELOAD_ROOT}/${_dir}@${WASM_VFS_PREFIX}/${_dir}")
+  list(APPEND WASM_PRELOADS "${WASM_PRELOAD_ROOT}/${_dir}@${WASM_VFS_PREFIX}/${_dir}")
 endforeach()
 
 # Binary add-ons built by the depends system install here.
 if(EXISTS ${DEPENDS_PATH}/addons)
-  add_link_options("SHELL:--preload-file ${DEPENDS_PATH}/addons@${WASM_VFS_PREFIX}/addons")
+  list(APPEND WASM_PRELOADS "${DEPENDS_PATH}/addons@${WASM_VFS_PREFIX}/addons")
 endif()
 
 set(ENABLE_UPNP OFF CACHE BOOL "UPnP not available in browser" FORCE)
