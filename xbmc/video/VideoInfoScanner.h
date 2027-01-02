@@ -149,6 +149,13 @@ typedef struct SScanSettings
 
     static std::string GetMovieSetInfoFolder(const std::string& setTitle);
 
+    /*! \brief Read the streamdetails of a stack of blurays that have their playlists chosen:
+     those of the first and its external subtitles, with the duration of all.
+     \param item the stack, which is given the streamdetails
+     \return true if every part of it could be read
+     */
+    static bool ReadBlurayStack(CFileItem& item);
+
   protected:
     virtual void Process();
     std::pair<ScanComplete, ContentFound> DoScan(const std::string& strDirectory) override;
