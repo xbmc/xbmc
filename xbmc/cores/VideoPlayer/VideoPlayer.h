@@ -450,6 +450,8 @@ protected:
   void OnStartup() override;
   void OnExit() override;
   void Process() override;
+  /*! \brief The playback loop, run by Process() that catches its exceptions */
+  void Play();
   void VideoParamsChange() override;
   void GetDebugInfo(DEBUG_INFO_PLAYER& info) override;
   void UpdateClockSync(bool enabled) override;
@@ -679,6 +681,7 @@ protected:
   bool m_bAbortRequest;
   bool m_error;
   bool m_bCloseRequest;
+  bool m_inputCreated{false}; //!< whether m_pInputStream was created for m_item
 
   ECacheState  m_caching;
   XbmcThreads::EndTime<> m_cachingTimer;

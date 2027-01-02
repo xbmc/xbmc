@@ -73,6 +73,7 @@
 #include <array>
 #include <cassert>
 #include <chrono>
+#include <exception>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -880,6 +881,7 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   m_bAbortRequest = false;
   m_error = false;
   m_bCloseRequest = false;
+  m_inputCreated = false;
   m_renderManager.PreInit();
 
   Create();
@@ -974,6 +976,7 @@ bool CVideoPlayer::OpenInputStream()
               CURL::GetRedacted(m_item.GetPath()));
     return false;
   }
+  m_inputCreated = true;
 
   if (!m_pInputStream->Open())
   {
@@ -1665,6 +1668,27 @@ void CVideoPlayer::ForgetSubtitleSelection()
 }
 
 void CVideoPlayer::Process()
+{
+  try
+  {
+    Play();
+  }
+  catch (const std::exception& e)
+  {
+    // If it left the thread, OnExit() would not run and the player would look busy forever
+    CLog::LogF(LOGERROR, "Playback failed: {}", e.what());
+    m_error = true;
+    m_bAbortRequest = true;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "Playback failed with an unknown exception");
+    m_error = true;
+    m_bAbortRequest = true;
+  }
+}
+
+void CVideoPlayer::Play()
 {
   // Try to resolve the correct mime type. This can take some time, for example if a requested
   // item is located at a slow/not reachable remote source. So, do mime type detection in vp worker
@@ -3209,7 +3233,17 @@ void CVideoPlayer::OnExit()
     CLog::Log(LOGINFO, "VideoPlayer: eof, waiting for queues to empty");
 
   CFileItem fileItem(m_item);
-  const bool played{UpdateClosingItem(fileItem, m_bCloseRequest)};
+  // An item that failed while opening never played, so there is nothing to save for it. Without its
+  // own input stream m_State may even be the previous item's
+  const bool opened{m_inputCreated && (!m_error || m_State.streamsReady)};
+  // An error doesn't end a disc's title any more than a stop does. The request itself isn't set for
+  // it, as playback has to end with OnPlayBackError()
+  const bool stopped{m_bCloseRequest || m_error};
+  bool closed{stopped};
+  const bool played{opened && UpdateClosingItem(fileItem, closed)};
+  // Without a change here, a request that is set by now is a stop that arrived in the meantime
+  if (stopped && !closed)
+    m_bCloseRequest = false;
 
   CloseStreamPlayers(!m_bAbortRequest);
   CloseStream(m_CurrentTeletext,!m_bAbortRequest);
@@ -3225,7 +3259,8 @@ void CVideoPlayer::OnExit()
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
 
   IPlayerCallback *cb = &m_callback;
-  if (played)
+  // After an error the settings may still be the previous item's
+  if (played && !m_error)
   {
     CVideoSettings vs = m_processInfo->GetVideoSettings();
     m_outboundEvents->Submit([=]() { cb->StoreVideoSettings(fileItem, vs); });
@@ -3241,9 +3276,10 @@ void CVideoPlayer::OnExit()
   }
   bookmark.player = m_name;
   bookmark.playerState = GetPlayerState();
-  m_outboundEvents->Submit([=]() {
-    cb->OnPlayerCloseFile(fileItem, bookmark);
-  });
+  if (opened)
+  {
+    m_outboundEvents->Submit([=]() { cb->OnPlayerCloseFile(fileItem, bookmark); });
+  }
 
   // destroy objects
   m_renderManager.Flush(false, false);
@@ -3318,6 +3354,7 @@ void CVideoPlayer::HandleMessages()
         cb->OnPlayerCloseFile(fileItem, bookmark);
       });
 
+      m_inputCreated = false;
       m_item = msg.GetItem();
       m_playerOptions = msg.GetOptions();
 
