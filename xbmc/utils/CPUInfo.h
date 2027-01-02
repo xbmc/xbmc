@@ -12,6 +12,7 @@
 #include "utils/Temperature.h"
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,9 +37,9 @@ struct CoreInfo
 {
   int m_id = 0;
   double m_usagePercent = 0.0;
-  std::size_t m_activeTime = 0;
-  std::size_t m_idleTime = 0;
-  std::size_t m_totalTime = 0;
+  uint64_t m_activeTime = 0;
+  uint64_t m_idleTime = 0;
+  uint64_t m_totalTime = 0;
 };
 
 class CCPUInfo
@@ -110,9 +111,9 @@ protected:
   std::string m_cpuSerial;
 
   double m_usagePercent{0.0};
-  std::size_t m_activeTime{0};
-  std::size_t m_idleTime{0};
-  std::size_t m_totalTime{0};
+  uint64_t m_activeTime{0};
+  uint64_t m_idleTime{0};
+  uint64_t m_totalTime{0};
 
   int m_cpuCount;
   unsigned int m_cpuFeatures{0};

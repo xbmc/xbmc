@@ -50,18 +50,18 @@ enum CpuStates
 struct CpuData
 {
 public:
-  std::size_t GetActiveTime() const
+  uint64_t GetActiveTime() const
   {
     return state[STATE_USER] + state[STATE_NICE] + state[STATE_SYSTEM] + state[STATE_IRQ] +
            state[STATE_SOFTIRQ] + state[STATE_STEAL] + state[STATE_GUEST] + state[STATE_GUEST_NICE];
   }
 
-  std::size_t GetIdleTime() const { return state[STATE_IDLE] + state[STATE_IOWAIT]; }
+  uint64_t GetIdleTime() const { return state[STATE_IDLE] + state[STATE_IOWAIT]; }
 
-  std::size_t GetTotalTime() const { return GetActiveTime() + GetIdleTime(); }
+  uint64_t GetTotalTime() const { return GetActiveTime() + GetIdleTime(); }
 
   std::string cpu;
-  std::size_t state[STATE_MAX];
+  uint64_t state[STATE_MAX];
 };
 } // namespace
 
