@@ -85,14 +85,20 @@ private:
     m_gestureStateOld = m_gestureState;
     m_gestureState = gestureState;
   }
+  void createDetectors();
   void triggerDetectors(TouchInput event, int32_t pointer);
   float AdjustPointerSize(float size);
 
   CCriticalSection m_critical;
   std::unique_ptr<CTimer> m_holdTimer;
   std::array<Pointer, MAX_POINTERS> m_pointers;
+  // pointers that went down while a gesture couldn't take them
+  std::array<bool, MAX_POINTERS> m_ignored{};
   std::set<std::unique_ptr<IGenericTouchGestureDetector>> m_detectors;
 
   TouchGestureState m_gestureState = TouchGestureUnknown;
   TouchGestureState m_gestureStateOld = TouchGestureUnknown;
+  // position of a tap with two pointers, from where they went down
+  float m_tapX = 0.0f;
+  float m_tapY = 0.0f;
 };
