@@ -17,11 +17,14 @@
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlaySSA.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlaySpu.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
 #include "rendering/MatrixGL.h"
 #include "rendering/gl/RenderSystemGL.h"
 #include "utils/GLUtils.h"
 #include "utils/MathUtils.h"
 #include "utils/log.h"
+#include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
 #include <cmath>
@@ -29,6 +32,41 @@
 #define USE_PREMULTIPLIED_ALPHA 1
 
 using namespace OVERLAY;
+
+namespace
+{
+// The HDR composite squares the GUI FBO alpha: blend the colour as authored, then store sqrt(a).
+template<typename Draw>
+void DrawWithCompositeAlpha(bool hdrComposite, GLint sqrtAlphaLoc, const Draw& draw)
+{
+  if (!hdrComposite)
+  {
+    draw();
+    return;
+  }
+
+  // Anaglyph stereo modes mask the colour channels per eye. In full-screen video both eyes also
+  // share the alpha: the second eye keeps the larger value instead of blending on top.
+  GLboolean colorMask[4];
+  glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+  const bool anaglyph = !(colorMask[0] && colorMask[1] && colorMask[2]);
+  auto& gfxContext = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const bool alphaShared =
+      anaglyph && gfxContext.GetStereoView() == RenderStereoView::RIGHT &&
+      CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_FULLSCREEN_VIDEO;
+
+  glColorMask(colorMask[0], colorMask[1], colorMask[2], GL_FALSE);
+  draw();
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, colorMask[3]);
+  glUniform1f(sqrtAlphaLoc, 1.0f);
+  if (alphaShared)
+    glBlendEquationSeparate(GL_FUNC_ADD, GL_MAX);
+  draw();
+  glBlendEquation(GL_FUNC_ADD);
+  glUniform1f(sqrtAlphaLoc, 0.0f);
+  glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+}
+} // namespace
 
 static void LoadTexture(GLenum target
                       , GLsizei width, GLsizei height, GLsizei stride
@@ -293,7 +331,9 @@ void COverlayGlyphGL::Render(SRenderState& state)
 
   glUniform1f(depthLoc, -1.0f);
 
-  glDrawArrays(GL_TRIANGLES, 0, m_vertexCount);
+  DrawWithCompositeAlpha(CServiceBroker::GetWinSystem()->IsHdrComposite(),
+                         renderSystem->ShaderGetSqrtAlpha(),
+                         [this] { glDrawArrays(GL_TRIANGLES, 0, m_vertexCount); });
   CRenderSystemBase::m_GUIElementCount++;
 
   glDisableVertexAttribArray(posLoc);
@@ -421,7 +461,9 @@ void COverlayTextureGL::Render(SRenderState& state)
 
   glUniform1f(depthLoc, -1.0f);
 
-  glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, nullptr);
+  DrawWithCompositeAlpha(CServiceBroker::GetWinSystem()->IsHdrComposite(),
+                         renderSystem->ShaderGetSqrtAlpha(),
+                         [] { glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, nullptr); });
   CRenderSystemBase::m_GUIElementCount++;
 
   glDisableVertexAttribArray(posLoc);
