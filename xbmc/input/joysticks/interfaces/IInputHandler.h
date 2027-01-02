@@ -93,6 +93,22 @@ public:
                               unsigned int motionTimeMs) = 0;
 
   /*!
+   * \brief An analog button on an axis that has only sent 0 or 1 so far has changed state
+   *
+   * \param feature      The feature changing state
+   * \param bPressed     True if the axis is at 1, false if it is at 0
+   * \param motionTimeMs The time elapsed since the axis was at 0
+   *
+   * \return True if the event was handled otherwise false
+   */
+  virtual bool OnDiscreteButtonMotion(const FeatureName& feature,
+                                      bool bPressed,
+                                      unsigned int motionTimeMs)
+  {
+    return OnButtonMotion(feature, bPressed ? 1.0f : 0.0f, motionTimeMs);
+  }
+
+  /*!
    * \brief An analog stick has moved
    *
    * \param feature      The analog stick being moved

@@ -52,6 +52,18 @@ public:
    * \return True if the key is mapped to an action, false otherwise
    */
   virtual bool OnAnalogMotion(float magnitude, unsigned int motionTimeMs) = 0;
+
+  /*!
+   * \brief Callback for keys mapped to analog features that only send 0 or 1
+   *
+   * Analog actions are ramped up while the key is held.
+   *
+   * \param bPressed      True if the magnitude is 1, false if it is 0
+   * \param motionTimeMs  The time since the magnitude was 0
+   *
+   * \return True if the key is mapped to an action, false otherwise
+   */
+  virtual bool OnDiscreteMotion(bool bPressed, unsigned int motionTimeMs) = 0;
 };
 } // namespace KEYMAP
 } // namespace KODI

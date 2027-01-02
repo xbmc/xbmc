@@ -229,6 +229,9 @@ bool CAirTunesServer::OnAction(const CAction &action)
     case ACTION_VOLUME_DOWN:
     case ACTION_MUTE:
     {
+      if (!action.GetAmount())
+        break;
+
       std::unique_lock lock(m_actionQueueLock);
       m_actionQueue.push_back(action);
       m_processActions.Set();

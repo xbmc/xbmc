@@ -22,6 +22,8 @@ using namespace KODI;
 using namespace KEYMAP;
 
 #define DIGITAL_ANALOG_THRESHOLD 0.5f
+#define DISCRETE_ANALOG_RAMPUP_TIME_MS 1500
+#define DISCRETE_ANALOG_START_VALUE 0.3f
 
 #define HOLD_TIMEOUT_MS 500
 #define REPEAT_TIMEOUT_MS 50
@@ -57,6 +59,15 @@ void CKeyHandler::Reset()
 bool CKeyHandler::OnDigitalMotion(bool bPressed, unsigned int holdTimeMs)
 {
   return OnAnalogMotion(bPressed ? 1.0f : 0.0f, holdTimeMs);
+}
+
+bool CKeyHandler::OnDiscreteMotion(bool bPressed, unsigned int motionTimeMs)
+{
+  m_bDiscrete = true;
+  const bool bHandled = OnAnalogMotion(bPressed ? 1.0f : 0.0f, motionTimeMs);
+  m_bDiscrete = false;
+
+  return bHandled;
 }
 
 bool CKeyHandler::OnAnalogMotion(float magnitude, unsigned int motionTimeMs)
@@ -116,6 +127,17 @@ bool CKeyHandler::OnAnalogMotion(float magnitude, unsigned int motionTimeMs)
     dispatchAction = ProcessActions(std::move(allActions), windowId, magnitude, holdTimeMs);
   }
 
+  // If analog value is discrete, ramp up magnitude while the key is held
+  const unsigned int rampTimeMs = dispatchAction.GetHoldTime();
+  if (m_bDiscrete && bPressed && rampTimeMs < DISCRETE_ANALOG_RAMPUP_TIME_MS &&
+      ACTION::CActionTranslator::IsAnalog(dispatchAction.GetID()))
+  {
+    const float ramped = std::max(static_cast<float>(rampTimeMs) / DISCRETE_ANALOG_RAMPUP_TIME_MS,
+                                  DISCRETE_ANALOG_START_VALUE);
+    dispatchAction =
+        CAction(dispatchAction.GetID(), ramped, 0.0f, dispatchAction.GetName(), rampTimeMs);
+  }
+
   // If specific action was sent last frame but not this one, send a release event
   if (dispatchAction.GetID() != m_lastAction.GetID())
   {
@@ -133,6 +155,14 @@ bool CKeyHandler::OnAnalogMotion(float magnitude, unsigned int motionTimeMs)
   {
     m_actionHandler->OnAction(dispatchAction);
     bHandled = true;
+
+    // A short press is only sent on release, so end it as well
+    if (ACTION::CActionTranslator::IsAnalog(dispatchAction.GetID()) &&
+        dispatchAction.GetAmount() > magnitude)
+    {
+      dispatchAction.ClearAmount();
+      m_actionHandler->OnAction(dispatchAction);
+    }
   }
 
   m_bHeld = bPressed;

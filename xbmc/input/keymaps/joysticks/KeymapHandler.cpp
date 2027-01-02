@@ -109,6 +109,16 @@ bool CKeymapHandler::OnButtonMotion(const FeatureName& feature,
   return handler->OnAnalogMotion(magnitude, motionTimeMs);
 }
 
+bool CKeymapHandler::OnDiscreteButtonMotion(const FeatureName& feature,
+                                            bool bPressed,
+                                            unsigned int motionTimeMs)
+{
+  const std::string keyName = CJoystickUtils::MakeKeyName(feature);
+
+  IKeyHandler* handler = GetKeyHandler(keyName);
+  return handler->OnDiscreteMotion(bPressed, motionTimeMs);
+}
+
 bool CKeymapHandler::OnAnalogStickMotion(const FeatureName& feature,
                                          float x,
                                          float y,
