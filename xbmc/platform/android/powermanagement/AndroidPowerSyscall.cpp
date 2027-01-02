@@ -29,19 +29,23 @@ int CAndroidPowerSyscall::BatteryLevel()
 
 bool CAndroidPowerSyscall::PumpPowerEvents(IPowerEventsCallback *callback)
 {
-  switch (m_state)
+  switch (m_state.exchange(REPORTED))
   {
     case SUSPENDED:
+      if (m_suspended)
+        return false;
+      m_suspended = true;
       callback->OnSleep();
       CLog::Log(LOGINFO, "{}: OnSleep called", __FUNCTION__);
-      break;
+      return true;
     case RESUMED:
+      if (!m_suspended)
+        return false;
+      m_suspended = false;
       callback->OnWake();
       CLog::Log(LOGINFO, "{}: OnWake called", __FUNCTION__);
-      break;
+      return true;
     default:
       return false;
   }
-  m_state = REPORTED;
-  return true;
 }
