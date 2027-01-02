@@ -104,6 +104,23 @@ public:
    */
   unsigned int GetButtonCode() const { return m_buttonCode; }
 
+  /*! \brief Whether the button code is that of a key of Kodi's keymaps, as a keyboard, remote or
+   gamepad sends it; a custom controller of the event server sends codes of its own
+   \return true if the action was made from a key
+   */
+  bool HasKeyButtonCode() const { return m_keyButtonCode; }
+
+  /*! \brief Whether the user raised the action through an input: a key or button of any device,
+   the event server or JSON-RPC Input, rather than Kodi itself
+   \return true if an input raised the action
+   */
+  bool IsFromInput() const { return m_fromInput; }
+
+  /*! \brief Mark the action as raised through an input
+   \param fromInput true if an input raised the action
+   */
+  void SetFromInput(bool fromInput) { m_fromInput = fromInput; }
+
   bool IsAnalog() const;
 
 private:
@@ -116,6 +133,8 @@ private:
   float m_repeat = 0.0f;
   unsigned int m_holdTime = 0;
   unsigned int m_buttonCode = 0;
+  bool m_keyButtonCode = false;
   wchar_t m_unicode = 0;
   std::string m_text;
+  bool m_fromInput = false;
 };
