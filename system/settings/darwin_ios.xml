@@ -19,6 +19,16 @@
       </group>
     </category>
   </section>
+  <section id="games">
+    <category id="gamesgeneral">
+      <group id="1">
+        <setting id="gamesgeneral.adjustrefreshrate">
+          <default>0</default> <!-- ADJUST_REFRESHRATE_OFF -->
+          <visible>false</visible>
+        </setting>
+      </group>
+    </category>
+  </section>
   <section id="system">
     <category id="display">
       <group id="1">

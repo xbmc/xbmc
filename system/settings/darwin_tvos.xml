@@ -94,6 +94,20 @@
       </group>
     </category>
   </section>
+  <section id="games">
+    <category id="gamesgeneral">
+      <group id="1">
+        <setting id="gamesgeneral.adjustrefreshrate">
+          <dependencies>
+            <!-- TVOSDisplayManager doesn't switch the display while the video setting is off -->
+            <dependency type="enable">
+              <condition setting="videoplayer.adjustrefreshrate" operator="!is">0</condition>
+            </dependency>
+          </dependencies>
+        </setting>
+      </group>
+    </category>
+  </section>
   <section id="services" label="14036" help="36319">
     <category id="airplay" label="1273" help="36602">
       <visible>false</visible>

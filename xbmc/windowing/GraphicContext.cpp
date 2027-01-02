@@ -417,11 +417,21 @@ RESOLUTION_INFO CGraphicContext::GetRasterResInfo() const
   return info;
 }
 
-void CGraphicContext::SetFullScreenVideo(bool bOnOff, CEvent* abortEvent)
+void CGraphicContext::SetFullScreenVideo(bool bOnOff,
+                                         CEvent* abortEvent,
+                                         std::optional<AdjustRefreshRate> gameAdjustRefreshRate)
 {
   std::unique_lock lock(*this);
 
   m_bFullScreenVideo = bOnOff;
+
+  // A game is stopped without knowing that it was a game, so remember its setting
+  if (bOnOff)
+    m_gameAdjustRefreshRate = gameAdjustRefreshRate;
+
+  const AdjustRefreshRate adjustRefreshRate = m_gameAdjustRefreshRate.value_or(
+      static_cast<AdjustRefreshRate>(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+          CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE)));
 
   if (m_bFullScreenRoot)
   {
@@ -432,7 +442,7 @@ void CGraphicContext::SetFullScreenVideo(bool bOnOff, CEvent* abortEvent)
       bTriggerUpdateRes = true;
     else
     {
-      bool allowDesktopRes = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) == ADJUST_REFRESHRATE_ALWAYS;
+      bool allowDesktopRes = adjustRefreshRate == ADJUST_REFRESHRATE_ALWAYS;
       if (!allowDesktopRes)
       {
         if (appPlayer->IsPlayingVideo())
@@ -440,7 +450,7 @@ void CGraphicContext::SetFullScreenVideo(bool bOnOff, CEvent* abortEvent)
       }
     }
 
-    bool allowResolutionChangeOnStop = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_ON_START;
+    bool allowResolutionChangeOnStop = adjustRefreshRate != ADJUST_REFRESHRATE_ON_START;
     RESOLUTION targetResolutionOnStop = RES_DESKTOP;
     if (bTriggerUpdateRes)
       appPlayer->TriggerUpdateResolution();
@@ -456,6 +466,13 @@ void CGraphicContext::SetFullScreenVideo(bool bOnOff, CEvent* abortEvent)
   }
   else
     SetVideoResolution(RES_WINDOW, false, abortEvent);
+}
+
+void CGraphicContext::SetFullScreenVideoRendering(bool bOnOff)
+{
+  std::unique_lock lock(*this);
+
+  m_bFullScreenVideo = bOnOff;
 }
 
 bool CGraphicContext::IsFullScreenVideo() const
