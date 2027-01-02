@@ -7,7 +7,7 @@ msgstr ""
 "Project-Id-Version: KODI Main\n"
 "Report-Msgid-Bugs-To: translations@kodi.tv\n"
 "POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"PO-Revision-Date: 2026-12-22 18:19+0000\n"
+"PO-Revision-Date: 2027-01-01 16:42+0000\n"
 "Last-Translator: asereze <lmelonimamo@yahoo.it>\n"
 "Language-Team: Sardinian (Italy) <https://kodi.weblate.cloud/projects/kodi-add-ons-skins/skin-estuary/sc_it/>\n"
 "MIME-Version: 1.0\n"
@@ -150,7 +150,7 @@ msgstr "Òrdina pro"
 #: /xml/Includes_MediaMenu.xml
 msgctxt "#31023"
 msgid "Viewtype"
-msgstr "Tipu de vista"
+msgstr "Casta de vista"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31024"
@@ -252,7 +252,7 @@ msgstr "Optziones de s'iscalita"
 #: /xml/SmartPlaylistEditor.xml
 msgctxt "#31043"
 msgid "Set the type and add rules to create a smart playlist. These playlists are dynamic and include all media items from your database which apply to your chosen rules."
-msgstr "Imposta su tipu e annanghe règulas pro creare un'iscalita inteligente. Custas iscalitas sunt dinàmicas e cuntenent totu sos elementos multimediales de sa base de datos tua chi currispondent a sas règulas chi as isseberadu."
+msgstr "Imposta sa casta e annanghe règulas pro creare un'iscalita inteligente. Custas iscalitas sunt dinàmicas e cuntenent totu sos elementos multimediales de sa base de datos tua chi currispondent a sas règulas chi as isseberadu."
 
 #: /xml/DialogPVRGroupManager.xml
 msgctxt "#31044"
@@ -312,7 +312,7 @@ msgstr "Incarca [B]Manca[/B] pro andare unu passu in segus, o [B]Dereta[/B] pro 
 #: /xml/Variables.xml
 msgctxt "#31055"
 msgid "Press [B]Right[/B] to frame advance"
-msgstr "Incarca [B]Dereta[/B] pro passare a su fotogramma imbeniente"
+msgstr "Incarca [B]Dereta[/B] pro colare a su fotogramma imbeniente"
 
 #: /xml/MyMusicNav.xml /xml/MyVideoNav.xml
 msgctxt "#31056"
@@ -333,7 +333,7 @@ msgstr "Atzessu automàticu a s'aviu"
 #: /xml/SkinSettings.xml
 msgctxt "#31061"
 msgid "Main menu items"
-msgstr "Elementos de su menù printzipale"
+msgstr "Menù printzipale"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31062"
@@ -504,7 +504,7 @@ msgstr "Sa biblioteca tua como est bòida. Pro la prenare cun sos cuntenutos mul
 #: /xml/Home.xml
 msgctxt "#31105"
 msgid "Add video sources and set the appropriate content type in order to populate your video libraries."
-msgstr "Annanghe fontes de vìdeos e imposta su tipu de cuntenutu adatu pro prenare sas bibliotecas de vìdeos tuas."
+msgstr "Annanghe fontes de vìdeos e imposta sa casta de cuntenutu adata pro prenare sas bibliotecas de vìdeos tuas."
 
 #: /xml/Variables.xml
 msgctxt "#31106"
@@ -748,12 +748,12 @@ msgstr "Vìdeos musicales a casu"
 #: /xml/Includes.xml
 msgctxt "#31153"
 msgid "You do not have any add-ons of this type installed. Enter the add-on browser to download add-ons created by our community."
-msgstr "Non tenes perunu cumplementu de custu tipu installadu. Intra in s'esploradore de cumplementos pro iscarrigare cumplementos creados dae sa comunidade nostra."
+msgstr "Non tenes perunu cumplementu de custa casta installadu. Intra in s'esploradore de cumplementos pro iscarrigare cumplementos creados dae sa comunidade nostra."
 
 #: /xml/MyWeather.xml
 msgctxt "#31154"
 msgid "Press OK to switch between locations"
-msgstr "Incarca AB pro passare dae unu logu a s'àteru"
+msgstr "Incarca AB pro colare dae unu logu a s'àteru"
 
 #: /xml/VideoOSDBookmarks.xml
 msgctxt "#31155"
@@ -804,7 +804,7 @@ msgstr "Ammustra s'isfundu de fanart"
 #: /xml/SkinSettings.xml
 msgctxt "#31164"
 msgid "Choose kind of profile identification"
-msgstr "Issèbera su tipu de identificatzione de su profilu"
+msgstr "Issèbera sa casta de identificatzione de su profilu"
 
 #. Label for the kind of profile identification
 #: /xml/SkinSettings.xml
@@ -840,7 +840,7 @@ msgstr "Impostatziones de sas illustratziones."
 #: /xml/SkinSettings.xml
 msgctxt "#31170"
 msgid "On screen display"
-msgstr "Visualizatzione in s'ischermu"
+msgstr "In s'ischermu (OSD)"
 
 #. Helper text for the label of OSD settings category
 #: /xml/SkinSettings.xml
@@ -886,12 +886,12 @@ msgstr "Issèbera su pachete de iconas de su mèteu"
 #: /xml/SkinSettings.xml
 msgctxt "#31178"
 msgid "In cinemas (Skin Info Service)"
-msgstr ""
+msgstr "In sos tzìnemas (Skin Info Service)"
 
 #: /xml/SkinSettings.xml
 msgctxt "#31179"
 msgid "Next aired (Skin Info Service)"
-msgstr ""
+msgstr "Trasmissione imbeniente (Skin Info Service)"
 
 #empty strings from id 31180 to 31596
 #. Button to select Player Process Info window
@@ -916,7 +916,7 @@ msgstr "Decodificadore de àudio"
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31600"
 msgid "Video codec"
-msgstr "Codec de vìdeu"
+msgstr "Codificadore de vìdeu"
 
 #. Label to show the video resolution
 #: /xml/DialogPlayerProcessInfo.xml
@@ -940,7 +940,7 @@ msgstr "Velotzidade de bit de su vìdeu"
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31604"
 msgid "Audio codec"
-msgstr "Codec de àudio"
+msgstr "Codificadore de àudio"
 
 #. Label to show the number of audio channels
 #: /xml/DialogPlayerProcessInfo.xml
@@ -964,7 +964,7 @@ msgstr "Risolutzione de s'ischermu"
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31608"
 msgid "System rendering speed"
-msgstr "Velotzidade de rendering de su sistema"
+msgstr "Velotzidade de renderizatzione de su sistema"
 
 #. Label to show the system CPU usage
 #: /xml/DialogPlayerProcessInfo.xml
@@ -1000,7 +1000,7 @@ msgstr "Decodificadore de sutatìtulos"
 #: /xml/DialogPlayerProcessInfo.xml
 msgctxt "#31614"
 msgid "Subtitle codec"
-msgstr "Codec de sutatìtulos"
+msgstr "Codificadore de sutatìtulos"
 
 #. Label to show the subtitle language
 #: /xml/DialogPlayerProcessInfo.xml
