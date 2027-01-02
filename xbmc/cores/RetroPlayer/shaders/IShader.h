@@ -98,5 +98,13 @@ public:
    * is kept.
    */
   virtual void ReleaseTextureReferences() {}
+
+  /*!
+   * \brief Whether the shader reads the frame count, so its output can change while its input
+   *        doesn't
+   *
+   * True unless the shader knows it doesn't.
+   */
+  virtual bool UsesFrameCount() const { return true; }
 };
 } // namespace KODI::SHADER

@@ -47,6 +47,7 @@ public:
                          const std::vector<std::unique_ptr<IShader>>& pShaders,
                          uint64_t frameCount) override;
   void UpdateMVP() override;
+  bool UsesFrameCount() const override { return m_FrameCountLoc != -1; }
 
   // OpenGL interface
   void Delete();
