@@ -1,5 +1,6 @@
 if(TARGET ${APP_NAME_LC}::Python)
   set(SOURCES TestDialogProgressBG.cpp
+              TestLanguageHook.cpp
               TestPythonBindings.cpp
               TestWindowControls.cpp
               TestWindowGetControl.cpp)
