@@ -21,6 +21,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -524,6 +525,8 @@ private:
   std::atomic<std::chrono::nanoseconds> m_fedAudioPts{NO_PTS};
   std::atomic<std::chrono::nanoseconds> m_fedVideoPts{NO_PTS};
   std::atomic<bool> m_started{false};
+  // only accessed by the audio thread, or while that thread is paused or not running
+  std::optional<std::chrono::steady_clock::time_point> m_audioHoldStart;
 
   BitstreamStats m_audioStats{};
   BitstreamStats m_videoStats{};
