@@ -44,6 +44,7 @@
 #include "settings/windows/GUIWindowSettingsCategory.h"
 #include "settings/windows/GUIWindowSettingsScreenCalibration.h"
 #include "threads/SingleLock.h"
+#include "utils/Profiling.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -1290,6 +1291,8 @@ bool RenderOrderSortFunction(const std::shared_ptr<CGUIWindow>& first,
 
 void CGUIWindowManager::Process(unsigned int currentTime)
 {
+  KODI_PROFILE_ZONE("CGUIWindowManager::Process");
+
   assert(CServiceBroker::GetAppMessenger()->IsProcessThread());
   std::unique_lock lock(CServiceBroker::GetWinSystem()->GetGfxContext());
 
@@ -1438,6 +1441,8 @@ void CGUIWindowManager::RenderEx() const
 
 bool CGUIWindowManager::Render()
 {
+  KODI_PROFILE_ZONE("CGUIWindowManager::Render");
+
   assert(CServiceBroker::GetAppMessenger()->IsProcessThread());
   CSingleExit lock(CServiceBroker::GetWinSystem()->GetGfxContext());
 

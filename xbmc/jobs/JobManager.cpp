@@ -10,6 +10,7 @@
 
 #include "jobs/IJobCallback.h"
 #include "threads/Thread.h"
+#include "utils/Profiling.h"
 #include "utils/log.h"
 
 #include <algorithm>
@@ -62,6 +63,9 @@ public:
       bool success{false};
       try
       {
+        KODI_PROFILE_ZONE("CJob::DoWork");
+        KODI_PROFILE_ZONE_TEXT(job->GetType());
+
         success = job->DoWork();
       }
       catch (...)

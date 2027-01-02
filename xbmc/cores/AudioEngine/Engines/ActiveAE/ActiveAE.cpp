@@ -22,6 +22,7 @@
 #include "cores/DataCacheCore.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/Profiling.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
@@ -2192,6 +2193,8 @@ void CActiveAE::UnconfigureSink()
 
 bool CActiveAE::RunStages()
 {
+  KODI_PROFILE_ZONE("CActiveAE::RunStages");
+
   bool busy = false;
 
   // serve input streams

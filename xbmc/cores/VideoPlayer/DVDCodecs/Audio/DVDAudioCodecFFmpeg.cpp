@@ -16,6 +16,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/Profiling.h"
 #include "utils/log.h"
 
 extern "C" {
@@ -155,6 +156,8 @@ void CDVDAudioCodecFFmpeg::Dispose()
 
 bool CDVDAudioCodecFFmpeg::AddData(const DemuxPacket &packet)
 {
+  KODI_PROFILE_ZONE("CDVDAudioCodecFFmpeg::AddData");
+
   if (!m_pCodecContext)
     return false;
 
@@ -195,6 +198,8 @@ bool CDVDAudioCodecFFmpeg::AddData(const DemuxPacket &packet)
 
 void CDVDAudioCodecFFmpeg::GetData(DVDAudioFrame &frame)
 {
+  KODI_PROFILE_ZONE("CDVDAudioCodecFFmpeg::GetData");
+
   frame.nb_frames = 0;
 
   uint8_t* data[16]{};

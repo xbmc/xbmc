@@ -24,6 +24,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
+#include "utils/Profiling.h"
 #include "utils/log.h"
 #include "windowing/GuiGeometry.h"
 
@@ -1167,6 +1168,8 @@ const std::string& CGraphicContext::GetMediaDir() const
 
 void CGraphicContext::Flip(bool rendered, bool videoLayer)
 {
+  KODI_PROFILE_ZONE("CGraphicContext::Flip");
+
   CServiceBroker::GetRenderSystem()->PresentRender(rendered, videoLayer);
 
   if(m_stereoMode != m_nextStereoMode)

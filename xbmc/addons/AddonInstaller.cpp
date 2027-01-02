@@ -40,6 +40,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/FileOperationJob.h"
 #include "utils/FileUtils.h"
+#include "utils/Profiling.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -843,6 +844,7 @@ bool CAddonInstallJob::DoWork()
   }
 
   m_currentType = CAddonInstallJob::TYPE_INSTALL;
+  KODI_PROFILE_ZONE("CAddonInstallJob install");
 
   // run any pre-install functions
   ADDON::OnPreInstall(m_addon);

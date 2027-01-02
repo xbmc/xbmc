@@ -112,6 +112,7 @@ option(ENABLE_OPTICAL     "Enable optical support?" ON)
 option(ENABLE_PYTHON      "Enable python support?" ON)
 option(ENABLE_TESTING     "Enable testing support?" ON)
 option(ENABLE_PCH         "Enable precompiled headers (non-Windows)?" ON)
+option(ENABLE_TRACY       "Enable markers for the Tracy profiler (needs TRACY_SOURCE_DIR)?" OFF)
 
 # Internal Depends - supported on all platforms
 
@@ -309,6 +310,10 @@ endforeach()
 # Check optional deps first, since their availability can influence required ones, e.g. ffmpeg
 core_optional_dep(${optional_deps})
 core_require_dep(${required_deps})
+
+if(ENABLE_TRACY)
+  core_require_dep(Tracy)
+endif()
 
 # Check for any libs to be packaged with main app. eg libaacs
 # These libs are not directly linked with main app, but may be used if available from a
