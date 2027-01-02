@@ -694,7 +694,8 @@ float CWinSystemGbm::GetFrameLatencyAdjustment()
   // DRM and steady_clock both use CLOCK_MONOTONIC on Linux.
   const std::chrono::steady_clock::time_point lastVblank{std::chrono::nanoseconds{vblank}};
   const auto elapsed = std::chrono::steady_clock::now() - lastVblank;
-  if (elapsed <= 0ns || elapsed >= maxVblankAgeInRefreshes * period)
+  // The timestamp is for the end of the vblank interval, so it is still ahead at its start.
+  if (elapsed <= -period || elapsed >= maxVblankAgeInRefreshes * period)
     return 0.0f;
 
   // Only the elapsed part of the current refresh shortens the remaining wait.
