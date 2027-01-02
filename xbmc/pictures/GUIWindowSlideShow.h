@@ -189,6 +189,7 @@ private:
   bool m_bErrorMessage;
   bool m_showHdr = false; //!< HDR pictures switch the display to HDR
   bool m_hdrOutput = false;
+  bool m_renderHdr = false; //!< Render() has run, so RenderEx() draws the HDR picture
   bool m_hdrEntered = false; //!< An HDR picture has been shown in this slideshow
   //! Reset() has replaced the slideshow since its HDR state was set
   std::atomic_bool m_hdrStale{false};

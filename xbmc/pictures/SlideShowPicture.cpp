@@ -22,6 +22,7 @@
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES
 #endif
+#include <cmath>
 #include <cstddef>
 #include <math.h>
 
@@ -96,6 +97,12 @@ bool CSlideShowPic::IsAnimating() const
           m_iCounter >= m_transitionEnd.start || // Inside end transition
           (m_iCounter >= m_transitionTemp.start &&
            m_iCounter < m_transitionTemp.start + m_transitionTemp.length)); // Inside display effect
+}
+
+bool CSlideShowPic::IsStill() const
+{
+  return m_displayEffect == EFFECT_NONE && m_transitionTemp.type == TRANSITION_NONE &&
+         m_iCounter >= m_transitionStart.length && m_iCounter < m_transitionEnd.start;
 }
 
 void CSlideShowPic::SetTexture(int iSlideNumber,
@@ -316,6 +323,16 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
 
   UpdateAlpha();
 
+  // The display doesn't pace frames that aren't drawn, so count those by time,
+  // up to a second at once, as Kodi may have been minimized
+  const bool still = IsStill();
+  const int frames =
+      still ? static_cast<int>(
+                  std::lround(static_cast<float>(std::min(currentTime - m_lastTime, 1000u)) *
+                              CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS() / 1000.0f))
+            : 1;
+  m_lastTime = currentTime;
+
   bool bPaused = m_bPause | (m_fZoomAmount != 1.0f);
   // check if we're doing a temporary effect (such as rotate + zoom)
   if (m_transitionTemp.type != TRANSITION_NONE)
@@ -400,7 +417,7 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
   }
   if (m_displayEffect != EFFECT_NO_TIMEOUT && bPaused && !m_bTransitionImmediately)
   { // paused - increment the last transition start time
-    m_transitionEnd.start++;
+    m_transitionEnd.start += frames;
   }
   if (m_iCounter >= m_transitionEnd.start)
     m_bDrawNextImage = true;
@@ -410,7 +427,9 @@ void CSlideShowPic::Process(unsigned int currentTime, CDirtyRegionList &dirtyreg
     if (m_displayEffect == EFFECT_NO_TIMEOUT)
       CLog::Log(LOGDEBUG, "Incrementing counter ({}) while not in slideshow (startlength={},endstart={},endlength={})", m_iCounter, m_transitionStart.length, m_transitionEnd.start, m_transitionEnd.length);
     */
-    m_iCounter++;
+    m_iCounter += frames;
+    if (still && m_iCounter > m_transitionEnd.start)
+      m_iCounter = m_transitionEnd.start;
   }
 
   RESOLUTION_INFO info = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
