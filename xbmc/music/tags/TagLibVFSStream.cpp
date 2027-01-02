@@ -18,6 +18,15 @@ using namespace XFILE;
 using namespace TagLib;
 using namespace MUSIC_INFO;
 
+namespace
+{
+#if (TAGLIB_MAJOR_VERSION >= 2)
+using FileOffset = TagLib::offset_t;
+#else
+using FileOffset = long;
+#endif
+} // unnamed namespace
+
 /*!
  * Construct a File object and opens the \a file.  \a file should be a
  * be an XBMC Vfile.
@@ -137,8 +146,8 @@ void TagLibVFSStream::insert(const ByteVector &data, TagLib::ulong start, TagLib
     bufferLength += bufferSize();
 
   // Set where to start the reading and writing.
-  long readPosition = start + replace;
-  long writePosition = start;
+  FileOffset readPosition = start + replace;
+  FileOffset writePosition = start;
   ByteVector buffer;
 #if (TAGLIB_MAJOR_VERSION >= 2)
   ByteVector aboutToOverwrite(static_cast<unsigned int>(bufferLength));
@@ -217,8 +226,8 @@ void TagLibVFSStream::removeBlock(TagLib::ulong start, TagLib::ulong length)
   TagLib::ulong bufferLength = bufferSize();
 #endif
 
-  long readPosition = start + length;
-  long writePosition = start;
+  FileOffset readPosition = start + length;
+  FileOffset writePosition = start;
 
 #if (TAGLIB_MAJOR_VERSION >= 2)
   ByteVector buffer(static_cast<unsigned int>(bufferLength));
@@ -288,10 +297,10 @@ void TagLibVFSStream::seek(TagLib::offset_t offset, Position p)
 void TagLibVFSStream::seek(long offset, Position p)
 #endif
 {
-  const long fileLen = length();
+  const FileOffset fileLen = length();
   if (m_bIsReadOnly && fileLen > 0)
   {
-    long startPos;
+    FileOffset startPos;
     if (p == Beginning)
       startPos = 0;
     else if (p == Current)

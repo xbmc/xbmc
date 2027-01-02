@@ -1273,7 +1273,7 @@ bool CTagLoaderTagLib::Load(const std::string& strFileName, CMusicInfoTag& tag, 
     return false;
   }
 
-  long file_length = stream->length();
+  const auto file_length = stream->length();
 
   if (file_length == 0) // a stream returns zero as the length
   {
