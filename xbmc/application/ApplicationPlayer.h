@@ -172,6 +172,7 @@ public:
   void SetAudioStream(int iStream);
   void SetAVDelay(float fValue = 0.0f);
   void SetBookmarks(const std::vector<std::chrono::milliseconds>& bookmarks);
+  void SetDecodersReleased(bool released);
   void SetDynamicRangeCompression(long drc);
   void NotifyAudioChainReady();
   void SetMute(bool bOnOff);
