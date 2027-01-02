@@ -906,7 +906,6 @@
 					<bottom>-10</bottom>
 					<movement>7</movement>
 					<focusposition>0</focusposition>
-					<onfocus>ClearProperty(listposition,home)</onfocus>
 					<onright>SetFocus($INFO[Container(9000).ListItem.Property(menu_id)])</onright>
 					<onup>700</onup>
 					<ondown>700</ondown>
