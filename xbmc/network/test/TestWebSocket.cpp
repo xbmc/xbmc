@@ -54,7 +54,9 @@ TEST(TestWebSocket, ACompleteHandshakeIsAccepted)
                    "Sec-WebSocket-Key: " + std::string(KEY) + "\r\n");
 
   std::string response;
-  CWebSocket* websocket = CWebSocketManager::Handle(request.data(), request.size(), response);
+  bool incomplete = false;
+  CWebSocket* websocket =
+      CWebSocketManager::Handle(request.data(), request.size(), response, incomplete);
 
   ASSERT_NE(nullptr, websocket);
   EXPECT_FALSE(response.empty());
@@ -78,7 +80,9 @@ TEST(TestWebSocket, AHandshakeMissingARequiredHeaderIsRejected)
     const std::string stripped = request.erase(pos, header.size());
 
     std::string response;
-    CWebSocket* websocket = CWebSocketManager::Handle(stripped.data(), stripped.size(), response);
+    bool incomplete = false;
+    CWebSocket* websocket =
+        CWebSocketManager::Handle(stripped.data(), stripped.size(), response, incomplete);
 
     EXPECT_EQ(nullptr, websocket) << "handshake without " << header << " was accepted";
     EXPECT_TRUE(response.starts_with("HTTP/1.1 400"));
@@ -93,7 +97,9 @@ TEST(TestWebSocket, AHandshakeWithAnInvalidKeyIsRejected)
                    "Sec-WebSocket-Key: short\r\n");
 
   std::string response;
-  CWebSocket* websocket = CWebSocketManager::Handle(request.data(), request.size(), response);
+  bool incomplete = false;
+  CWebSocket* websocket =
+      CWebSocketManager::Handle(request.data(), request.size(), response, incomplete);
 
   EXPECT_EQ(nullptr, websocket);
   EXPECT_TRUE(response.starts_with("HTTP/1.1 400"));
@@ -105,7 +111,9 @@ TEST(TestWebSocket, AVersion8HandshakeMissingARequiredHeaderIsRejected)
   const std::string request = HandshakeV8("", "Sec-WebSocket-Key: short\r\n");
 
   std::string response;
-  CWebSocket* websocket = CWebSocketManager::Handle(request.data(), request.size(), response);
+  bool incomplete = false;
+  CWebSocket* websocket =
+      CWebSocketManager::Handle(request.data(), request.size(), response, incomplete);
 
   EXPECT_EQ(nullptr, websocket);
   EXPECT_TRUE(response.starts_with("HTTP/1.1 400"));
@@ -119,7 +127,9 @@ TEST(TestWebSocket, AFragmentedMessageSurvivesBufferReuse)
                    "Sec-WebSocket-Key: " + std::string(KEY) + "\r\n");
 
   std::string response;
-  CWebSocket* websocket = CWebSocketManager::Handle(request.data(), request.size(), response);
+  bool incomplete = false;
+  CWebSocket* websocket =
+      CWebSocketManager::Handle(request.data(), request.size(), response, incomplete);
   ASSERT_NE(nullptr, websocket);
 
   const CWebSocketFrame first(WebSocketTextFrame, "Hello ", 6, false, true, 0x01020304);
@@ -156,7 +166,9 @@ TEST(TestWebSocket, AnIncompleteMaskedFrameWaitsForTheRest)
                    "Sec-WebSocket-Key: " + std::string(KEY) + "\r\n");
 
   std::string response;
-  CWebSocket* websocket = CWebSocketManager::Handle(request.data(), request.size(), response);
+  bool incomplete = false;
+  CWebSocket* websocket =
+      CWebSocketManager::Handle(request.data(), request.size(), response, incomplete);
   ASSERT_NE(nullptr, websocket);
 
   const std::string payload(4090, 'x');
@@ -182,7 +194,9 @@ TEST(TestWebSocket, AnUnfinishedFragmentedMessageIsSizeLimited)
                    "Sec-WebSocket-Key: " + std::string(KEY) + "\r\n");
 
   std::string response;
-  CWebSocket* websocket = CWebSocketManager::Handle(request.data(), request.size(), response);
+  bool incomplete = false;
+  CWebSocket* websocket =
+      CWebSocketManager::Handle(request.data(), request.size(), response, incomplete);
   ASSERT_NE(nullptr, websocket);
 
   const std::string payload(2 * 1024 * 1024 + 16, 'x');
@@ -212,7 +226,9 @@ TEST(TestWebSocket, AFrameLengthThatWrapsTheSizeCheckIsRejected)
                    "Sec-WebSocket-Key: " + std::string(KEY) + "\r\n");
 
   std::string response;
-  CWebSocket* websocket = CWebSocketManager::Handle(request.data(), request.size(), response);
+  bool incomplete = false;
+  CWebSocket* websocket =
+      CWebSocketManager::Handle(request.data(), request.size(), response, incomplete);
   ASSERT_NE(nullptr, websocket);
 
   std::string frame;
@@ -239,7 +255,9 @@ TEST(TestWebSocket, ACompletedFragmentedMessageResetsTheSizeLimit)
                    "Sec-WebSocket-Key: " + std::string(KEY) + "\r\n");
 
   std::string response;
-  CWebSocket* websocket = CWebSocketManager::Handle(request.data(), request.size(), response);
+  bool incomplete = false;
+  CWebSocket* websocket =
+      CWebSocketManager::Handle(request.data(), request.size(), response, incomplete);
   ASSERT_NE(nullptr, websocket);
 
   const std::string payload(1024 * 1024, 'x');
