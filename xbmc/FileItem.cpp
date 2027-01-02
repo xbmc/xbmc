@@ -2426,6 +2426,13 @@ bool CFileItem::HasVideoInfoTag() const
   return m_pvrRecordingInfoTag != nullptr || m_videoInfoTag != nullptr;
 }
 
+void CFileItem::ClearVideoInfoTag()
+{
+  delete m_videoInfoTag;
+  m_videoInfoTag = nullptr;
+  SetInvalid();
+}
+
 CVideoInfoTag* CFileItem::GetVideoInfoTag()
 {
   std::unique_lock lock(m_infoTagSection);

@@ -10,7 +10,11 @@
 #include "GUIUserMessages.h"
 #include "PlayListPlayer.h"
 #include "guilib/GUIMessage.h"
+#include "music/MusicFileItemClassify.h"
+#include "music/tags/MusicInfoTag.h"
 #include "playlists/PlayList.h"
+#include "video/VideoFileItemClassify.h"
+#include "video/VideoInfoTag.h"
 
 #include <memory>
 
@@ -27,7 +31,21 @@ public:
   bool IsRepeatedOne(PLAYLIST::Id playlistId) const { return RepeatedOne(playlistId); }
 
   bool PlaybackStarted() const { return m_bPlaybackStarted; }
+
+  using CPlayListPlayer::ForgetVideoPlaybackOfAudio;
 };
+
+// An add-on address as JSON-RPC builds it once the files table has a row for it: a video tag
+// holding playback state and nothing that says what the item is.
+CFileItem PlayedAddonItem()
+{
+  CFileItem item("plugin://plugin.example/?play=1", false);
+  CVideoInfoTag& tag{*item.GetVideoInfoTag()};
+  tag.m_iFileId = 42;
+  tag.SetPlayCount(3);
+  tag.SetResumePoint(120.0, 1800.0, "");
+  return item;
+}
 
 } // namespace
 
@@ -132,4 +150,75 @@ TEST_F(TestPlayListPlayer, TheStopOfAReplacedFileDoesNotEndThePlaylist)
 
   EXPECT_EQ(PLAYLIST::Id::TYPE_VIDEO, player.GetCurrentPlaylist());
   EXPECT_EQ(1, player.GetCurrentItemIdx());
+}
+
+// Player.Open on a radio station the video player has played once: the add-on describes it as
+// music, and an item left both audio and video is refused by Play().
+TEST(TestPlayListPlayerResolvedAddonItem, AStationPlayedAsVideoIsAudioAgain)
+{
+  CFileItem item{PlayedAddonItem()};
+  item.GetMusicInfoTag()->SetTitle("Station");
+
+  TestablePlayListPlayer::ForgetVideoPlaybackOfAudio(item);
+
+  EXPECT_FALSE(item.HasVideoInfoTag());
+  EXPECT_TRUE(MUSIC::IsAudio(item));
+  EXPECT_FALSE(VIDEO::IsVideo(item));
+}
+
+TEST(TestPlayListPlayerResolvedAddonItem, AnAudioMimeTypeSaysItIsAudioToo)
+{
+  CFileItem item{PlayedAddonItem()};
+  item.SetMimeType("audio/aacp");
+
+  TestablePlayListPlayer::ForgetVideoPlaybackOfAudio(item);
+
+  EXPECT_FALSE(item.HasVideoInfoTag());
+}
+
+// The row is all that makes these videos, and being a video is what makes them resume.
+TEST(TestPlayListPlayerResolvedAddonItem, AVideoResolvedWithoutATagStaysAVideo)
+{
+  for (const char* mimeType : {"", "application/dash+xml", "application/mp4", "video/mp4"})
+  {
+    CFileItem item{PlayedAddonItem()};
+    item.SetMimeType(mimeType);
+
+    TestablePlayListPlayer::ForgetVideoPlaybackOfAudio(item);
+
+    ASSERT_TRUE(item.HasVideoInfoTag()) << mimeType;
+    EXPECT_TRUE(item.GetVideoInfoTag()->GetResumePoint().IsSet()) << mimeType;
+    EXPECT_TRUE(VIDEO::IsVideo(item)) << mimeType;
+    EXPECT_FALSE(MUSIC::IsAudio(item)) << mimeType;
+  }
+}
+
+TEST(TestPlayListPlayerResolvedAddonItem, ATagThatDescribesTheItemStays)
+{
+  CFileItem titled{PlayedAddonItem()};
+  titled.GetVideoInfoTag()->m_strTitle = "Concert";
+  CFileItem typed{PlayedAddonItem()};
+  typed.GetVideoInfoTag()->m_type = "musicvideo";
+  CFileItem inLibrary{PlayedAddonItem()};
+  inLibrary.GetVideoInfoTag()->m_iDbId = 7;
+
+  for (CFileItem* item : {&titled, &typed, &inLibrary})
+  {
+    item->GetMusicInfoTag()->SetTitle("Concert");
+
+    TestablePlayListPlayer::ForgetVideoPlaybackOfAudio(*item);
+
+    EXPECT_TRUE(item->HasVideoInfoTag());
+  }
+}
+
+TEST(TestPlayListPlayerResolvedAddonItem, AnItemWithoutAVideoTagIsLeftAlone)
+{
+  CFileItem item("plugin://plugin.example/?play=1", false);
+  item.GetMusicInfoTag()->SetTitle("Station");
+
+  TestablePlayListPlayer::ForgetVideoPlaybackOfAudio(item);
+
+  EXPECT_FALSE(item.HasVideoInfoTag());
+  EXPECT_TRUE(item.HasMusicInfoTag());
 }

@@ -178,6 +178,11 @@ public:
   bool OnAction(const CAction &action);
 
 protected:
+  /*! \brief Drop a video tag that holds nothing but playback state from an item that is audio
+   \param item An item an add-on has just resolved
+   */
+  static void ForgetVideoPlaybackOfAudio(CFileItem& item);
+
   /*! \brief Returns true if the given is set to repeat all
    \param playlistId Playlist to be query
    \return true if the given playlist is set to repeat all, false otherwise.
