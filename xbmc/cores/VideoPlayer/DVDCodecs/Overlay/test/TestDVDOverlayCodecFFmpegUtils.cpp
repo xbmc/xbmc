@@ -26,6 +26,10 @@ public:
   {
     m_bitmap.palette[1] = 0xffffffff;
     m_bitmap.palette[2] = 0xff00ff00;
+    m_bitmap.palette[3] = 0x80ffffff;
+    m_bitmap.palette[4] = 0xffa00000;
+    m_bitmap.palette[5] = 0x40ffffff;
+    m_bitmap.palette[6] = 0xbfffffff;
   }
 
   void SetPixel(int x, int y, uint8_t color)
@@ -124,6 +128,84 @@ TEST(TestDVDOverlayCodecFFmpegUtils, RejectsPairOutsideTolerance)
 {
   TestBitmap bitmap(64, 12, 2, 1, 60, 10);
   FillPairWithMismatches(bitmap, 3);
+
+  EXPECT_FALSE(IsStereoBitmap(bitmap.Get(), BitmapStereoLayout::LEFT_RIGHT));
+}
+
+TEST(TestDVDOverlayCodecFFmpegUtils, DetectsSubpixelShiftedImages)
+{
+  // one eye image has sharp strokes, the other one is half a pixel to the right
+  TestBitmap bitmap(64, 24, 2, 1, 40, 22);
+  for (int y = 0; y < 10; ++y)
+  {
+    for (const int x : {4, 10, 25})
+    {
+      for (int i = 0; i < 4; ++i)
+        bitmap.SetPixel(x + i, 1 + y, 1);
+
+      bitmap.SetPixel(x, 13 + y, 3);
+      for (int i = 1; i < 4; ++i)
+        bitmap.SetPixel(x + i, 13 + y, 1);
+      bitmap.SetPixel(x + 4, 13 + y, 3);
+    }
+  }
+
+  EXPECT_TRUE(IsStereoBitmap(bitmap.Get(), BitmapStereoLayout::TOP_BOTTOM));
+}
+
+TEST(TestDVDOverlayCodecFFmpegUtils, DetectsThinStrokesShiftedToTheLeft)
+{
+  // either eye image is a quarter pixel to the left, its faint edge column comes first
+  for (const int sharpY : {1, 13})
+  {
+    const int shiftedY = 14 - sharpY;
+    TestBitmap bitmap(64, 24, 2, 1, 40, 22);
+    for (int y = 0; y < 10; ++y)
+    {
+      for (const int x : {4, 10, 25})
+      {
+        bitmap.SetPixel(x, sharpY + y, 1);
+        bitmap.SetPixel(x + 1, sharpY + y, 1);
+
+        bitmap.SetPixel(x - 1, shiftedY + y, 5);
+        bitmap.SetPixel(x, shiftedY + y, 1);
+        bitmap.SetPixel(x + 1, shiftedY + y, 6);
+      }
+    }
+
+    EXPECT_TRUE(IsStereoBitmap(bitmap.Get(), BitmapStereoLayout::TOP_BOTTOM)) << sharpY;
+  }
+}
+
+TEST(TestDVDOverlayCodecFFmpegUtils, RejectsImagesWithDifferentWidth)
+{
+  TestBitmap bitmap(64, 24, 2, 1, 40, 22);
+  for (int y = 0; y < 10; ++y)
+  {
+    for (const int x : {4, 5, 6, 10, 11, 25, 26, 27})
+    {
+      bitmap.SetPixel(x, 1 + y, 1);
+      bitmap.SetPixel(x, 13 + y, 1);
+    }
+    bitmap.SetPixel(29, 13 + y, 1);
+  }
+
+  EXPECT_FALSE(IsStereoBitmap(bitmap.Get(), BitmapStereoLayout::TOP_BOTTOM));
+}
+
+TEST(TestDVDOverlayCodecFFmpegUtils, RejectsWideMonoscopicCaptionWithBackground)
+{
+  TestBitmap bitmap(64, 12, 2, 1, 60, 10);
+  for (int y = 1; y < 11; ++y)
+  {
+    for (int x = 2; x < 62; ++x)
+      bitmap.SetPixel(x, y, 4);
+  }
+  for (int y = 3; y < 9; ++y)
+  {
+    for (const int x : {6, 9, 17, 24, 36, 43, 45, 56})
+      bitmap.SetPixel(x, y, 1);
+  }
 
   EXPECT_FALSE(IsStereoBitmap(bitmap.Get(), BitmapStereoLayout::LEFT_RIGHT));
 }
