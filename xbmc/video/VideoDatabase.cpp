@@ -10812,7 +10812,9 @@ unsigned int CVideoDatabase::GetRandomMusicVideoIDs(const std::string& strWhere,
   return 0;
 }
 
-int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist, const std::string& strAlbum, const std::string& strTitle)
+int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist,
+                                          const std::string& strAlbum,
+                                          const std::string& strTitle)
 {
   try
   {
@@ -10821,40 +10823,78 @@ int CVideoDatabase::GetMatchingMusicVideo(const std::string& strArtist, const st
     if (nullptr == m_pDS)
       return -1;
 
+    const bool needPathAuthCheck{m_profileManager.GetMasterProfile().getLockMode() !=
+                                     LockMode::EVERYONE &&
+                                 !g_passwordManager.bMasterUser};
     std::string strSQL;
     if (strAlbum.empty() && strTitle.empty())
     { // we want to return matching artists only
-      if (m_profileManager.GetMasterProfile().getLockMode() != LockMode::EVERYONE &&
-          !g_passwordManager.bMasterUser)
-        strSQL=PrepareSQL("SELECT DISTINCT actor.actor_id, path.strPath FROM actor INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo INNER JOIN files ON files.idFile=musicvideo.idFile INNER JOIN path ON path.idPath=files.idPath WHERE actor_link.media_type='musicvideo' AND actor.name like '%s'", strArtist.c_str());
+      if (needPathAuthCheck)
+        strSQL = PrepareSQL("SELECT DISTINCT actor.actor_id, path.strPath "
+                            "FROM actor "
+                            "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
+                            "  INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo "
+                            "  INNER JOIN files ON files.idFile=musicvideo.idFile "
+                            "  INNER JOIN path ON path.idPath=files.idPath "
+                            "WHERE actor_link.media_type='%s' "
+                            "AND actor.name like '%s'",
+                            NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(), strArtist.c_str());
       else
-        strSQL=PrepareSQL("SELECT DISTINCT actor.actor_id FROM actor INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id WHERE actor_link.media_type='musicvideo' AND actor.name LIKE '%s'", strArtist.c_str());
+        strSQL = PrepareSQL("SELECT DISTINCT actor.actor_id "
+                            "FROM actor "
+                            "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
+                            "  INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo "
+                            "WHERE actor_link.media_type='%s' "
+                            "AND actor.name LIKE '%s'",
+                            NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(), strArtist.c_str());
     }
     else
     { // we want to return the matching musicvideo
-      if (m_profileManager.GetMasterProfile().getLockMode() != LockMode::EVERYONE &&
-          !g_passwordManager.bMasterUser)
-        strSQL = PrepareSQL("SELECT musicvideo.idMVideo FROM actor INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo INNER JOIN files ON files.idFile=musicvideo.idFile INNER JOIN path ON path.idPath=files.idPath WHERE actor_link.media_type='musicvideo' AND musicvideo.c%02d LIKE '%s' AND musicvideo.c%02d LIKE '%s' AND actor.name LIKE '%s'", VIDEODB_ID_MUSICVIDEO_ALBUM, strAlbum.c_str(), VIDEODB_ID_MUSICVIDEO_TITLE, strTitle.c_str(), strArtist.c_str());
+      if (needPathAuthCheck)
+        strSQL = PrepareSQL("SELECT musicvideo.idMVideo, path.strPath "
+                            "FROM actor "
+                            "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
+                            "  INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo "
+                            "  INNER JOIN files ON files.idFile=musicvideo.idFile "
+                            "  INNER JOIN path ON path.idPath=files.idPath "
+                            "WHERE actor_link.media_type='%s' "
+                            "AND musicvideo.c%02d LIKE '%s' "
+                            "AND musicvideo.c%02d LIKE '%s' "
+                            "AND actor.name LIKE '%s'",
+                            NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(), VIDEODB_ID_MUSICVIDEO_ALBUM,
+                            strAlbum.c_str(), VIDEODB_ID_MUSICVIDEO_TITLE, strTitle.c_str(),
+                            strArtist.c_str());
       else
-        strSQL = PrepareSQL("select musicvideo.idMVideo from musicvideo join actor_link on actor_link.media_id=musicvideo.idMVideo AND actor_link.media_type='musicvideo' join actor on actor.actor_id=actor_link.actor_id where musicvideo.c%02d like '%s' and musicvideo.c%02d like '%s' and actor.name like '%s'",VIDEODB_ID_MUSICVIDEO_ALBUM,strAlbum.c_str(),VIDEODB_ID_MUSICVIDEO_TITLE,strTitle.c_str(),strArtist.c_str());
+        strSQL = PrepareSQL("SELECT musicvideo.idMVideo "
+                            "FROM actor "
+                            "  INNER JOIN actor_link ON actor_link.actor_id=actor.actor_id "
+                            "  INNER JOIN musicvideo ON actor_link.media_id=musicvideo.idMVideo "
+                            "WHERE actor_link.media_type='%s' "
+                            "AND musicvideo.c%02d LIKE '%s' "
+                            "AND musicvideo.c%02d LIKE '%s' "
+                            "AND actor.name LIKE '%s'",
+                            NameOf(MEDIA::TYPE::MUSIC_VIDEO).c_str(), VIDEODB_ID_MUSICVIDEO_ALBUM,
+                            strAlbum.c_str(), VIDEODB_ID_MUSICVIDEO_TITLE, strTitle.c_str(),
+                            strArtist.c_str());
     }
-    m_pDS->query( strSQL );
+    m_pDS->query(strSQL);
 
-    if (m_pDS->eof())
-      return -1;
-
-    if (m_profileManager.GetMasterProfile().getLockMode() != LockMode::EVERYONE &&
-        !g_passwordManager.bMasterUser)
-      if (!g_passwordManager.IsDatabasePathUnlocked(m_pDS->fv("path.strPath").get_asString(),
+    int result{-1};
+    while (!m_pDS->eof())
+    {
+      if (!needPathAuthCheck ||
+          g_passwordManager.IsDatabasePathUnlocked(
+              m_pDS->fv("path.strPath").get_asString(),
               CMediaSourceSettings::GetInstance().GetSources(MediaSection::VIDEO)))
       {
-        m_pDS->close();
-        return -1;
+        result = m_pDS->fv(0).get_asInt();
+        break;
       }
+      m_pDS->next();
+    }
 
-    int lResult = m_pDS->fv(0).get_asInt();
     m_pDS->close();
-    return lResult;
+    return result;
   }
   catch (...)
   {
