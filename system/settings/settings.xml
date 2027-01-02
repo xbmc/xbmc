@@ -2823,6 +2823,347 @@
         </setting>
       </group>
     </category>
+    <category id="playerdebug" label="39700" help="39701">
+      <group id="1" label="39774">
+        <setting id="playerdebug.preset" type="integer" label="39775" help="39776">
+          <level>3</level>
+          <default>0</default>
+          <constraints>
+            <options>
+              <option label="39777">0</option>
+              <option label="39797">5</option>
+              <option label="39778">1</option>
+              <option label="39779">2</option>
+              <option label="39780">3</option>
+              <option label="39781">4</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="playerdebug.lines" type="list[integer]" label="39710" help="39711">
+          <level>3</level>
+          <default>17,0,18,1,2,16,3,4,5,6,13,14,7,8,9,15,10,11</default>
+          <constraints>
+            <options>
+              <option label="39712">0</option>
+              <option label="39713">1</option>
+              <option label="39714">2</option>
+              <option label="39790">16</option>
+              <option label="39715">3</option>
+              <option label="39716">4</option>
+              <option label="39717">5</option>
+              <option label="39718">6</option>
+              <option label="39784">13</option>
+              <option label="39785">14</option>
+              <option label="39707">10</option>
+              <option label="39708">11</option>
+              <option label="39719">7</option>
+              <option label="39720">8</option>
+              <option label="39721">9</option>
+              <option label="39793">18</option>
+              <option label="39786">15</option>
+              <option label="39709">12</option>
+              <option label="39796">17</option>
+            </options>
+            <delimiter>,</delimiter>
+          </constraints>
+          <control type="list" format="string">
+            <multiselect>true</multiselect>
+          </control>
+        </setting>
+        <setting id="playerdebug.highlight" type="boolean" label="39798" help="39799">
+          <level>3</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.hidelines" type="boolean" label="39802" help="39803">
+          <level>3</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.verdictproblems" type="boolean" label="39804" help="39805">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.alarm" type="boolean" label="39815" help="39816">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+      </group>
+      <group id="2" label="39702">
+        <setting id="playerdebug.textsize" type="integer" label="39722" help="39723">
+          <level>3</level>
+          <default>100</default>
+          <constraints>
+            <minimum>50</minimum>
+            <step>10</step>
+            <maximum>200</maximum>
+          </constraints>
+          <control type="spinner" format="string">
+            <formatlabel>14047</formatlabel>
+          </control>
+        </setting>
+        <setting id="playerdebug.textbackdrop" type="integer" label="39724" help="39725">
+          <level>3</level>
+          <default>0</default>
+          <constraints>
+            <minimum label="351">0</minimum>
+            <step>10</step>
+            <maximum>100</maximum>
+          </constraints>
+          <control type="spinner" format="string">
+            <formatlabel>14047</formatlabel>
+          </control>
+        </setting>
+        <setting id="playerdebug.textposition" type="integer" label="39726" help="39727">
+          <level>3</level>
+          <default>0</default>
+          <constraints>
+            <options>
+              <option label="39728">0</option>
+              <option label="39729">1</option>
+              <option label="39730">2</option>
+              <option label="39731">3</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="playerdebug.bottomlines" type="list[integer]" label="39788" help="39789">
+          <level>3</level>
+          <default></default>
+          <constraints>
+            <options>
+              <option label="39796">17</option>
+              <option label="39712">0</option>
+              <option label="39793">18</option>
+              <option label="39713">1</option>
+              <option label="39714">2</option>
+              <option label="39790">16</option>
+              <option label="39715">3</option>
+              <option label="39716">4</option>
+              <option label="39717">5</option>
+              <option label="39718">6</option>
+              <option label="39784">13</option>
+              <option label="39785">14</option>
+              <option label="39707">10</option>
+              <option label="39708">11</option>
+              <option label="39719">7</option>
+              <option label="39720">8</option>
+              <option label="39721">9</option>
+              <option label="39786">15</option>
+              <option label="39709">12</option>
+            </options>
+            <delimiter>,</delimiter>
+          </constraints>
+          <control type="list" format="string">
+            <multiselect>true</multiselect>
+          </control>
+        </setting>
+        <setting id="playerdebug.graphicssize" type="integer" label="39732" help="39733">
+          <level>3</level>
+          <default>100</default>
+          <constraints>
+            <minimum>50</minimum>
+            <step>10</step>
+            <maximum>200</maximum>
+          </constraints>
+          <control type="spinner" format="string">
+            <formatlabel>14047</formatlabel>
+          </control>
+        </setting>
+        <setting id="playerdebug.graphicspixels" type="integer" label="39806" help="39807">
+          <level>3</level>
+          <default>1</default>
+          <constraints>
+            <minimum>1</minimum>
+            <step>1</step>
+            <maximum>5</maximum>
+          </constraints>
+          <control type="spinner" format="integer" />
+        </setting>
+        <setting id="playerdebug.graphicsminutes" type="integer" label="39808" help="39809">
+          <level>3</level>
+          <default>8</default>
+          <constraints>
+            <options>
+              <option label="39810">1</option>
+              <option label="39811">2</option>
+              <option label="39812">4</option>
+              <option label="39813">8</option>
+              <option label="39814">15</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="playerdebug.graphicsposition" type="integer" label="39734" help="39735">
+          <level>3</level>
+          <default>1</default>
+          <constraints>
+            <options>
+              <option label="39728">0</option>
+              <option label="39729">1</option>
+              <option label="39730">2</option>
+              <option label="39731">3</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+      </group>
+      <group id="3" label="39703">
+        <setting id="playerdebug.threadcount" type="integer" label="39738" help="39739">
+          <level>3</level>
+          <default>5</default>
+          <constraints>
+            <minimum>1</minimum>
+            <step>1</step>
+            <maximum>10</maximum>
+          </constraints>
+          <control type="spinner" format="integer" />
+        </setting>
+        <setting id="playerdebug.cpugraph" type="integer" label="39742" help="39743">
+          <level>3</level>
+          <default>0</default>
+          <constraints>
+            <options>
+              <option label="351">0</option>
+              <option label="39745">1</option>
+              <option label="39746">2</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="playerdebug.cpugraphmemory" type="boolean" label="39800" help="39801">
+          <level>3</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable" setting="playerdebug.cpugraph" operator="!is">0</dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.threadgraph" type="boolean" label="39821" help="39822">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+      </group>
+      <group id="4" label="39704">
+        <setting id="playerdebug.frametimegraph" type="boolean" label="39751" help="39752">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.syncgraph" type="boolean" label="39791" help="39792">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.networkgraph" type="boolean" label="39794" help="39795">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.buffergraph" type="boolean" label="39817" help="39818">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.picturegraph" type="boolean" label="39819" help="39820">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+      </group>
+      <group id="5" label="39705">
+        <setting id="playerdebug.framesizegraph" type="boolean" label="39753" help="39754">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.framesizescale" type="integer" label="39755" help="39756">
+          <level>3</level>
+          <default>0</default>
+          <dependencies>
+            <dependency type="enable" setting="playerdebug.framesizegraph">true</dependency>
+          </dependencies>
+          <constraints>
+            <options>
+              <option label="39757">0</option>
+              <option label="39758">1</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="playerdebug.framesizemode" type="integer" label="39759" help="39760">
+          <level>3</level>
+          <default>0</default>
+          <dependencies>
+            <dependency type="enable" setting="playerdebug.framesizegraph">true</dependency>
+          </dependencies>
+          <constraints>
+            <options>
+              <option label="39761">0</option>
+              <option label="39762">1</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="playerdebug.framesizeheight" type="integer" label="39763" help="39764">
+          <level>3</level>
+          <default>35</default>
+          <dependencies>
+            <dependency type="enable" setting="playerdebug.framesizegraph">true</dependency>
+          </dependencies>
+          <constraints>
+            <minimum label="39787">0</minimum>
+            <step>5</step>
+            <maximum>90</maximum>
+          </constraints>
+          <control type="spinner" format="string">
+            <formatlabel>14047</formatlabel>
+          </control>
+        </setting>
+        <setting id="playerdebug.framesizetypes" type="boolean" label="39765" help="39766">
+          <level>3</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="enable" setting="playerdebug.framesizegraph">true</dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.framesizeaudio" type="integer" label="39767" help="39768">
+          <level>3</level>
+          <default>0</default>
+          <dependencies>
+            <dependency type="enable" setting="playerdebug.framesizegraph">true</dependency>
+          </dependencies>
+          <constraints>
+            <options>
+              <option label="351">0</option>
+              <option label="39770">1</option>
+              <option label="39771">2</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+      </group>
+      <group id="6" label="39706">
+        <setting id="playerdebug.record" type="boolean" label="39772" help="39773">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="playerdebug.lastrecording" type="string" label="39782" help="39783">
+          <level>3</level>
+          <default></default>
+          <constraints>
+            <allowempty>true</allowempty>
+          </constraints>
+          <control type="button" format="infolabel" />
+        </setting>
+      </group>
+    </category>
     <category id="weather" label="8" help="36316">
       <group id="1" label="16000">
         <setting id="weather.currentlocation" type="integer" label="0" help="36317">

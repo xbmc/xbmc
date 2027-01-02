@@ -55,6 +55,12 @@ struct SCacheStatus
   uint32_t maxrate; /**< maximum allowed read(fill) rate (bytes/second) */
   uint32_t currate; /**< average read rate (bytes/second) since last position change */
   uint32_t lowrate; /**< low speed read rate (bytes/second) (if any, else 0) */
+  uint64_t sourceBytes{0}; /**< bytes read from the source since it was opened */
+  uint64_t sourceTimedBytes{0}; /**< the part of them that was not sent ahead during a pause */
+  uint64_t sourceReadTime{0}; /**< nanoseconds spent reading that part, without waiting for room */
+  bool sourceIdle{
+      false}; /**< nothing is read, to keep to maxrate, for lack of room or at the end */
+  bool sourceEnd{false}; /**< the source was read to its end */
 };
 
 enum class CacheBufferMode

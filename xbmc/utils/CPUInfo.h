@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
 #include "utils/Temperature.h"
 
@@ -30,6 +31,13 @@ enum CpuFeature
   CPU_FEATURE_3DNOWEXT = 1 << 9,
   CPU_FEATURE_ALTIVEC = 1 << 10,
   CPU_FEATURE_NEON = 1 << 11,
+};
+
+struct ThreadCpuTime
+{
+  int id = 0;
+  std::string name;
+  double seconds = 0.0; //!< CPU time used since the thread started
 };
 
 struct CoreInfo
@@ -77,6 +85,10 @@ public:
   static std::shared_ptr<CCPUInfo> GetCPUInfo();
 
   virtual bool SupportsCPUUsage() const { return true; }
+  //! Whether GetCores() has the usage of each core, updated by GetUsedPercentage()
+  virtual bool SupportsCoreUsage() const { return false; }
+  //! CPU time used by each of Kodi's threads, empty where the platform cannot tell
+  virtual std::vector<ThreadCpuTime> GetThreadCpuTimes() { return {}; }
 
   virtual int GetUsedPercentage() = 0;
   virtual float GetCPUFrequency() = 0;
@@ -84,6 +96,7 @@ public:
 
   bool HasCoreId(int coreId) const;
   const CoreInfo GetCoreInfo(int coreId);
+  const std::vector<CoreInfo>& GetCores() const { return m_cores; }
   std::string GetCoresUsageString();
 
   unsigned int GetCPUFeatures() const { return m_cpuFeatures; }
@@ -117,5 +130,8 @@ protected:
   int m_cpuCount;
   unsigned int m_cpuFeatures{0};
 
+  //! Guards m_cores, as add-ons read it on their own threads. Every read in CCPUInfo takes it, but
+  //! only Linux also takes it in GetUsedPercentage() while it changes the list.
+  mutable CCriticalSection m_coresSection;
   std::vector<CoreInfo> m_cores;
 };

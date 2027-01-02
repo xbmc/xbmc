@@ -9,11 +9,14 @@
 #pragma once
 
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
+#include "cores/VideoPlayer/VideoRenderers/DebugInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderInfo.h"
 #include "cores/VideoSettings.h"
 #include "threads/CriticalSection.h"
 
+#include <array>
 #include <atomic>
+#include <chrono>
 #include <list>
 #include <map>
 #include <string>
@@ -56,6 +59,14 @@ public:
   int GetVideoQueueDataLevel();
   void SetVideoInterlaced(bool interlaced);
   bool GetVideoInterlaced();
+  void AddVideoFrameSize(uint32_t size, char type, double time);
+  void AddAudioPacketSize(uint32_t size, double time);
+  //! Start over, when flushed after a seek with a mark at the next packet, else without the
+  //! events from before
+  void ResetVideoFrameSizes(bool flushed);
+  //! Forget the audio packet sizes, e.g. after a seek, so replayed packets aren't counted twice
+  void ResetAudioPacketSizes();
+  void GetVideoFrameSizes(DEBUG_INFO_FRAMES& info);
   virtual EINTERLACEMETHOD GetFallbackDeintMethod();
   virtual void SetSwDeinterlacingMethods();
   void UpdateDeinterlacingMethods(std::list<EINTERLACEMETHOD> &methods);
@@ -165,6 +176,24 @@ protected:
   std::list<EINTERLACEMETHOD> m_deintMethods;
   EINTERLACEMETHOD m_deintMethodDefault;
   mutable CCriticalSection m_videoCodecSection;
+  CCriticalSection m_videoFramesSection;
+  std::vector<DEBUG_INFO_FRAME> m_videoFrames;
+  uint64_t m_videoFrameCount{0};
+  uint64_t m_videoFrameRestarts{0};
+  bool m_videoFrameSeek{false}; //!< the next packet is the first one after a seek
+  uint8_t m_videoFrameEvents{0}; //!< taken, but not at a packet yet
+  uint64_t m_videoFrameSerial{0}; //!< changes with the frames and the audio packets
+  struct AudioSlot
+  {
+    int64_t slot{INT64_MIN};
+    uint32_t bytes{0};
+  };
+  std::array<AudioSlot, 4096> m_audioSlots; //!< audio bytes per 50 ms, by time stamp
+  bool m_audioSlotsUsed{false};
+  // The audio is known without gaps from the first to the last slot. A slot in between can be
+  // empty, as packets can be longer than a slot.
+  int64_t m_audioFirstSlot{0};
+  int64_t m_audioLastSlot{0};
   CVideoBufferManager m_videoBufferManager;
   std::vector<AVPixelFormat> m_pixFormats;
 

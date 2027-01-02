@@ -26,6 +26,7 @@
 #include "windowing/WinSystem.h"
 
 #include <cmath>
+#include <utility>
 
 // GLES2.0 cant do CLAMP, but can do CLAMP_TO_EDGE.
 #define GL_CLAMP GL_CLAMP_TO_EDGE
@@ -285,7 +286,38 @@ std::shared_ptr<COverlay> COverlay::Create(ASS_Image* images, float width, float
   return std::make_shared<COverlayGlyphGLES>(images, width, height);
 }
 
+std::shared_ptr<COverlay> COverlay::Create(std::vector<SQuads>&& pages,
+                                           float width,
+                                           float height,
+                                           COverlay* reuse)
+{
+  return std::make_shared<COverlayGlyphGLES>(std::move(pages), width, height,
+                                             dynamic_cast<COverlayGlyphGLES*>(reuse));
+}
+
 COverlayGlyphGLES::COverlayGlyphGLES(ASS_Image* images, float width, float height)
+{
+  const int maxTextureSize =
+      static_cast<int>(CServiceBroker::GetRenderSystem()->GetMaxTextureSize());
+  std::vector<SQuads> pages;
+  if (!convert_quad_pages(images, pages, maxTextureSize))
+    pages.clear();
+  Init(pages, width, height, nullptr);
+}
+
+COverlayGlyphGLES::COverlayGlyphGLES(std::vector<SQuads>&& pages,
+                                     float width,
+                                     float height,
+                                     COverlayGlyphGLES* reuse)
+{
+  std::vector<Page> none;
+  Init(pages, width, height, reuse ? &reuse->m_pages : &none);
+}
+
+void COverlayGlyphGLES::Init(std::vector<SQuads>& pages,
+                             float width,
+                             float height,
+                             std::vector<Page>* reuse)
 {
   m_width = 1.0;
   m_height = 1.0;
@@ -293,12 +325,6 @@ COverlayGlyphGLES::COverlayGlyphGLES(ASS_Image* images, float width, float heigh
   m_pos = POSITION_RELATIVE;
   m_x = 0.0f;
   m_y = 0.0f;
-
-  const int maxTextureSize =
-      static_cast<int>(CServiceBroker::GetRenderSystem()->GetMaxTextureSize());
-  std::vector<SQuads> pages;
-  if (!convert_quad_pages(images, pages, maxTextureSize))
-    return;
 
   m_pages = std::vector<Page>(pages.size());
   for (size_t i = 0; i < pages.size(); ++i)
@@ -308,15 +334,52 @@ COverlayGlyphGLES::COverlayGlyphGLES(ASS_Image* images, float width, float heigh
     float u;
     float v;
 
-    glGenTextures(1, &page.texture);
-    glBindTexture(GL_TEXTURE_2D, page.texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    // The texture's parameters are only set when it is created
+    const auto createTexture = [&page]
+    {
+      glGenTextures(1, &page.texture);
+      glBindTexture(GL_TEXTURE_2D, page.texture);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    };
 
-    LoadTexture(GL_TEXTURE_2D, quads.size_x, quads.size_y, quads.size_x, &u, &v, true,
-                quads.texture.data());
+    if (!reuse)
+    {
+      createTexture();
+      LoadTexture(GL_TEXTURE_2D, quads.size_x, quads.size_y, quads.size_x, &u, &v, true,
+                  quads.texture.data());
+    }
+    else
+    {
+      // Page sizes change with every text update, so storage is rounded up and taken over from the
+      // previous overlay while it fits. Stale texels outside the page aren't sampled because the
+      // packing leaves an empty gutter at its right and bottom edges.
+      if (i < reuse->size() && (*reuse)[i].width >= quads.size_x &&
+          (*reuse)[i].height >= quads.size_y)
+      {
+        std::swap(page.texture, (*reuse)[i].texture);
+        page.width = (*reuse)[i].width;
+        page.height = (*reuse)[i].height;
+        glBindTexture(GL_TEXTURE_2D, page.texture);
+      }
+      else
+      {
+        constexpr GLsizei STEP = 64;
+        page.width = (quads.size_x + STEP - 1) / STEP * STEP;
+        page.height = (quads.size_y + STEP - 1) / STEP * STEP;
+        createTexture();
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, page.width, page.height, 0, GL_ALPHA,
+                     GL_UNSIGNED_BYTE, nullptr);
+      }
+      glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, quads.size_x, quads.size_y, GL_ALPHA,
+                      GL_UNSIGNED_BYTE, quads.texture.data());
+      VerifyGLState();
+      u = static_cast<float>(quads.size_x) / page.width;
+      v = static_cast<float>(quads.size_y) / page.height;
+    }
     glBindTexture(GL_TEXTURE_2D, 0);
 
     float scale_u = u / quads.size_x;

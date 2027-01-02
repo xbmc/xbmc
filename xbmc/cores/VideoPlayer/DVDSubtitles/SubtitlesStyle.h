@@ -136,6 +136,8 @@ struct renderOpts
   // Inset a native ASS track whose positions are not overridden to the video rather than the
   // picture, keeping the canvas its positions were authored against.
   bool keepAuthoredPositions = false;
+
+  bool operator==(const renderOpts&) const = default;
 };
 
 //! \brief Margins insetting the render frame, in frame pixels.

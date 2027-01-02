@@ -10,12 +10,15 @@
 
 #include "URL.h"
 
+#include "platform/linux/threads/ThreadCpuTimes.h"
+
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <mutex>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -24,6 +27,7 @@
 #include <sys/auxv.h>
 #endif
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/auxv.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -97,31 +101,48 @@ int CCPUInfoAndroid::GetUsedPercentage()
   std::unordered_map<pid_t, uint64_t> threadTicks;
   std::vector<uint64_t> coreTicks(m_cores.size(), 0);
 
+  const int taskDirFd = dirfd(dir);
   while (const dirent* entry = readdir(dir))
   {
     if (entry->d_name[0] == '.')
       continue;
 
-    std::ifstream file(std::string("/proc/self/task/") + entry->d_name + "/stat");
-    std::string line;
-    if (!std::getline(file, line))
+    char statPath[64];
+    const int pathLen = std::snprintf(statPath, sizeof(statPath), "%s/stat", entry->d_name);
+    if (pathLen <= 0 || static_cast<size_t>(pathLen) >= sizeof(statPath))
       continue;
+
+    const int fd = openat(taskDirFd, statPath, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+      continue;
+    char buf[1024];
+    const ssize_t bytes = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (bytes <= 0)
+      continue;
+    buf[bytes] = '\0';
 
     // The thread name (field 2) may contain spaces, so parse after its closing ')'
-    const auto pos = line.rfind(')');
-    if (pos == std::string::npos)
+    const char* close = std::strrchr(buf, ')');
+    if (!close)
       continue;
 
-    std::istringstream ss(line.substr(pos + 1));
-    std::string field;
+    const char* p = close + 1;
     uint64_t ticks = 0;
     int core = -1;
-    for (int i = 3; i <= 39 && ss >> field; i++)
+    for (int i = 3; i <= 39; ++i)
     {
+      while (*p == ' ')
+        ++p;
+      if (*p == '\0' || *p == '\n')
+        break;
+      const char* start = p;
+      while (*p != '\0' && *p != ' ' && *p != '\n')
+        ++p;
       if (i == 14 || i == 15) // utime, stime
-        ticks += std::strtoull(field.c_str(), nullptr, 10);
+        ticks += std::strtoull(start, nullptr, 10);
       else if (i == 39) // processor
-        core = std::atoi(field.c_str());
+        core = std::atoi(start);
     }
 
     const pid_t tid = std::atoi(entry->d_name);
@@ -162,6 +183,11 @@ int CCPUInfoAndroid::GetUsedPercentage()
   m_nextUsedReadTime.Set(MINIMUM_TIME_BETWEEN_READS);
 
   return m_lastUsedPercentage;
+}
+
+std::vector<ThreadCpuTime> CCPUInfoAndroid::GetThreadCpuTimes()
+{
+  return KODI::LINUX::GetThreadCpuTimes();
 }
 
 float CCPUInfoAndroid::GetCPUFrequency()

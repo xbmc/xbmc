@@ -1491,6 +1491,13 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::FilterProcess(AVFrame* frame)
   return VC_PICTURE;
 }
 
+int CDVDVideoCodecFFmpeg::GetDecoderThreads() const
+{
+  if (m_pHardware || !m_pCodecContext)
+    return 0;
+  return m_decoderState == STATE_SW_MULTI ? m_pCodecContext->thread_count : 1;
+}
+
 unsigned CDVDVideoCodecFFmpeg::GetConvergeCount()
 {
   return m_iLastKeyframe;

@@ -14,6 +14,7 @@
 #include "filesystem/SpecialProtocol.h"
 #include "language/Language.h"
 #include "language/i18n/LanguageTable.h"
+#include "messaging/helpers/AppThreadHelper.h"
 #include "network/DNSNameCache.h"
 #include "profiles/ProfileManager.h"
 #include "settings/Settings.h"
@@ -24,10 +25,12 @@
 #include "utils/Set.h"
 #include "utils/StringUtils.h"
 #include "utils/SystemInfo.h"
+#include "utils/Variant.h"
 #include "utils/XMLUtils.h"
 #include "utils/log.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <charconv>
 #include <climits>
@@ -40,6 +43,9 @@ using namespace ADDON;
 
 namespace
 {
+constexpr const char* SETTING_PLAYERDEBUG_LINES = "playerdebug.lines";
+// While this thread applies a preset, the settings it changes are not changed by hand
+thread_local bool applyingPlayerDebugPreset = false;
 
 /*!
  * \brief Take the languages declared in a <languagecodes> block into the language table.
@@ -169,11 +175,67 @@ void CAdvancedSettings::OnSettingsLoaded()
   }
   CServiceBroker::GetLogging().SetLogLevel(m_logLevel);
 
+  LoadPlayerDebugSettings(*settings);
+
   {
     std::lock_guard lock{m_listCritSection};
     for (const auto& [handle, callback] : m_settingsLoadedCallbacks)
       callback();
   }
+}
+
+void CAdvancedSettings::LoadPlayerDebugSettings(const CSettings& settings)
+{
+  // Assigned once complete, as the overlay reads them meanwhile
+  const auto getLines = [&settings](const std::string& id)
+  {
+    unsigned int lines = 0;
+    for (const CVariant& line : settings.GetList(id))
+    {
+      if (line.asInteger() >= 0 && line.asInteger() < 32)
+        lines |= 1u << line.asInteger();
+    }
+    return lines;
+  };
+  m_videoDebugLines = getLines(SETTING_PLAYERDEBUG_LINES);
+
+  m_videoDebugTextSize = settings.GetInt("playerdebug.textsize");
+  m_videoDebugTextBackdrop = settings.GetInt("playerdebug.textbackdrop");
+  m_videoDebugTextPosition = settings.GetInt("playerdebug.textposition");
+  m_videoDebugHighlight = settings.GetBool("playerdebug.highlight");
+  m_videoDebugHideLines = settings.GetBool("playerdebug.hidelines");
+  m_videoDebugVerdictProblems = settings.GetBool("playerdebug.verdictproblems");
+  m_videoDebugBottomLines = getLines("playerdebug.bottomlines");
+  m_videoDebugGraphicsSize = settings.GetInt("playerdebug.graphicssize");
+  m_videoDebugGraphicsPixels = settings.GetInt("playerdebug.graphicspixels");
+  m_videoDebugGraphicsMinutes = settings.GetInt("playerdebug.graphicsminutes");
+  m_videoDebugGraphicsPosition = settings.GetInt("playerdebug.graphicsposition");
+
+  // These lines are only switched in the Lines setting. The bits are its option values.
+  m_videoDebugThreads = (m_videoDebugLines & (1u << 7)) != 0;
+  m_videoDebugThreadsCount = settings.GetInt("playerdebug.threadcount");
+  m_videoDebugThreadsCores = (m_videoDebugLines & (1u << 4)) != 0;
+  m_videoDebugThreadsGraph = settings.GetInt("playerdebug.cpugraph");
+  m_videoDebugCpuGraphMemory = settings.GetBool("playerdebug.cpugraphmemory");
+
+  m_videoDebugSystem = (m_videoDebugLines & (1u << 5)) != 0;
+  m_videoDebugFrames = (m_videoDebugLines & (1u << 6)) != 0;
+  m_videoDebugSystemGraph = settings.GetBool("playerdebug.frametimegraph");
+  m_videoDebugSyncGraph = settings.GetBool("playerdebug.syncgraph");
+  m_videoDebugNetworkGraph = settings.GetBool("playerdebug.networkgraph");
+  m_videoDebugBufferGraph = settings.GetBool("playerdebug.buffergraph");
+  m_videoDebugPictureGraph = settings.GetBool("playerdebug.picturegraph");
+  m_videoDebugThreadGraph = settings.GetBool("playerdebug.threadgraph");
+  m_videoDebugAlarm = settings.GetBool("playerdebug.alarm");
+
+  m_videoDebugGraph = settings.GetBool("playerdebug.framesizegraph");
+  m_videoDebugGraphLogScale = settings.GetInt("playerdebug.framesizescale") == 0;
+  m_videoDebugGraphSweep = settings.GetInt("playerdebug.framesizemode") == 0;
+  m_videoDebugGraphHeight = settings.GetInt("playerdebug.framesizeheight");
+  m_videoDebugGraphFrameTypes = settings.GetBool("playerdebug.framesizetypes");
+  m_videoDebugGraphAudio = settings.GetInt("playerdebug.framesizeaudio");
+
+  m_videoDebugRecord = settings.GetBool("playerdebug.record");
 }
 
 void CAdvancedSettings::OnSettingsUnloaded()
@@ -189,6 +251,75 @@ void CAdvancedSettings::OnSettingChanged(const std::shared_ptr<const CSetting>& 
   const std::string &settingId = setting->GetId();
   if (settingId == CSettings::SETTING_DEBUG_SHOWLOGINFO)
     SetDebugMode(std::static_pointer_cast<const CSettingBool>(setting)->GetValue());
+  else if (settingId == "playerdebug.preset")
+    ApplyPlayerDebugPreset(std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
+  else if (StringUtils::StartsWith(settingId, "playerdebug."))
+  {
+    const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    LoadPlayerDebugSettings(*settings);
+    // A setting of the preset changed by hand no longer matches it
+    if (!applyingPlayerDebugPreset &&
+        (settingId == SETTING_PLAYERDEBUG_LINES || settingId == "playerdebug.cpugraph" ||
+         settingId == "playerdebug.frametimegraph" || settingId == "playerdebug.syncgraph" ||
+         settingId == "playerdebug.networkgraph" || settingId == "playerdebug.buffergraph" ||
+         settingId == "playerdebug.picturegraph" || settingId == "playerdebug.threadgraph" ||
+         settingId == "playerdebug.framesizegraph" || settingId == "playerdebug.framesizetypes"))
+    {
+      // Not from here, as this setting is locked until its callbacks return. Applying a preset
+      // locks the same settings the other way round, so both at once would wait for each other.
+      KODI::MESSAGING::HELPERS::PostToAppThread([settings]
+                                                { settings->SetInt("playerdebug.preset", 0); });
+    }
+  }
+}
+
+void CAdvancedSettings::ApplyPlayerDebugPreset(int preset)
+{
+  // What a preset sets: the lines, the CPU graphic (0 off, 2 history), the frame time graphic, and
+  // the frame size graph with its frame types. The layout, the graph's look and the recording are
+  // left as they are.
+  struct Preset
+  {
+    std::vector<int> lines;
+    int cpuGraph;
+    bool frameTimeGraph;
+    bool frameSizeGraph;
+  };
+  // Line options: 0 Audio, 1 Video, 2 Player, 3 Frame sizes, 4 Cores, 5 System, 6 Frames,
+  // 7 Threads, 8 VSync, 9 Content geometry, 10 Overlay, 11 Background, 12 Renderer, 13 Cadence,
+  // 14 Decoder, 15 HDR, 16 Network,
+  // 17 Verdict, 18 Audio output
+  static const std::array<Preset, 5> presets = {{
+      {{0, 1, 2, 8}, 0, false, false}, // Basic
+      {{17, 0, 1, 2, 16, 4, 5, 6, 13, 14, 10, 11, 7, 8}, 2, true, false}, // Performance
+      {{17, 0, 1, 2, 16, 3, 6, 10, 8}, 0, false, true}, // Bitrate
+      {{17, 0, 18, 1, 2, 16, 3, 4, 5, 6, 13, 14, 10, 11, 7, 8, 9, 15, 12},
+       2,
+       true,
+       true}, // Everything
+      {{17}, 0, false, false}, // Verdict
+  }};
+  if (preset < 1 || preset > static_cast<int>(presets.size()))
+    return;
+
+  const Preset& values = presets[preset - 1];
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  applyingPlayerDebugPreset = true;
+  settings->SetList(SETTING_PLAYERDEBUG_LINES,
+                    std::vector<CVariant>(values.lines.begin(), values.lines.end()));
+  settings->SetInt("playerdebug.cpugraph", values.cpuGraph);
+  settings->SetBool("playerdebug.frametimegraph", values.frameTimeGraph);
+  // Go with the frame times, as other causes of stutter
+  settings->SetBool("playerdebug.syncgraph", values.frameTimeGraph);
+  settings->SetBool("playerdebug.networkgraph", values.frameTimeGraph);
+  settings->SetBool("playerdebug.buffergraph", values.frameTimeGraph);
+  settings->SetBool("playerdebug.picturegraph", values.frameTimeGraph);
+  settings->SetBool("playerdebug.threadgraph", values.frameTimeGraph);
+  settings->SetBool("playerdebug.framesizegraph", values.frameSizeGraph);
+  if (values.frameSizeGraph)
+    settings->SetBool("playerdebug.framesizetypes", true);
+  applyingPlayerDebugPreset = false;
+  LoadPlayerDebugSettings(*settings);
 }
 
 int CAdvancedSettings::RegisterSettingsLoadedCallback(AdvancedSettingsCallback callback)
@@ -230,7 +361,37 @@ void CAdvancedSettings::Initialize(CSettingsManager& settingsMgr)
     m_handleMounting = true;
 
   settingsMgr.RegisterSettingsHandler(this, true);
-  settingsMgr.RegisterCallback(this, {CSettings::SETTING_DEBUG_SHOWLOGINFO});
+  settingsMgr.RegisterCallback(this, {CSettings::SETTING_DEBUG_SHOWLOGINFO,
+                                      SETTING_PLAYERDEBUG_LINES,
+                                      "playerdebug.textsize",
+                                      "playerdebug.textbackdrop",
+                                      "playerdebug.textposition",
+                                      "playerdebug.bottomlines",
+                                      "playerdebug.highlight",
+                                      "playerdebug.hidelines",
+                                      "playerdebug.verdictproblems",
+                                      "playerdebug.graphicssize",
+                                      "playerdebug.graphicspixels",
+                                      "playerdebug.graphicsminutes",
+                                      "playerdebug.graphicsposition",
+                                      "playerdebug.preset",
+                                      "playerdebug.threadcount",
+                                      "playerdebug.cpugraph",
+                                      "playerdebug.cpugraphmemory",
+                                      "playerdebug.frametimegraph",
+                                      "playerdebug.syncgraph",
+                                      "playerdebug.networkgraph",
+                                      "playerdebug.buffergraph",
+                                      "playerdebug.picturegraph",
+                                      "playerdebug.threadgraph",
+                                      "playerdebug.alarm",
+                                      "playerdebug.framesizegraph",
+                                      "playerdebug.framesizescale",
+                                      "playerdebug.framesizemode",
+                                      "playerdebug.framesizeheight",
+                                      "playerdebug.framesizetypes",
+                                      "playerdebug.framesizeaudio",
+                                      "playerdebug.record"});
 }
 
 void CAdvancedSettings::Uninitialize(CSettingsManager& settingsMgr)
@@ -290,10 +451,43 @@ void CAdvancedSettings::Initialize()
   m_DXVACheckCompatibility = false;
   m_DXVACheckCompatibilityPresent = false;
   m_videoFpsDetect = 1;
+  m_videoDebugGraph = false;
+  m_videoDebugGraphLogScale = true;
+  m_videoDebugGraphSweep = true;
+  m_videoDebugGraphFrameTypes = false;
+  m_videoDebugGraphHeight = 35;
+  m_videoDebugGraphAudio = 0;
+  m_videoDebugRecord = false;
   m_gamesPacingMarginMs = 2.5f;
   m_minTempo = 0.8f;
   m_maxTempo = 1.55f;
   m_videoPreferStereoStream = false;
+
+  m_videoDebugThreads = false;
+  m_videoDebugThreadsCount = 5;
+  m_videoDebugThreadsCores = false;
+  m_videoDebugThreadsGraph = 0;
+  m_videoDebugSystem = false;
+  m_videoDebugFrames = false;
+  m_videoDebugSystemGraph = false;
+  m_videoDebugSyncGraph = false;
+  m_videoDebugNetworkGraph = false;
+  m_videoDebugBufferGraph = false;
+  m_videoDebugPictureGraph = false;
+  m_videoDebugThreadGraph = false;
+  m_videoDebugAlarm = false;
+  m_videoDebugLines = ~0u;
+  m_videoDebugTextSize = 100;
+  m_videoDebugTextBackdrop = 0;
+  m_videoDebugTextPosition = 0;
+  m_videoDebugHighlight = false;
+  m_videoDebugHideLines = false;
+  m_videoDebugVerdictProblems = false;
+  m_videoDebugBottomLines = 0;
+  m_videoDebugGraphicsPosition = 1;
+  m_videoDebugGraphicsSize = 100;
+  m_videoDebugGraphicsPixels = 1;
+  m_videoDebugGraphicsMinutes = 8;
 
   m_videoDefaultLatency = 0.0;
   m_videoDefaultHdrExtraLatency = 0.0;

@@ -10,11 +10,14 @@
 
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
+#include "cores/VideoPlayer/VideoRenderers/DebugEvents.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 
+#include <cmath>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 CCriticalSection createSection;
 std::map<std::string, CreateProcessControl> CProcessInfo::m_processControls;
@@ -101,6 +104,14 @@ void CProcessInfo::ResetVideoCodecInfo()
     m_dataCache->SetVideoQueueLevel(m_videoQueueLevel);
     m_dataCache->SetVideoQueueDataLevel(m_videoQueueDataLevel);
   }
+
+  std::unique_lock framesLock(m_videoFramesSection);
+  m_videoFrames.clear();
+  m_videoFrameCount = 0;
+  m_videoFrameRestarts++;
+  // Events from before belong to no packet
+  KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_SIZES);
+  m_videoFrameSerial++;
 }
 
 void CProcessInfo::SetVideoDecoderName(const std::string &name, bool isHw)
@@ -298,6 +309,142 @@ bool CProcessInfo::GetVideoInterlaced()
   std::unique_lock lock(m_videoCodecSection);
 
   return m_videoIsInterlaced;
+}
+
+namespace
+{
+constexpr double AUDIO_SLOT_SECONDS = 0.05;
+constexpr int64_t AUDIO_SLOTS_PER_SECOND = 20;
+
+int64_t TimeToAudioSlot(double time)
+{
+  return static_cast<int64_t>(std::floor(time / AUDIO_SLOT_SECONDS));
+}
+} // namespace
+
+void CProcessInfo::AddVideoFrameSize(uint32_t size, char type, double time)
+{
+  std::unique_lock lock(m_videoFramesSection);
+
+  // A packet from before the flush can come after the seek's event, so the seek waits for the flush
+  m_videoFrameEvents |= KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_SIZES);
+  uint8_t events = m_videoFrameEvents & ~static_cast<uint8_t>(KODI::DEBUG_EVENTS::SEEK);
+  m_videoFrameEvents &= KODI::DEBUG_EVENTS::SEEK;
+  if (std::exchange(m_videoFrameSeek, false))
+    events |= KODI::DEBUG_EVENTS::SEEK;
+
+  if (m_videoFrames.size() < DEBUG_INFO_FRAMES_MAX)
+    m_videoFrames.push_back({size, type, events, time});
+  else
+    m_videoFrames[m_videoFrameCount % DEBUG_INFO_FRAMES_MAX] = {size, type, events, time};
+
+  m_videoFrameCount++;
+  m_videoFrameSerial++;
+}
+
+void CProcessInfo::ResetVideoFrameSizes(bool flushed)
+{
+  std::unique_lock lock(m_videoFramesSection);
+
+  // Not every flush belongs to a seek, e.g. not those of live streams that have to buffer
+  m_videoFrameEvents |= KODI::DEBUG_EVENTS::Take(KODI::DEBUG_EVENTS::Graph::FRAME_SIZES);
+  if (m_videoFrameEvents & KODI::DEBUG_EVENTS::SEEK)
+    m_videoFrameSeek = true;
+  m_videoFrameEvents &= ~static_cast<uint8_t>(KODI::DEBUG_EVENTS::SEEK);
+  if (!flushed)
+  {
+    m_videoFrameSeek = false;
+    m_videoFrameEvents = 0;
+  }
+  m_videoFrames.clear();
+  m_videoFrameCount = 0;
+  m_videoFrameRestarts++;
+  m_videoFrameSerial++;
+}
+
+void CProcessInfo::AddAudioPacketSize(uint32_t size, double time)
+{
+  if (std::isnan(time))
+    return;
+
+  std::unique_lock lock(m_videoFramesSection);
+
+  const int64_t slot = TimeToAudioSlot(time);
+  auto& entry = m_audioSlots[static_cast<size_t>(slot) % m_audioSlots.size()];
+  if (entry.slot != slot)
+    entry = {slot, 0};
+  entry.bytes += size;
+
+  if (!m_audioSlotsUsed || slot > m_audioLastSlot + AUDIO_SLOTS_PER_SECOND)
+  {
+    m_audioFirstSlot = slot;
+    m_audioLastSlot = slot;
+  }
+  m_audioFirstSlot = std::min(m_audioFirstSlot, slot);
+  m_audioLastSlot = std::max(m_audioLastSlot, slot);
+  m_audioSlotsUsed = true;
+  m_videoFrameSerial++;
+}
+
+void CProcessInfo::ResetAudioPacketSizes()
+{
+  std::unique_lock lock(m_videoFramesSection);
+
+  m_audioSlots.fill({});
+  m_audioSlotsUsed = false;
+  m_videoFrameSerial++;
+}
+
+void CProcessInfo::GetVideoFrameSizes(DEBUG_INFO_FRAMES& info)
+{
+  const float fps = GetVideoFps();
+
+  std::unique_lock lock(m_videoFramesSection);
+
+  // The graph stays as it is until the first packet after a seek
+  if (info.serial == m_videoFrameSerial || m_videoFrames.empty())
+    return;
+
+  // m_videoFrames is a ring buffer once full, return it oldest first
+  const size_t start =
+      m_videoFrames.size() < DEBUG_INFO_FRAMES_MAX ? 0 : m_videoFrameCount % DEBUG_INFO_FRAMES_MAX;
+  info.frames.assign(m_videoFrames.begin() + start, m_videoFrames.end());
+  info.frames.insert(info.frames.end(), m_videoFrames.begin(), m_videoFrames.begin() + start);
+  info.count = m_videoFrameCount;
+  info.restarts = m_videoFrameRestarts;
+  info.serial = m_videoFrameSerial;
+  info.fps = fps;
+
+  info.audioRates.clear();
+  if (!m_audioSlotsUsed)
+    return;
+
+  // Audio and video are matched by time stamp, as they are decoded independently.
+  // Frames whose audio has not been decoded yet get no value, rather than a dip.
+  info.audioRates.reserve(info.frames.size());
+  for (const auto& frame : info.frames)
+  {
+    float rate = NAN;
+    if (!std::isnan(frame.time))
+    {
+      const int64_t last = TimeToAudioSlot(frame.time);
+      // The whole second must still be in the ring, or the sum would be too low
+      const int64_t oldest = m_audioLastSlot - static_cast<int64_t>(m_audioSlots.size()) + 1;
+      if (last >= m_audioFirstSlot && last <= m_audioLastSlot &&
+          last - AUDIO_SLOTS_PER_SECOND + 1 >= oldest)
+      {
+        uint64_t bytes = 0;
+        for (int64_t slot = last - AUDIO_SLOTS_PER_SECOND + 1; slot <= last; ++slot)
+        {
+          const auto& entry = m_audioSlots[static_cast<size_t>(slot) % m_audioSlots.size()];
+          if (entry.slot == slot)
+            bytes += entry.bytes;
+        }
+        rate = static_cast<float>(static_cast<double>(bytes) * 8 / 1e6);
+      }
+    }
+    info.audioRates.push_back(rate);
+  }
 }
 
 EINTERLACEMETHOD CProcessInfo::GetFallbackDeintMethod()

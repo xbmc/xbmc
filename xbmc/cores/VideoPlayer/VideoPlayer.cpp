@@ -40,6 +40,7 @@
 #include "cores/FFmpeg.h"
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
+#include "cores/VideoPlayer/VideoRenderers/DebugEvents.h"
 #include "cores/VideoPlayer/VideoRenderers/DebugInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
 #include "guilib/GUIComponent.h"
@@ -1476,6 +1477,16 @@ void CVideoPlayer::Prepare()
   // A file opened in place reaches here without OnStartup, so the previous item's selection
   // must be forgotten before its streams open.
   ForgetSubtitleSelection();
+  m_debugSeekStart.reset();
+  m_debugSeekTime = -1;
+  m_debugSeeks = 0;
+  m_debugSeeking = false;
+  m_debugTrickSeeks = 0;
+  {
+    std::unique_lock lock(m_StateSection);
+    m_debugMediaPath.clear();
+    ++m_debugPlayback;
+  }
 
   CFFmpegLog::SetLogLevel(1);
   SetPlaySpeed(DVD_PLAYSPEED_NORMAL);
@@ -2417,6 +2428,9 @@ void CVideoPlayer::HandlePlaySpeed()
             CLog::Log(LOGDEBUG, "Stream stalled, start buffering. Audio: {} - Video: {}",
                       m_VideoPlayerAudio->GetLevel(), m_processInfo->GetLevelVQ());
 
+            // Not within 5 s of caching, when Kodi often buffers once more after starting or seeking
+            if (m_cachingTimer.IsTimePast())
+              KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::BUFFERING);
             if (m_VideoPlayerAudio->AcceptsData() && m_VideoPlayerVideo->AcceptsData())
               SetCaching(CACHESTATE_FULL);
             else
@@ -2429,6 +2443,8 @@ void CVideoPlayer::HandlePlaySpeed()
           if (m_VideoPlayerAudio->GetLevel() <= 50 &&
               m_processInfo->GetLevelVQ() <= 50)
           {
+            if (m_cachingTimer.IsTimePast())
+              KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::BUFFERING);
             SetCaching(CACHESTATE_FULL);
           }
           else if (m_CurrentAudio.id >= 0 && m_CurrentAudio.inited &&
@@ -2476,6 +2492,18 @@ void CVideoPlayer::HandlePlaySpeed()
         }
       }
     }
+  }
+
+  if (m_debugSeekStart && m_caching == CACHESTATE_DONE &&
+      (m_CurrentVideo.id < 0 || m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_INSYNC) &&
+      (m_CurrentAudio.id < 0 || m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_INSYNC))
+  {
+    m_debugSeekTime = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now() - *m_debugSeekStart)
+                                           .count());
+    ++m_debugSeeks;
+    m_debugSeeking = false;
+    m_debugSeekStart.reset();
   }
 
   // sync streams to clock
@@ -3367,11 +3395,16 @@ void CVideoPlayer::HandleMessages()
         }
       }
 
+      KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::SEEK);
       if (!msg.GetTrickPlay())
       {
         m_processInfo->SeekFinished(0);
         SetCaching(CACHESTATE_FLUSH);
+        m_debugSeekStart = std::chrono::steady_clock::now();
+        m_debugSeeking = true;
       }
+      else
+        ++m_debugTrickSeeks;
 
       double start = DVD_NOPTS_VALUE;
 
@@ -3428,7 +3461,8 @@ void CVideoPlayer::HandleMessages()
         time -= m_State.time_offset/1000l;
 
       CLog::Log(LOGDEBUG, "demuxer seek to: {:f}", time);
-      if (SeekDemuxer(time, backward, &start))
+      const bool seekDone{SeekDemuxer(time, backward, &start)};
+      if (seekDone)
       {
         CLog::Log(LOGDEBUG, "demuxer seek to: {:f}, success", time);
         if(m_pSubtitleDemuxer)
@@ -3465,6 +3499,11 @@ void CVideoPlayer::HandleMessages()
       if(!msg.GetTrickPlay())
       {
         m_processInfo->SeekFinished(0);
+        if (!seekDone)
+        {
+          m_debugSeekStart.reset();
+          m_debugSeeking = false;
+        }
       }
 
       // dvd's will issue a HOP_CHANNEL that we need to skip
@@ -3479,6 +3518,8 @@ void CVideoPlayer::HandleMessages()
     {
       m_processInfo->SeekFinished(0);
       SetCaching(CACHESTATE_FLUSH);
+      m_debugSeekStart = std::chrono::steady_clock::now();
+      m_debugSeeking = true;
 
       CDVDMsgPlayerSeekChapter& msg(*std::static_pointer_cast<CDVDMsgPlayerSeekChapter>(pMsg));
       double start = DVD_NOPTS_VALUE;
@@ -3490,6 +3531,8 @@ void CVideoPlayer::HandleMessages()
 
       const auto FinishChapterSeek = [this, &offset, &start, &newChapter, &seekDone, beforeSeek]()
       {
+        // Before the flush, which marks the first packet after it
+        KODI::DEBUG_EVENTS::Raise(KODI::DEBUG_EVENTS::SEEK);
         SeekBuffers(start, true, true);
         if (start != DVD_NOPTS_VALUE)
         {
@@ -3552,6 +3595,11 @@ void CVideoPlayer::HandleMessages()
             FinishChapterSeek();
           }
         }
+      }
+      if (!seekDone)
+      {
+        m_debugSeekStart.reset();
+        m_debugSeeking = false;
       }
     }
     else if (pMsg->IsType(CDVDMsg::DEMUXER_RESET))
@@ -4325,6 +4373,8 @@ void CVideoPlayer::GetGeneralInfo(std::string& strGeneralInfo)
     }
 
     strGeneralInfo = StringUtils::Format("Player: a/v:{: 6.3f}, {}", dDiff, strBuf);
+    if (const int seekTime = m_debugSeekTime; seekTime >= 0)
+      strGeneralInfo += StringUtils::Format(", last seek {:.1f} s", seekTime / 1000.0);
   }
 }
 
@@ -4952,6 +5002,10 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     player->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_RESET), 0);
 
   m_HasVideo = true;
+  {
+    std::unique_lock lock(m_StateSection);
+    m_debugMediaPath = m_item.GetDynPath();
+  }
 
   static_cast<IDVDStreamPlayerVideo*>(player)->SendMessage(
       std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_REQUEST_STATE), 1);
@@ -6383,11 +6437,32 @@ void CVideoPlayer::UpdatePlayState(double timeout)
   if (m_pInputStream && m_pInputStream->GetCacheStatus(&status))
   {
     state.cache_bytes = status.forward;
+    state.cache_rate = status.currate;
+    state.cache_source_bytes = status.sourceBytes;
+    state.cache_source_timed_bytes = status.sourceTimedBytes;
+    state.cache_source_time = status.sourceReadTime;
+    const int64_t length = m_pInputStream->GetLength();
+    // The whole file is read, also the parts that are cut out and missing in timeMax
+    const double fileTimeMax =
+        state.timeMax +
+        (m_Edl.HasCuts() ? static_cast<double>(m_Edl.GetTotalCutTime().count()) : 0.0);
+    state.cache_file_rate = length > 0 && fileTimeMax > 0 ? length * 1000.0 / fileTimeMax : 0.0;
+    state.cache_source_idle = status.sourceIdle;
+    state.cache_source_end = status.sourceEnd;
     if(state.timeMax)
       state.cache_bytes += m_pInputStream->GetLength() * (int64_t)(queueTime / state.timeMax);
   }
   else
+  {
     state.cache_bytes = 0;
+    state.cache_rate = 0;
+    state.cache_source_bytes = 0;
+    state.cache_source_timed_bytes = 0;
+    state.cache_source_time = 0;
+    state.cache_file_rate = 0.0;
+    state.cache_source_idle = false;
+    state.cache_source_end = false;
+  }
 
   state.timestamp = m_clock.GetAbsoluteClock();
 
@@ -6606,11 +6681,43 @@ void CVideoPlayer::VideoParamsChange()
 void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
 {
   info.audio = m_VideoPlayerAudio->GetPlayerInfo();
+  // Without audio, these are still those of the item before
+  if (m_HasAudio)
+  {
+    info.audioSync = m_VideoPlayerAudio->GetSyncInfo();
+    info.audioOutput = m_VideoPlayerAudio->GetOutputInfo();
+  }
   info.video = m_VideoPlayerVideo->GetPlayerInfo();
   GetGeneralInfo(info.player);
+  info.seeks = m_debugSeeks;
+  info.seekMs = m_debugSeekTime;
+  info.seeking = m_debugSeeking;
+  info.trickSeeks = m_debugTrickSeeks;
+  {
+    std::unique_lock lock(m_StateSection);
+    info.cacheBytes = m_State.cache_bytes;
+    info.cacheLevel = m_State.cache_level;
+    info.cacheTime = m_State.cache_time;
+    info.cacheOffset = m_State.cache_offset;
+    info.readRate = m_State.cache_rate;
+    info.sourceBytes = m_State.cache_source_bytes;
+    info.sourceTimedBytes = m_State.cache_source_timed_bytes;
+    info.sourceReadTime = std::chrono::nanoseconds(m_State.cache_source_time);
+    info.fileRate = m_State.cache_file_rate;
+    info.sourceIdle = m_State.cache_source_idle;
+    info.sourceEnd = m_State.cache_source_end;
+  }
 
   if (!m_HasVideo)
     return;
+
+  if (const double apts = m_VideoPlayerAudio->GetCurrentPts(),
+      vpts = m_VideoPlayerVideo->GetCurrentPts();
+      m_HasAudio && apts != DVD_NOPTS_VALUE && vpts != DVD_NOPTS_VALUE)
+    info.avDifference = (apts - vpts) / DVD_TIME_BASE;
+  info.decoder = m_VideoPlayerVideo->GetDecoderInfo();
+  info.decoderState = m_VideoPlayerVideo->GetDecoderState();
+  info.hdr = m_VideoPlayerVideo->GetHdrInfo();
 
   const auto geometry =
       CServiceBroker::GetAppComponents().GetComponent<CApplicationContentGeometry>()->Get();
@@ -6622,6 +6729,17 @@ void CVideoPlayer::GetDebugInfo(DEBUG_INFO_PLAYER& info)
   const std::string live = m_VideoPlayerVideo->GetContentGeometryInfo();
   if (!live.empty())
     info.contentGeometry += " | " + live;
+}
+
+void CVideoPlayer::GetDebugFrames(DEBUG_INFO_FRAMES& frames)
+{
+  m_processInfo->GetVideoFrameSizes(frames);
+}
+
+std::pair<std::string, unsigned int> CVideoPlayer::GetDebugMedia()
+{
+  std::unique_lock lock(m_StateSection);
+  return {m_debugMediaPath, m_debugPlayback};
 }
 
 void CVideoPlayer::UpdateClockSync(bool enabled)

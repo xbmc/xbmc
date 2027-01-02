@@ -9,6 +9,9 @@
 #pragma once
 
 #include "DVDClock.h"
+#include "DebugCadence.h"
+#include "DebugNetwork.h"
+#include "DebugRecorder.h"
 #include "DebugRenderer.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
 #include "cores/VideoPlayer/VideoRenderers/BaseRenderer.h"
@@ -21,9 +24,12 @@
 #include "windowing/Resolution.h"
 
 #include <atomic>
+#include <chrono>
+#include <climits>
 #include <deque>
 #include <list>
 #include <memory>
+#include <utility>
 
 #include "PlatformDefs.h"
 
@@ -56,6 +62,9 @@ protected:
   virtual void VideoParamsChange() = 0;
   //! \brief Fill the player's rows of \p info.
   virtual void GetDebugInfo(DEBUG_INFO_PLAYER& info) = 0;
+  virtual void GetDebugFrames(DEBUG_INFO_FRAMES& frames) = 0;
+  //! The file being played, for the debug recorder
+  virtual std::pair<std::string, unsigned int> GetDebugMedia() = 0;
   virtual void UpdateClockSync(bool enabled) = 0;
   virtual void UpdateRenderInfo(CRenderInfo &info) = 0;
   virtual void UpdateRenderBuffers(int queued, int discard, int free) = 0;
@@ -183,6 +192,7 @@ protected:
   bool m_renderDebug = false;
   bool m_renderDebugVideo = false;
   XbmcThreads::EndTime<> m_debugTimer;
+  XbmcThreads::EndTime<> m_debugInfoTimer;
   std::atomic_bool m_showVideo = {false};
 
   enum EPRESENTSTEP
@@ -255,6 +265,28 @@ protected:
   CEvent m_initEvent;
   CDVDClock &m_dvdClock;
   IRenderMsg *m_playerPort;
+  DEBUG_INFO_FRAMES m_debugFrames;
+
+  //! What the debug info measures over time, which must not join what it is hidden between
+  void ResetDebugSamples();
+  //! Notice when another video plays while the debug info stays open
+  void UpdateDebugMedia();
+  //! Start, pause or note setting changes in the recording, as the setting says
+  void UpdateRecording();
+  void AddRecordedSecond(const DEBUG_INFO_PLAYER& info);
+  //! e.g. "gui=fullscreenvideo dialog=seekbar", the active window and topmost dialogs
+  static std::string RecordedWindows();
+  CDebugRecorder m_debugRecorder;
+  CDebugCadence m_debugCadence;
+  int m_debugReady{INT_MAX}; //!< the fewest queued pictures since they were last shown
+  CDebugNetwork m_debugNetwork;
+  std::chrono::steady_clock::time_point m_nextRecordSecond;
+  int m_recordTrickSeeks{0}; //!< DEBUG_INFO_PLAYER::trickSeeks a second ago
+  std::string m_debugMediaPath; //!< of the video the debug info shows, empty while it opens
+  unsigned int m_debugPlayback{0}; //!< tells a repeated video from the same one
+  std::string m_recordSettings; //!< the settings as last recorded
+  bool m_recordNewPicture{false}; //!< a new picture was picked since the last recorded frame
+  double m_recordLateMs{0.0}; //!< how late the last picked picture was
 
   struct CClockSync
   {

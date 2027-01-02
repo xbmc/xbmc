@@ -10,8 +10,11 @@
 
 #include "utils/StringUtils.h"
 
+#include <mutex>
+
 bool CCPUInfo::HasCoreId(int coreId) const
 {
+  std::unique_lock lock(m_coresSection);
   for (const auto& core : m_cores)
   {
     if (core.m_id == coreId)
@@ -23,6 +26,7 @@ bool CCPUInfo::HasCoreId(int coreId) const
 
 const CoreInfo CCPUInfo::GetCoreInfo(int coreId)
 {
+  std::unique_lock lock(m_coresSection);
   CoreInfo coreInfo;
 
   for (auto& core : m_cores)
@@ -36,6 +40,7 @@ const CoreInfo CCPUInfo::GetCoreInfo(int coreId)
 
 std::string CCPUInfo::GetCoresUsageString()
 {
+  std::unique_lock lock(m_coresSection);
   std::string strCores;
 
   if (SupportsCPUUsage())

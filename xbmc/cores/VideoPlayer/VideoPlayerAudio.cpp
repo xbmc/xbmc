@@ -14,11 +14,14 @@
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
+#include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/MathUtils.h"
+#include "utils/StringUtils.h"
 #include "utils/log.h"
 
+#include <cmath>
 #include <mutex>
 
 #ifdef TARGET_RASPBERRY_PI
@@ -42,6 +45,48 @@ public:
   std::unique_ptr<CDVDAudioCodec> m_codec;
   CDVDStreamInfo  m_hints;
 };
+
+namespace
+{
+const char* StreamName(CAEStreamInfo::DataType type)
+{
+  switch (type)
+  {
+    case CAEStreamInfo::STREAM_TYPE_AC3:
+      return "AC-3";
+    case CAEStreamInfo::STREAM_TYPE_EAC3:
+      return "E-AC-3";
+    case CAEStreamInfo::STREAM_TYPE_DTS_512:
+    case CAEStreamInfo::STREAM_TYPE_DTS_1024:
+    case CAEStreamInfo::STREAM_TYPE_DTS_2048:
+      return "DTS";
+    case CAEStreamInfo::STREAM_TYPE_DTSHD_CORE:
+      return "DTS core";
+    case CAEStreamInfo::STREAM_TYPE_DTSHD:
+      return "DTS-HD";
+    case CAEStreamInfo::STREAM_TYPE_DTSHD_MA:
+      return "DTS-HD MA";
+    case CAEStreamInfo::STREAM_TYPE_MLP:
+    case CAEStreamInfo::STREAM_TYPE_TRUEHD:
+      return "TrueHD";
+    default:
+      return "bitstream";
+  }
+}
+
+//! Unlike DVD_TIME_TO_MSEC() with fractions, which a drift shows in
+float ToMs(double time)
+{
+  return static_cast<float>(time * 1000.0 / DVD_TIME_BASE);
+}
+
+std::string SampleName(AEDataFormat format)
+{
+  if (format == AE_FMT_FLOAT || format == AE_FMT_FLOATP)
+    return "float";
+  return StringUtils::Format("{} bit", CAEUtil::DataFormatToUsedBits(format));
+}
+} // namespace
 
 CVideoPlayerAudio::CVideoPlayerAudio(CDVDClock* pClock,
                                      CDVDMessageQueue& parent,
@@ -113,6 +158,11 @@ void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAu
   m_pAudioCodec = std::move(codec);
 
   m_processInfo.ResetAudioCodecInfo();
+  m_processInfo.ResetAudioPacketSizes();
+
+  const auto& advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  m_collectPacketSizes =
+      advancedSettings->m_videoDebugGraph && advancedSettings->m_videoDebugGraphAudio != 0;
 
   /* store our stream hints */
   m_streaminfo = hints;
@@ -211,9 +261,13 @@ void CVideoPlayerAudio::UpdatePlayerInfo()
   info.queueLevel = std::min(99, m_messageQueue.GetLevel());
   info.syncType = m_synctype;
   info.disconAdjustCounter = m_disconAdjustCounter;
+  info.syncError = m_audioSink.GetSyncError();
+  info.correctedError = m_disconAdjustError;
+  info.delay = m_audioSink.GetDelay();
   if (m_synctype == SYNC_RESAMPLE)
     info.resampleRatio = m_audioSink.GetResampleRatio();
   info.passthrough = m_pAudioCodec && m_pAudioCodec->NeedPassthrough();
+  info.channels = m_streaminfo.channels;
 
   {
     std::unique_lock lock(m_info_section);
@@ -343,6 +397,7 @@ void CVideoPlayerAudio::Process()
       m_hasAudioTimestamp = false;
       audioframe.nb_frames = 0;
       m_syncState = IDVDStreamPlayer::SYNC_STARTING;
+      m_processInfo.ResetAudioPacketSizes();
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_FLUSH))
     {
@@ -362,6 +417,7 @@ void CVideoPlayerAudio::Process()
 
       if (m_pAudioCodec)
         m_pAudioCodec->Reset();
+      m_processInfo.ResetAudioPacketSizes();
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_EOF))
     {
@@ -448,6 +504,17 @@ void CVideoPlayerAudio::Process()
       }
 
       m_audioStats.AddSampleBytes(pPacket->iSize);
+      // The settings can be changed during playback
+      const auto& advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+      m_collectPacketSizes =
+          advancedSettings->m_videoDebugGraph && advancedSettings->m_videoDebugGraphAudio != 0;
+      if (m_collectPacketSizes)
+      {
+        const double time = pPacket->pts != DVD_NOPTS_VALUE ? pPacket->pts : pPacket->dts;
+        m_processInfo.AddAudioPacketSize(static_cast<uint32_t>(pPacket->iSize),
+                                         time != DVD_NOPTS_VALUE ? time / DVD_TIME_BASE
+                                                                 : std::nan(""));
+      }
       UpdatePlayerInfo();
 
       if (ProcessDecoderOutput(audioframe))
@@ -585,6 +652,7 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       {
         m_audioSink.SetSyncErrorCorrection(-correction);
         m_disconAdjustCounter++;
+        m_disconAdjustError = syncerror;
       }
     }
   }
@@ -754,6 +822,68 @@ std::string CVideoPlayerAudio::GetPlayerInfo()
     stream << ", rr:" << std::fixed << std::setprecision(5) << 1.0 / info.resampleRatio;
 
   return stream.str();
+}
+
+DEBUG_INFO_AUDIO_SYNC CVideoPlayerAudio::GetSyncInfo() const
+{
+  std::unique_lock lock(m_info_section);
+  DEBUG_INFO_AUDIO_SYNC sync;
+  if (m_info.syncError != 0.0)
+    sync.errorMs = ToMs(m_info.syncError);
+  if (m_info.syncType == SYNC_DISCON)
+    sync.limitMs = static_cast<float>(m_disconAdjustTimeMs);
+  sync.corrections = m_info.disconAdjustCounter;
+  sync.correctedMs = ToMs(m_info.correctedError);
+  if (m_info.syncType == SYNC_RESAMPLE)
+    sync.resampleRatio = m_info.resampleRatio;
+  if (m_info.syncType != -1)
+    sync.queue = {m_info.queueLevel, m_messageQueue.GetTimeSize(),
+                  static_cast<double>(m_info.bitrate)};
+  return sync;
+}
+
+std::string CVideoPlayerAudio::GetOutputInfo()
+{
+  SInfo info;
+  {
+    std::unique_lock lock(m_info_section);
+    info = m_info;
+  }
+  AEAudioFormat sink;
+  IAE* const engine = CServiceBroker::GetActiveAE();
+  if (info.syncType == -1 || !engine || !engine->GetCurrentSinkFormat(sink) ||
+      sink.m_dataFormat == AE_FMT_INVALID)
+    return {};
+
+  std::string text;
+  unsigned int rate = sink.m_sampleRate;
+  // Sinks that get the bitstream packed into PCM frames (IEC 61937) replace the raw format with
+  // that of the frames, but keep the stream's type
+  if (sink.m_dataFormat == AE_FMT_RAW ||
+      sink.m_streamInfo.m_type != CAEStreamInfo::STREAM_TYPE_NULL)
+  {
+    // The sink's own rate is that of the packed bitstream
+    rate = sink.m_streamInfo.m_sampleRate;
+    text = StringUtils::Format("{} {}", info.passthrough ? "passthrough" : "encoded to",
+                               StreamName(sink.m_streamInfo.m_type));
+  }
+  else
+  {
+    const unsigned int channels = sink.m_channelLayout.Count();
+    const unsigned int lfe = sink.m_channelLayout.HasChannel(AE_CH_LFE) ? 1 : 0;
+    text = StringUtils::Format("PCM {}.{} {}", channels - lfe, lfe, SampleName(sink.m_dataFormat));
+  }
+  text += StringUtils::Format(", {:g} kHz", rate / 1000.0);
+
+  if (!info.passthrough)
+  {
+    text += StringUtils::Format(" · from {}, {} channels", m_processInfo.GetAudioDecoderName(),
+                                info.channels);
+    const int sourceRate = m_processInfo.GetAudioSampleRate();
+    if (sourceRate > 0 && sourceRate != static_cast<int>(rate))
+      text += StringUtils::Format(", resampled from {:g} kHz", sourceRate / 1000.0);
+  }
+  return text + StringUtils::Format(" · delay {} ms", DVD_TIME_TO_MSEC(info.delay));
 }
 
 int CVideoPlayerAudio::GetAudioChannels()

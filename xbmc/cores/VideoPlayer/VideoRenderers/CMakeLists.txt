@@ -5,18 +5,60 @@ set(SOURCES BaseRenderer.cpp
             RenderFactory.cpp
             RenderFlags.cpp
             RenderManager.cpp
-            DebugRenderer.cpp)
+            DebugBufferGraph.cpp
+            DebugCadence.cpp
+            DebugCanvas.cpp
+            DebugCoreUsage.cpp
+            DebugDrawThread.cpp
+            DebugFrameTime.cpp
+            DebugFrameGraph.cpp
+            DebugHdrInfo.cpp
+            DebugNetwork.cpp
+            DebugNetworkGraph.cpp
+            DebugPictureGraph.cpp
+            DebugPlot.cpp
+            DebugRecorder.cpp
+            DebugRenderer.cpp
+            DebugSelfCheck.cpp
+            DebugSession.cpp
+            DebugSyncGraph.cpp
+            DebugSystemInfo.cpp
+            DebugThreadGraph.cpp
+            DebugThreadUsage.cpp
+            DebugVerdict.cpp)
 
 set(HEADERS BaseRenderer.h
             ColorManager.h
             DebugInfo.h
+            DebugInterval.h
             OverlayRenderer.h
             OverlayRendererUtil.h
             RenderFactory.h
             RenderFlags.h
             RenderInfo.h
             RenderManager.h
-            DebugRenderer.h)
+            DebugBufferGraph.h
+            DebugCadence.h
+            DebugCanvas.h
+            DebugCoreUsage.h
+            DebugDrawThread.h
+            DebugEvents.h
+            DebugFrameTime.h
+            DebugFrameGraph.h
+            DebugHdrInfo.h
+            DebugNetwork.h
+            DebugNetworkGraph.h
+            DebugPictureGraph.h
+            DebugPlot.h
+            DebugRecorder.h
+            DebugRenderer.h
+            DebugSelfCheck.h
+            DebugSession.h
+            DebugSyncGraph.h
+            DebugSystemInfo.h
+            DebugThreadGraph.h
+            DebugThreadUsage.h
+            DebugVerdict.h)
 
 if(CORE_SYSTEM_NAME STREQUAL windows OR CORE_SYSTEM_NAME STREQUAL windowsstore)
   list(APPEND SOURCES WinRenderer.cpp
