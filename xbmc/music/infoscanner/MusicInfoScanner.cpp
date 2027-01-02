@@ -29,6 +29,7 @@
 #include "events/EventLog.h"
 #include "events/MediaLibraryEvent.h"
 #include "filesystem/Directory.h"
+#include "filesystem/File.h"
 #include "filesystem/MusicDatabaseDirectory.h"
 #include "filesystem/MusicDatabaseDirectory/DirectoryNode.h"
 #include "filesystem/MusicDatabaseDirectory/QueryParams.h"
@@ -63,6 +64,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -145,9 +147,8 @@ void CMusicInfoScanner::Process()
         {
           /*
            * Note that this will skip scanning (if m_bClean is disabled) if the directory really
-           * doesn't exist. Since the music scanner is fed with a list of existing paths from the DB
-           * and cleans out all songs under that path as its first step before re-adding files, if
-           * the entire source is offline we totally empty the music database in one go.
+           * doesn't exist. DoScan() keeps the songs of an offline source too, but only after
+           * trying to list each of its folders.
            */
           CLog::Log(LOGWARNING, "{} directory '{}' does not exist - skipping scan.", __FUNCTION__,
                     it);
@@ -514,7 +515,19 @@ std::pair<CInfoScanner::ScanComplete, CInfoScanner::ContentFound> CMusicInfoScan
 
   // load subfolder
   CFileItemList items;
-  CDirectory::GetDirectory(strDirectory, items, CServiceBroker::GetFileExtensionProvider().GetMusicExtensions() + "|.jpg|.tbn|.lrc|.cdg", DIR_FLAG_DEFAULTS);
+  const bool listed{CDirectory::GetDirectory(
+      strDirectory, items,
+      CServiceBroker::GetFileExtensionProvider().GetMusicExtensions() + "|.jpg|.tbn|.lrc|.cdg",
+      DIR_FLAG_DEFAULTS)};
+
+  // A folder that can't be listed keeps its songs, unless it is missing on a clean
+  if (!listed && (m_bStop || !m_bClean || CDirectory::Exists(strDirectory, false)))
+  {
+    CLog::LogF(LOGWARNING, "Skipping dir '{}', it can't be listed",
+               CURL::GetRedacted(strDirectory));
+    return std::make_pair(m_bStop ? ScanComplete::Stopped : ScanComplete::Completed,
+                          ContentFound::None);
+  }
 
   // sort and get the path hash.  Note that we don't filter .cue sheet items here as we want
   // to detect changes in the .cue sheet as well.  The .cue sheet items only need filtering
@@ -544,15 +557,17 @@ std::pair<CInfoScanner::ScanComplete, CInfoScanner::ContentFound> CMusicInfoScan
     items.Sort(SortBy::LABEL, SortOrder::ASCENDING);
 
     // and then scan in the new information from tags
-    if (RetrieveMusicInfo(strDirectory, items) > 0)
+    const std::optional<int> added{RetrieveMusicInfo(strDirectory, items)};
+    if (added > 0)
     {
       if (m_handle)
         OnDirectoryScanned(strDirectory);
       foundContent = ContentFound::NewContentFound;
     }
 
-    // save information about this folder
-    m_musicDatabase.SetPathHash(strDirectory, hash);
+    // save information about this folder, unless reading it was stopped or its source went away
+    if (added)
+      m_musicDatabase.SetPathHash(strDirectory, hash);
   }
   else
   { // path is the same - no need to rescan
@@ -589,6 +604,21 @@ std::pair<CInfoScanner::ScanComplete, CInfoScanner::ContentFound> CMusicInfoScan
   return std::make_pair(m_bStop ? ScanComplete::Stopped : ScanComplete::Completed, foundContent);
 }
 
+//! Whether the source of a file in a listed folder is out of reach by now.
+static bool IsSourceGone(const std::string& file, const std::string& directory)
+{
+  // The entries of a zip are known from memory, even when the zip itself is gone
+  if (URIUtils::IsInArchive(file))
+    return !CFile::Exists(CURL(file).GetHostName(), false);
+
+  // A combined source exists while any one of its folders does
+  const std::string folder{URIUtils::IsMultiPath(directory) ? URIUtils::GetParentPath(file)
+                                                            : directory};
+
+  // A broken link doesn't exist either, but its folder does
+  return !CFile::Exists(file, false) && !CDirectory::Exists(folder, false);
+}
+
 CInfoScanner::InfoRet CMusicInfoScanner::ScanTags(const CFileItemList& items,
                                                   CFileItemList& scannedItems)
 {
@@ -622,7 +652,15 @@ CInfoScanner::InfoRet CMusicInfoScanner::ScanTags(const CFileItemList& items,
     {
       std::unique_ptr<IMusicInfoTagLoader> pLoader (CMusicInfoTagLoaderFactory::CreateLoader(*pItem));
       if (nullptr != pLoader)
+      {
         pLoader->Load(pItem->GetPath(), tag);
+        if (!tag.Loaded() && IsSourceGone(pItem->GetPath(), items.GetPath()))
+        {
+          CLog::LogF(LOGWARNING, "'{}' is gone, leaving its folder to the next scan",
+                     CURL::GetRedacted(pItem->GetPath()));
+          return InfoRet::INFO_ERROR;
+        }
+      }
     }
 
     if (m_handle && m_itemCount>0)
@@ -944,16 +982,20 @@ CInfoScanner::InfoRet CMusicInfoScanner::UpdateArtistInfo(CArtist& artist,
   return result;
 }
 
-int CMusicInfoScanner::RetrieveMusicInfo(const std::string& strDirectory, CFileItemList& items)
+std::optional<int> CMusicInfoScanner::RetrieveMusicInfo(const std::string& strDirectory,
+                                                        CFileItemList& items)
 {
-  std::map<std::string, std::vector<CSong>> songsMap;
+  // read the tags before the songs are removed, as the scan can be stopped meanwhile
+  CFileItemList scannedItems;
+  if (ScanTags(items, scannedItems) != InfoRet::ADDED)
+    return std::nullopt;
 
   // get all information for all files in current directory from database, and remove them
+  std::map<std::string, std::vector<CSong>> songsMap;
   if (m_musicDatabase.RemoveSongsFromPath(strDirectory, songsMap))
     m_needsCleanup = true;
 
-  CFileItemList scannedItems;
-  if (ScanTags(items, scannedItems) == InfoRet::CANCELLED || scannedItems.Size() == 0)
+  if (scannedItems.Size() == 0)
     return 0;
 
   std::vector<CAlbum> albums;
@@ -992,12 +1034,10 @@ int CMusicInfoScanner::RetrieveMusicInfo(const std::string& strDirectory, CFileI
 
   int numAdded = 0;
 
-  // Add all albums to the library, and hence any new song or album artists or other contributors
+  // Add all albums to the library, and hence any new song or album artists or other contributors.
+  // A stop waits for this, as the songs of these albums have been removed.
   for (auto& album : albums)
   {
-    if (m_bStop)
-      break;
-
     // mark albums without a title as singles
     if (album.strAlbum.empty())
       album.releaseType = AudioType::Type::Single;

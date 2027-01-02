@@ -15,6 +15,7 @@
 #include "utils/RegExp.h"
 
 #include <atomic>
+#include <optional>
 #include <string>
 
 class CAlbum;
@@ -246,8 +247,10 @@ protected:
    Any files which couldn't be scanned (no/bad tags) are discarded in the process.
    \param items [in] list of FileItems to scan
    \param scannedItems [in] list to populate with the scannedItems
+   \return the number of songs added, or nothing when the library was left alone as the scan was
+   stopped or the source went away
    */
-  int RetrieveMusicInfo(const std::string& strDirectory, CFileItemList& items);
+  std::optional<int> RetrieveMusicInfo(const std::string& strDirectory, CFileItemList& items);
 
   void RetrieveLocalArt();
   void ScrapeInfoAddedAlbums();
@@ -258,6 +261,7 @@ protected:
    Any files which couldn't be scanned (no/bad tags) are discarded in the process.
    \param items [in] list of FileItems to scan
    \param scannedItems [in] list to populate with the scannedItems
+   \return ADDED, CANCELLED when the scan was stopped or INFO_ERROR when the source went away
    */
   InfoRet ScanTags(const CFileItemList& items, CFileItemList& scannedItems);
   int GetPathHash(const CFileItemList &items, std::string &hash);

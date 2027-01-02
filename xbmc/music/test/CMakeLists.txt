@@ -4,6 +4,7 @@ set(SOURCES TestGUIWindowMusicNav.cpp
             TestMusicDatabaseInfoProvider.cpp
             TestMusicDbPaths.cpp
             TestMusicFileItemClassify.cpp
+            TestMusicInfoScanner.cpp
             TestMusicInfoTag.cpp
             TestMusicLibraryQuery.cpp)
 
