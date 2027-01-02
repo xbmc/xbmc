@@ -811,7 +811,10 @@ TEST_F(TestVideoDatabase, AMovieWithVersionsListsAsAFolderOfThemOrAsEachVersion)
 
   ASSERT_TRUE(listedFolder);
   ASSERT_EQ(1, folder.Size());
-  EXPECT_EQ(moviePath + "/-2/", folder[0]->GetPath());
+  const std::string hybridPath =
+      moviePath + "/" + std::to_string(static_cast<int>(VideoAssetType::VERSIONSANDEXTRASFOLDER)) +
+      "/";
+  EXPECT_EQ(hybridPath, folder[0]->GetPath());
   EXPECT_TRUE(folder[0]->IsFolder());
   EXPECT_TRUE(folder[0]->GetProperty(KODI::ITEM::PROPERTY::IS_HYBRID_FOLDER).asBoolean());
 
@@ -819,9 +822,20 @@ TEST_F(TestVideoDatabase, AMovieWithVersionsListsAsAFolderOfThemOrAsEachVersion)
   ASSERT_EQ(2, versions.Size());
   for (const auto& item : versions)
   {
-    EXPECT_EQ(moviePath + "/1/" + std::to_string(item->GetVideoInfoTag()->m_iFileId) +
-                  "?assetType=1",
-              item->GetPath());
+    const std::string versionPath = StringUtils::Format(
+        "{}/{}/{}", moviePath, std::to_string(static_cast<int>(VideoAssetType::VERSION)),
+        std::to_string(item->GetVideoInfoTag()->m_iFileId));
+
+    if (item->GetVideoInfoTag()->IsDefaultVideoVersion())
+    {
+      EXPECT_EQ(versionPath, item->GetPath());
+    }
+    else
+    {
+      const std::string assetTypePath =
+          versionPath + "?assetType=" + std::to_string(static_cast<int>(VideoAssetType::VERSION));
+      EXPECT_EQ(assetTypePath, item->GetPath());
+    }
     EXPECT_FALSE(item->IsFolder());
   }
 }

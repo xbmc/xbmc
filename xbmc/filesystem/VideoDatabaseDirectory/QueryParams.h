@@ -39,6 +39,7 @@ namespace XFILE
     long GetVideoVersionId() const { return m_idVideoVersion; }
     long GetVideoAssetType() const { return m_videoAssetType; }
     long GetVideoAssetId() const { return m_idVideoAsset; }
+    bool IsValid() { return m_isValid; } // were all non-default values converted cleanly
 
   protected:
     void SetQueryParam(NodeType NodeType, const std::string& strNodeName);
@@ -64,6 +65,7 @@ namespace XFILE
     long m_idVideoVersion{-1};
     long m_videoAssetType{-1};
     long m_idVideoAsset{-1};
+    bool m_isValid{true};
   };
   }
 }
