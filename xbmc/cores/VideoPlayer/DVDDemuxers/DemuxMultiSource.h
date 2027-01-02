@@ -49,6 +49,7 @@ public:
   DemuxPacket* Read() override;
   bool Reset() override;
   bool SeekTime(double time, bool backwards = false, double* startpts = NULL) override;
+  bool CanSeek() override;
 
 protected:
   CDemuxStream* GetStream(int iStreamId) const override { return nullptr; }

@@ -262,6 +262,9 @@ public:
    */
   virtual bool SeekTime(double time, bool backwards = false, double* startpts = nullptr) = 0;
 
+  // False where SeekTime() can't succeed at all
+  virtual bool CanSeek() { return true; }
+
   /*
    * Seek to a specified chapter.
    * startpts can be updated to the point where display should start
