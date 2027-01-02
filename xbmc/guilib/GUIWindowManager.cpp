@@ -68,6 +68,7 @@
 #include "windows/GUIWindowStartup.h"
 #include "windows/GUIWindowSystemInfo.h"
 
+#include <algorithm>
 #include <cmath>
 #include <mutex>
 
@@ -1375,13 +1376,17 @@ void CGUIWindowManager::RenderPass() const
 
 void CGUIWindowManager::RenderPassSingle() const
 {
-  CGUIWindow* pWindow = GetWindow(GetActiveWindow());
-  if (pWindow)
-    pWindow->DoRender();
-
   // we render the dialogs based on their render order.
   auto renderList = m_activeDialogs;
   stable_sort(renderList.begin(), renderList.end(), RenderOrderSortFunction);
+
+  const auto cover =
+      std::find_if(renderList.rbegin(), renderList.rend(), [](const auto& window)
+                   { return window->IsDialogRunning() && window->HidesWindowsBelow(); });
+  if (cover != renderList.rend())
+    renderList.erase(renderList.begin(), cover.base() - 1);
+  else if (CGUIWindow* window = GetWindow(GetActiveWindow()))
+    window->DoRender();
 
   for (const auto& window : renderList)
   {

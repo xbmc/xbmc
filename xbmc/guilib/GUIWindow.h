@@ -128,6 +128,8 @@ public:
   virtual bool IsDialogRunning() const { return false; }
   //! Whether a dialog draws in RenderEx(), which windows are always given
   virtual bool WantsRenderEx() const { return false; }
+  //! Whether Render() covers everything the windows below it draw
+  virtual bool HidesWindowsBelow() const { return false; }
   virtual bool IsModalDialog() const { return false; }
   virtual bool IsMediaWindow() const { return false; }
   virtual bool HasListItems() const { return false; }
