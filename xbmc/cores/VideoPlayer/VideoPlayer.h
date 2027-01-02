@@ -578,7 +578,7 @@ protected:
   bool IsNearStreamEnd(std::chrono::milliseconds time) const;
   void QueueAutoSceneSkip(std::chrono::milliseconds seekTime);
   void MarkCommBreakSkipped(const EDL::Edit& edit, std::chrono::milliseconds seekTime);
-  void CheckAutoSceneSkip();
+  void CheckAutoSceneSkip(bool draining = false);
   bool CheckContinuity(CCurrentStream& current, DemuxPacket* pPacket);
   bool CheckSceneSkip(const CCurrentStream& current);
   std::chrono::milliseconds GetEdlTime(const CCurrentStream& current) const;
@@ -795,6 +795,7 @@ protected:
 
   CEdl m_Edl;
   bool m_SkipCommercials;
+  bool m_seekedIntoCommBreak{false}; //!< the last seek returned to a break skipped before
 
   bool m_HasVideo;
   bool m_HasAudio;

@@ -1565,10 +1565,54 @@ void CVideoPlayer::Prepare()
     }
     else
     {
-      starttime =
-          m_Edl.GetTimeAfterRestoringCuts(std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::seconds(static_cast<int>(m_playerOptions.starttime))));
+      starttime = m_Edl.GetTimeAfterRestoringCuts(std::chrono::round<std::chrono::milliseconds>(
+          std::chrono::duration<double>(m_playerOptions.starttime)));
     }
+
+    // The clock can start just before the cut ends. Remember the end, even when
+    // restoring the requested time already placed us beyond it.
+    std::optional<std::chrono::milliseconds> lastCutEnd;
+    for (const auto& edit : m_Edl.GetRawEditList())
+    {
+      if (edit.start > starttime)
+        break;
+      if (edit.action != EDL::Action::CUT)
+        continue;
+
+      // Restoring cuts leaves the first two milliseconds of a cut unchanged.
+      if (starttime < edit.end)
+        starttime += edit.end - edit.start;
+      lastCutEnd = edit.end;
+    }
+
+    if (lastCutEnd)
+    {
+      m_Edl.SetLastEditTime(*lastCutEnd);
+      m_Edl.SetLastEditActionType(EDL::Action::CUT);
+      if (m_SkipCommercials)
+      {
+        const auto next = m_Edl.InEdit(starttime);
+        if (next && (*next)->action == EDL::Action::COMM_BREAK && (*next)->start == *lastCutEnd &&
+            starttime < (*next)->end - 1s)
+        {
+          starttime = m_Edl.GetNextPlayableTime((*next)->end);
+          MarkCommBreakSkipped(**next, starttime);
+        }
+      }
+
+      // Disc demuxers can reject a seek to the end and play from the beginning.
+      if (IsNearStreamEnd(m_Edl.GetLastEditTime().value()))
+      {
+        if (m_messenger.GetPacketCount(CDVDMsg::PLAYER_OPENFILE) > 0)
+          return;
+
+        m_clock.Discontinuity(DVD_MSEC_TO_TIME(starttime.count()));
+        UpdatePlayState(0);
+        QueueAutoSceneSkip(starttime);
+        return;
+      }
+    }
+
     CLog::Log(LOGDEBUG, "{} - Start position set to last stopped position: {}", __FUNCTION__,
               starttime.count());
   }
@@ -1631,8 +1675,7 @@ void CVideoPlayer::Prepare()
     {
       if (m_pDemuxer->SeekTime(starttime.count(), true, &startpts))
       {
-        FlushBuffers(starttime.count() / 1000 * AV_TIME_BASE, true, true,
-                     DVD_MSEC_TO_TIME(starttime.count()));
+        SeekBuffers(DVD_MSEC_TO_TIME(starttime.count()), true, true);
         CLog::Log(LOGDEBUG, "{} - starting demuxer from: {}", __FUNCTION__, starttime.count());
       }
       else
@@ -1923,6 +1966,9 @@ void CVideoPlayer::Process()
       if (m_VideoPlayerAudio->HasData() ||
           m_VideoPlayerVideo->HasData())
       {
+        // Read-ahead can reach EOF before playback reaches a cut.
+        if (m_Edl.HasCuts() && !m_bAbortRequest)
+          CheckAutoSceneSkip(true);
         CThread::Sleep(100ms);
         continue;
       }
@@ -2945,7 +2991,6 @@ void CVideoPlayer::QueueAutoSceneSkip(std::chrono::milliseconds seekTime)
 
     // Abort the processing loop immediately, but keep the playback result as "ended".
     // The caller sets LastEditTime and suppresses any re-trigger (the player is terminating)
-    m_bCloseRequest = false;
     m_error = false;
     m_bAbortRequest = true;
 
@@ -2977,9 +3022,10 @@ void CVideoPlayer::MarkCommBreakSkipped(const EDL::Edit& edit, std::chrono::mill
   m_Edl.SetLastEditActionType(EDL::Action::COMM_BREAK);
 }
 
-void CVideoPlayer::CheckAutoSceneSkip()
+void CVideoPlayer::CheckAutoSceneSkip(bool draining)
 {
-  if (!m_Edl.HasEdits())
+  // A seek queued here would replace one the user has just asked for.
+  if (!m_Edl.HasEdits() || HasPendingPlaybackRequest())
     return;
 
   // Check that there is an audio and video stream.
@@ -2987,10 +3033,9 @@ void CVideoPlayer::CheckAutoSceneSkip()
      (m_CurrentVideo.id < 0 || m_CurrentVideo.syncState != IDVDStreamPlayer::SYNC_INSYNC))
     return;
 
-  // If there is a startpts defined for either the audio or video stream then VideoPlayer is still
-  // still decoding frames to get to the previously requested seek point.
-  if (m_CurrentAudio.inited == false ||
-      m_CurrentVideo.inited == false)
+  // Wait for both streams after a seek. Draining clears inited on both streams
+  // even though synchronised playback continues from their queues.
+  if (!draining && (!m_CurrentAudio.inited || !m_CurrentVideo.inited))
     return;
 
   // m_State is refreshed only every 200 ms, so up to that much of a break would be shown before
@@ -3062,7 +3107,11 @@ void CVideoPlayer::CheckAutoSceneSkip()
       // Act - and log - only once per resolved target. This is re-entered on every pass for as
       // long as the clock is still inside the cut, which it can be after the seek too: it can
       // start a little before the end of the cut.
-      if (m_Edl.GetLastEditTime() != seek)
+      // A break skipped before keeps its target, so skip the cut again when playing through it,
+      // but not when the user has just returned to the break.
+      if (m_Edl.GetLastEditTime() != seek ||
+          (absorbedCommBreak && !m_seekedIntoCommBreak &&
+           m_Edl.GetLastEditActionType() == EDL::Action::COMM_BREAK))
       {
         // Report correctClock, not GetTime(): the edit boundaries are in raw source time, whereas
         // GetTime() has already had the preceding cuts removed and so would not line up with them.
@@ -3387,6 +3436,9 @@ void CVideoPlayer::HandleMessages()
       bool accurate = msg.GetAccurate();
       bool backward = msg.GetBackward();
 
+      if (!msg.GetTrickPlay())
+        m_seekedIntoCommBreak = false;
+
       // Skip a commercial break now, CheckAutoSceneSkip() would show a picture of it first.
       if (m_SkipCommercials && m_playSpeed >= 0 && !msg.GetTrickPlay())
       {
@@ -3412,6 +3464,13 @@ void CVideoPlayer::HandleMessages()
             MarkCommBreakSkipped(*edit, seek);
 
             time = static_cast<double>(seek.count());
+            accurate = true;
+            backward = true;
+          }
+          else if (m_Edl.GetLastEditTime() == seek)
+          {
+            // Start in the break, as a keyframe can lie before a cut that leads to it.
+            m_seekedIntoCommBreak = true;
             accurate = true;
             backward = true;
           }
@@ -3479,6 +3538,7 @@ void CVideoPlayer::HandleMessages()
     {
       m_processInfo->SeekFinished(0);
       SetCaching(CACHESTATE_FLUSH);
+      m_seekedIntoCommBreak = false;
 
       CDVDMsgPlayerSeekChapter& msg(*std::static_pointer_cast<CDVDMsgPlayerSeekChapter>(pMsg));
       double start = DVD_NOPTS_VALUE;
@@ -3769,6 +3829,10 @@ void CVideoPlayer::HandleMessages()
     {
       const auto msg = std::static_pointer_cast<CDVDMsgPlayerSetSpeed>(pMsg);
       const int speed = msg->GetSpeed();
+
+      // A rewind can lead back to before the cut, which is then skipped with the break again.
+      if (speed < DVD_PLAYSPEED_PAUSE)
+        m_seekedIntoCommBreak = false;
 
       // correct our current clock, as it would start going wrong otherwise
       if (m_State.timestamp > 0)

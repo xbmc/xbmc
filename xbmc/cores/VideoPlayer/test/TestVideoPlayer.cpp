@@ -96,23 +96,42 @@ public:
    * \brief Checks for an edit to skip while both streams play
    * \param timeInFile where playback is, cuts included
    * \param sinceUpdate how long ago the state was updated
+   * \param draining whether the demuxer has already reached EOF
+   * \param skippedBreak end of a commercial break previously skipped
+   * \param userSeek where the user asked to seek to just before the check
    * \return where the player is told to seek to, if an edit is skipped
    */
   std::optional<std::chrono::milliseconds> InvokeCheckAutoSceneSkip(
-      std::chrono::milliseconds timeInFile, std::chrono::milliseconds sinceUpdate)
+      std::chrono::milliseconds timeInFile,
+      std::chrono::milliseconds sinceUpdate,
+      bool draining = false,
+      std::optional<std::chrono::milliseconds> skippedBreak = std::nullopt,
+      std::optional<std::chrono::milliseconds> userSeek = std::nullopt)
   {
     for (CCurrentStream* stream : {&m_CurrentAudio, &m_CurrentVideo})
     {
       stream->id = 0;
-      stream->inited = true;
+      stream->inited = !draining;
       stream->syncState = IDVDStreamPlayer::SYNC_INSYNC;
     }
+    m_CurrentVideo.startpts = DVD_NOPTS_VALUE;
     m_messenger.Init();
+    if (userSeek)
+    {
+      CDVDMsgPlayerSeek::CMode mode;
+      mode.time = static_cast<double>(userSeek->count());
+      m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+    }
     m_Edl.ResetLastEditTime();
+    if (skippedBreak)
+    {
+      m_Edl.SetLastEditTime(*skippedBreak);
+      m_Edl.SetLastEditActionType(EDL::Action::COMM_BREAK);
+    }
     m_clock.Discontinuity(DVD_MSEC_TO_TIME((timeInFile - sinceUpdate).count()));
     UpdatePlayState(0);
     m_clock.Discontinuity(DVD_MSEC_TO_TIME(timeInFile.count()));
-    CheckAutoSceneSkip();
+    CheckAutoSceneSkip(draining);
 
     std::shared_ptr<CDVDMsg> msg;
     if (m_messenger.Get(msg, 0ms) != MSGQ_OK || !msg->IsType(CDVDMsg::PLAYER_SEEK))
@@ -120,6 +139,41 @@ public:
     const double time{std::static_pointer_cast<CDVDMsgPlayerSeek>(msg)->GetTime()};
     EXPECT_EQ(MSGQ_TIMEOUT, m_messenger.Get(msg, 0ms)) << "more than one message";
     return std::chrono::milliseconds{std::lround(time)};
+  }
+
+  /*!
+   * \brief Seeks the way Previous does, which may start at a keyframe before the target
+   * \return where playback starts, nothing if it starts at the keyframe before the target
+   */
+  std::optional<std::chrono::milliseconds> InvokeSceneSeek(std::chrono::milliseconds target)
+  {
+    m_CurrentVideo.syncState = IDVDStreamPlayer::SYNC_INSYNC;
+    m_State.canseek = true;
+    m_messenger.Init();
+
+    CDVDMsgPlayerSeek::CMode mode;
+    mode.time = static_cast<double>(target.count());
+    mode.backward = true;
+    mode.accurate = false;
+    mode.restore = false;
+    mode.trickplay = false;
+    mode.sync = true;
+    m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+    HandleMessages();
+
+    if (m_CurrentVideo.startpts == DVD_NOPTS_VALUE)
+      return std::nullopt;
+    return std::chrono::milliseconds{std::lround(DVD_TIME_TO_MSEC(m_CurrentVideo.startpts))};
+  }
+
+  //! Rewinds, and then plays on at normal speed
+  void InvokeRewind()
+  {
+    m_messenger.Init();
+    for (const int speed : {-2 * DVD_PLAYSPEED_NORMAL, DVD_PLAYSPEED_NORMAL})
+      m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(
+          CDVDMsgPlayerSetSpeed::SpeedParams{speed, false}));
+    HandleMessages();
   }
 
   static CVideoPlayer::SpeedChangeNotifications InvokeGetSpeedChangeNotifications(int previousSpeed,
@@ -702,7 +756,7 @@ TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
   ASSERT_NE(nullptr, edits);
   const std::string path{XBMC_TEMPFILEPATH(edits)};
   // A cut, and a commercial break right after it
-  constexpr std::string_view lines{"10 30 0\n30.04 90 3\n"};
+  constexpr std::string_view lines{"10 30 0\n30.04 90 3\n110 130 0\n130 160 3\n"};
   edits->Write(lines.data(), lines.size());
   edits->Close();
 
@@ -731,6 +785,28 @@ TEST_F(TestVideoPlayer, EditsAreSkippedBetweenUpdatesOfTheState)
   // The state is from the end of the cut, which has the same time without the cuts as its start
   EXPECT_EQ(90s, player.InvokeCheckAutoSceneSkip(30010ms, 10ms));
   EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(100s, 100ms));
+
+  // The first seek into a break skips it. The next one starts in it, not at a keyframe before the
+  // cut, and the clock can start inside the cut, even at the start of a short one.
+  player.SetInputStream(
+      std::make_shared<CTestInputStream>(DVDSTREAM_TYPE_FILE, CFileItem{path, false}));
+  EXPECT_EQ(160s, player.InvokeSceneSeek(130s));
+  EXPECT_EQ(130s, player.InvokeSceneSeek(130s));
+  EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(129900ms, 0ms, false, 160s));
+  EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(110s, 0ms, false, 160s));
+
+  // After a rewind the break still plays, but playing through the cut skips both again. Rewinding
+  // over a cut of a second or less queues no seek.
+  player.InvokeRewind();
+  EXPECT_EQ(std::nullopt, player.InvokeCheckAutoSceneSkip(140s, 0ms, false, 160s));
+  EXPECT_EQ(160s, player.InvokeCheckAutoSceneSkip(110100ms, 0ms, false, 160s));
+
+  // After a seek to before the cut, playing through it skips the cut and the break again.
+  EXPECT_EQ(std::nullopt, player.InvokeSceneSeek(105s));
+  EXPECT_EQ(160s, player.InvokeCheckAutoSceneSkip(110100ms, 0ms, true, 160s));
+
+  // A seek the user has just asked for is the only one.
+  EXPECT_EQ(170s, player.InvokeCheckAutoSceneSkip(110100ms, 0ms, false, 160s, 170s));
 }
 
 TEST_F(TestVideoPlayer, IsStreamingLocalFileReturnsFalse)
