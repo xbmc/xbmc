@@ -67,6 +67,14 @@ public:
                         const float2& prevTextureSize = float2{}) = 0;
 
   /*!
+   * \brief Replaces the values of the shader's parameters
+   *
+   * \param values Values by parameter ID. A parameter that isn't listed goes
+   *        back to the value the preset gave it.
+   */
+  virtual void SetParameterValues(const ShaderParameterMap& values) {}
+
+  /*!
    * \brief Called before rendering
    *
    * Updates any internal state needed to ensure that correct data is passed to

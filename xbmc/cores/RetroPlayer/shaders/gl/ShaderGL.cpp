@@ -46,6 +46,7 @@ bool CShaderGL::Create(unsigned int passIdx,
   m_passAlias = std::move(passAlias);
   m_shaderPath = std::move(shaderPath);
   m_shaderSource = CShaderUtils::StripParameterPragmas(std::move(shaderSource));
+  m_presetParameters = shaderParameters;
   m_shaderParameters = std::move(shaderParameters);
   m_luts = std::move(luts);
   m_frameCountMod = frameCountMod;
@@ -456,5 +457,16 @@ void CShaderGL::SetShaderParameters(IShaderTexture& sourceTexture)
     glActiveTexture(GL_TEXTURE0 + textureUnit);
     glBindTexture(GL_TEXTURE_2D, m_passesUniformFrameInputs[i].texture);
     textureUnit++;
+  }
+}
+
+void CShaderGL::SetParameterValues(const ShaderParameterMap& values)
+{
+  m_shaderParameters = m_presetParameters;
+
+  for (auto& [paramName, paramValue] : m_shaderParameters)
+  {
+    if (const auto it = values.find(paramName); it != values.end())
+      paramValue = it->second;
   }
 }

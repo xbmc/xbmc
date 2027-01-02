@@ -20110,7 +20110,87 @@ msgctxt "#35403"
 msgid "Player {}'s controller has gone. The game is paused."
 msgstr ""
 
-#empty strings from id 35404 to 35504
+#empty strings from id 35404 to 35488
+
+#. Option in a game's video filter list that opens the filter's parameters
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35489"
+msgid "Edit parameters"
+msgstr ""
+
+#. Notification when a video filter has no parameters
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35490"
+msgid "This filter has no parameters"
+msgstr ""
+
+#. Item at the end of each category of a game's video filters that adds a filter to it
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35491"
+msgid "Add filter..."
+msgstr ""
+
+#. Option that renames a video filter's category
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35492"
+msgid "Rename category"
+msgstr ""
+
+#. Option that removes a video filter's category and all the filters in it
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35493"
+msgid "Remove category"
+msgstr ""
+
+#. Question before removing a video filter from the list, {0:s} is its name
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35494"
+msgid "Remove {0:s}?"
+msgstr ""
+
+#. Error when a video filter or the list of video filters couldn't be written
+#: xbmc/games/dialogs/osd/DialogGameShaderParameters.cpp
+msgctxt "#35495"
+msgid "Couldn't save the filter"
+msgstr ""
+
+#. Error when the file picked to add as a video filter isn't one Kodi can read
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35496"
+msgid "Couldn't load that filter"
+msgstr ""
+
+#. Notification after a video filter's parameters were saved
+#: xbmc/games/dialogs/osd/DialogGameShaderParameters.cpp
+msgctxt "#35497"
+msgid "Filter saved"
+msgstr ""
+
+#. Heading of the file browser that picks a video filter to add
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35498"
+msgid "Choose a filter"
+msgstr ""
+
+#. Option that moves a video filter to another category
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35499"
+msgid "Set category"
+msgstr ""
+
+#. Option in the list of video filter categories that names a new one
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35500"
+msgid "Create new category"
+msgstr ""
+
+#. Message asking to confirm removing a video filter category, {0:s} is its name
+#: xbmc/games/dialogs/osd/DialogGameVideoFilter.cpp
+msgctxt "#35501"
+msgid "This removes the category {0:s} and all its filters."
+msgstr ""
+
+#empty strings from id 35502 to 35504
 
 #. connection state "host unreachable"
 #: xbmc/pvr/addons/PVRClients.cpp

@@ -88,5 +88,12 @@ public:
    * preset is next drawn.
    */
   virtual void ReleaseTextures() = 0;
+
+  /*!
+   * \brief Replaces the values of the preset's parameters
+   *
+   * \param values Values by parameter ID, kept until the preset changes
+   */
+  virtual void SetParameterValues(const ShaderParameterMap& values) = 0;
 };
 } // namespace KODI::SHADER

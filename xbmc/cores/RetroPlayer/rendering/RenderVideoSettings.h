@@ -9,9 +9,11 @@
 #pragma once
 
 #include "cores/GameSettings.h"
+#include "cores/RetroPlayer/shaders/ShaderTypes.h"
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace KODI
 {
@@ -51,6 +53,22 @@ public:
   unsigned int GetRenderRotation() const { return m_rotationDegCCW; }
   void SetRenderRotation(unsigned int rotationDegCCW) { m_rotationDegCCW = rotationDegCCW; }
 
+  /*!
+   * \brief Values for the shader preset's parameters, by parameter ID, that
+   * replace the preset's own
+   */
+  const SHADER::ShaderParameterMap& GetShaderParameters() const { return m_shaderParameters; }
+  void SetShaderParameters(SHADER::ShaderParameterMap parameters)
+  {
+    m_shaderParameters = std::move(parameters);
+  }
+
+  /*!
+   * \brief Raised when the shader preset's file changed, so it's read again
+   */
+  unsigned int GetShaderPresetRevision() const { return m_shaderPresetRevision; }
+  void SetShaderPresetRevision(unsigned int revision) { m_shaderPresetRevision = revision; }
+
 private:
   bool UsesShaderPreset() const;
 
@@ -58,6 +76,8 @@ private:
   STRETCHMODE m_stretchMode;
   unsigned int m_rotationDegCCW;
   std::string m_shaderPreset;
+  SHADER::ShaderParameterMap m_shaderParameters;
+  unsigned int m_shaderPresetRevision{0};
 };
 } // namespace RETRO
 } // namespace KODI

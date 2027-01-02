@@ -11,6 +11,7 @@
 #include "cores/GameSettings.h"
 #include "utils/Observer.h"
 
+#include <map>
 #include <string>
 #include <string_view>
 
@@ -30,6 +31,18 @@ public:
   const std::string &VideoFilter() const { return m_videoFilter; }
   void SetVideoFilter(std::string_view videoFilter);
 
+  // Values that replace the video filter's own parameters, by parameter ID,
+  // until another filter is chosen. They aren't saved with the game's settings.
+  const std::map<std::string, float, std::less<>>& ShaderParameters() const
+  {
+    return m_shaderParameters;
+  }
+  void SetShaderParameters(std::map<std::string, float, std::less<>> parameters);
+
+  // Raised when the video filter's file changed, so it's read again
+  unsigned int VideoFilterRevision() const { return m_videoFilterRevision; }
+  void ReloadVideoFilter();
+
   KODI::RETRO::STRETCHMODE StretchMode() const { return m_stretchMode; }
   void SetStretchMode(KODI::RETRO::STRETCHMODE stretchMode);
 
@@ -42,6 +55,8 @@ public:
 private:
   // Video settings
   std::string m_videoFilter;
+  std::map<std::string, float, std::less<>> m_shaderParameters;
+  unsigned int m_videoFilterRevision{0};
   KODI::RETRO::STRETCHMODE m_stretchMode;
   unsigned int m_rotationDegCCW;
   bool m_bezelEnabled;

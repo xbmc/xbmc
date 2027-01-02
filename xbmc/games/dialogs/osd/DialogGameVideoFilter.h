@@ -11,6 +11,7 @@
 #include "DialogGameVideoSelect.h"
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "games/dialogs/osd/VideoFilterList.h"
 
 #include <chrono>
 #include <string>
@@ -48,12 +49,23 @@ protected:
   unsigned int GetFocusedItem() const override;
   void PostExit() override;
   bool OnClickAction() override;
+  bool OnMenuAction() override;
   void RefreshList() override;
 
 private:
   void InitScalingMethods();
   void InitVideoFilters();
   void InitGetMoreButton();
+
+  /*!
+   * \brief Add the item that adds a filter to the end of each filter category
+   */
+  void InitAddButtons();
+
+  /*!
+   * \brief The categories of the filters, in the order they're shown
+   */
+  std::vector<std::string> GetFilterCategories() const;
   void InitCategories();
   void BindCategories();
   bool HasCategories();
@@ -80,18 +92,64 @@ private:
   void OnGetMore();
   void OnGetMoreComplete();
 
+  /*!
+   * \brief Open the dialog that adjusts a filter's parameters
+   */
+  void OnAdjust(const CFileItem& item);
+
+  void OnAddFilter(const std::string& category);
+  void OnRename(const CFileItem& item);
+
+  /*!
+   * \brief Add a copy of a filter after it, which the game then uses
+   */
+  void OnDuplicate(const CFileItem& item);
+
+  /*!
+   * \brief Move a filter to the end of another category, or a new one
+   */
+  void OnSetCategory(const CFileItem& item);
+
+  /*!
+   * \brief Swap a filter with the one before or after it in its category
+   */
+  void OnMove(const CFileItem& item, bool forward);
+  void OnRemove(const CFileItem& item);
+
+  void OnRenameCategory(const std::string& category);
+
+  /*!
+   * \brief Remove a category and all its filters
+   */
+  void OnRemoveCategory(const std::string& category);
+
+  /*!
+   * \brief Delete the saved presets of removed filters that no filter uses now,
+   * and take the game off them
+   */
+  void OnPresetsRemoved(const std::vector<std::string>& presetPaths);
+
+  /*!
+   * \brief The filter shown before or after this one in its category, if any
+   */
+  CFileItemPtr GetNeighbour(const CFileItem& item, bool forward) const;
+
+  /*!
+   * \brief Rebuild the list after the filters changed
+   */
+  void RegenerateList();
+
+  /*!
+   * \brief Save the list of filters, telling the player if that failed
+   */
+  bool SaveVideoFilterList();
+
   CFileItemList m_items;
   std::vector<CFileItemPtr> m_shownItems;
   std::vector<std::string> m_categories;
+  CVideoFilterList m_videoFilterList;
 
   static std::string GetLocalizedString(uint32_t code);
-
-  struct VideoFilterProperties
-  {
-    std::string path;
-    std::string name;
-    std::string category;
-  };
 
   // GUI state
   unsigned int m_focusedItemIndex{0};

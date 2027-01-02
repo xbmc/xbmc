@@ -24,6 +24,9 @@ CGUIGameSettings::CGUIGameSettings(CRPProcessInfo& processInfo)
   // Reset game settings
   m_guiSettings = m_processInfo.GetRenderContext().GetDefaultGameSettings();
 
+  // Adjustments that weren't saved with a filter end with the game they were made in
+  m_guiSettings.SetShaderParameters({});
+
   UpdateSettings();
 
   m_guiSettings.RegisterObserver(this);
@@ -66,6 +69,8 @@ void CGUIGameSettings::UpdateSettings()
 
   // Save settings for renderer
   m_renderSettings.VideoSettings().SetVideoFilter(videoFilter);
+  m_renderSettings.VideoSettings().SetShaderParameters(m_guiSettings.ShaderParameters());
+  m_renderSettings.VideoSettings().SetShaderPresetRevision(m_guiSettings.VideoFilterRevision());
   m_renderSettings.VideoSettings().SetRenderStretchMode(stretchMode);
   m_renderSettings.VideoSettings().SetRenderRotation(rotationDegCCW);
 }

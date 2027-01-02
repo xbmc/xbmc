@@ -97,6 +97,9 @@ bool CShaderPreset::SetShaderPreset(const std::string& shaderPresetPath)
     return false;
   };
 
+  if (shaderPresetPath != m_presetPath)
+    m_parameterValues.clear();
+
   m_presetPath = shaderPresetPath;
 
   if (m_presetPath.empty())
@@ -128,8 +131,22 @@ bool CShaderPreset::SetShaderPreset(const std::string& shaderPresetPath)
   if (m_pShaders.empty())
     return false;
 
+  if (!m_parameterValues.empty())
+  {
+    for (const auto& shader : m_pShaders)
+      shader->SetParameterValues(m_parameterValues);
+  }
+
   m_bPresetNeedsUpdate = true;
   return true;
+}
+
+void CShaderPreset::SetParameterValues(const ShaderParameterMap& values)
+{
+  m_parameterValues = values;
+
+  for (const auto& shader : m_pShaders)
+    shader->SetParameterValues(m_parameterValues);
 }
 
 const std::string& CShaderPreset::GetShaderPreset() const
