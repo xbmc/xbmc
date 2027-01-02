@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <math.h>
 #include <memory>
 #include <mutex>
@@ -203,7 +204,7 @@ class CFreeTypeLibrary
   struct FallbackFont
   {
     const char* filename;
-    std::vector<uint8_t> data{};
+    std::shared_ptr<const std::vector<uint8_t>> file{};
     bool missing{false};
   };
 
@@ -218,38 +219,34 @@ public:
   FT_Face GetFont(const std::string& filename,
                   float size,
                   float aspect,
-                  std::vector<uint8_t>& memoryBuf)
+                  std::shared_ptr<const std::vector<uint8_t>>& fontFile)
   {
     if (!Init())
       return nullptr;
 
     FT_Face face;
 
-    // ok, now load the font face
-    CURL realFile(CSpecialProtocol::TranslatePath(filename));
-    if (realFile.GetFileName().empty())
-      return nullptr;
-
-    memoryBuf.clear();
-#ifndef TARGET_WINDOWS
-    if (!realFile.GetProtocol().empty())
-#endif // ! TARGET_WINDOWS
+    // Windows: FreeType expects an ANSI filename, ours is UTF-8
+    // WebAssembly: FreeType cannot map the file and would load a copy for each face
+#if !defined(TARGET_WINDOWS) && !defined(TARGET_WASM)
+    const CURL localFile(CSpecialProtocol::TranslatePath(filename));
+    if (localFile.GetProtocol().empty())
     {
-      // load file into memory if it is not on local drive
-      // in case of win32: always load file into memory as filename is in UTF-8,
-      //                   but freetype expect filename in ANSI encoding
-      XFILE::CFile f;
-      if (f.LoadFile(realFile, memoryBuf) <= 0)
+      fontFile.reset();
+      if (FT_New_Face(m_library, localFile.GetFileName().c_str(), 0, &face) != 0)
         return nullptr;
 
-      if (FT_New_Memory_Face(m_library, reinterpret_cast<const FT_Byte*>(memoryBuf.data()),
-                             memoryBuf.size(), 0, &face) != 0)
-        return nullptr;
+      return SetFontSize(face, size, aspect);
     }
-#ifndef TARGET_WINDOWS
-    else if (FT_New_Face(m_library, realFile.GetFileName().c_str(), 0, &face))
+#endif
+
+    fontFile = LoadFontFile(filename);
+    if (!fontFile)
       return nullptr;
-#endif // ! TARGET_WINDOWS
+
+    if (FT_New_Memory_Face(m_library, reinterpret_cast<const FT_Byte*>(fontFile->data()),
+                           fontFile->size(), 0, &face) != 0)
+      return nullptr;
 
     return SetFontSize(face, size, aspect);
   };
@@ -294,19 +291,41 @@ public:
   }
 
 private:
+  // Fonts that are loaded into memory share one copy of each file
+  std::shared_ptr<const std::vector<uint8_t>> LoadFontFile(const std::string& filename)
+  {
+    const std::string path = CSpecialProtocol::TranslatePath(filename);
+
+    std::shared_ptr<const std::vector<uint8_t>> shared = m_fontFiles[path].lock();
+    if (shared)
+      return shared;
+
+    std::vector<uint8_t> data;
+    XFILE::CFile file;
+    if (file.LoadFile(path, data) <= 0)
+    {
+      m_fontFiles.erase(path);
+      return nullptr;
+    }
+
+    shared = std::make_shared<const std::vector<uint8_t>>(std::move(data));
+    m_fontFiles[path] = shared;
+    return shared;
+  }
+
   FT_Face GetFallbackFont(FallbackFont& font, float size, float aspect)
   {
     if (!Init())
       return nullptr;
 
     // loaded once, shared by the fallback faces of all fonts
-    if (font.data.empty())
+    if (!font.file)
     {
       if (font.missing)
         return nullptr;
 
-      XFILE::CFile file;
-      if (file.LoadFile(font.filename, font.data) <= 0)
+      font.file = LoadFontFile(font.filename);
+      if (!font.file)
       {
         CLog::LogF(LOGERROR, "Unable to load fallback font {}", font.filename);
         font.missing = true;
@@ -315,8 +334,8 @@ private:
     }
 
     FT_Face face;
-    if (FT_New_Memory_Face(m_library, reinterpret_cast<const FT_Byte*>(font.data.data()),
-                           font.data.size(), 0, &face) != 0)
+    if (FT_New_Memory_Face(m_library, reinterpret_cast<const FT_Byte*>(font.file->data()),
+                           font.file->size(), 0, &face) != 0)
       return nullptr;
 
     return SetFontSize(face, size, aspect);
@@ -355,6 +374,7 @@ private:
   }
 
   FT_Library m_library{nullptr};
+  std::map<std::string, std::weak_ptr<const std::vector<uint8_t>>> m_fontFiles;
   FallbackFont m_emojiFontFile{EMOJI_FONT};
   FallbackFont m_symbolsFontFile{SYMBOLS_FONT};
   FallbackFont m_textFontFile{TEXT_FONT};
@@ -454,7 +474,7 @@ void CGUIFontTTF::Clear()
   m_vertexTrans.clear();
   m_vertex.clear();
 
-  m_fontFileInMemory.clear();
+  m_fontFile.reset();
 }
 
 bool CGUIFontTTF::Load(
@@ -462,7 +482,7 @@ bool CGUIFontTTF::Load(
 {
   // we now know that this object is unique - only the GUIFont objects are non-unique, so no need
   // for reference tracking these fonts
-  m_face = g_freeTypeLibrary.GetFont(strFilename, height, aspect, m_fontFileInMemory);
+  m_face = g_freeTypeLibrary.GetFont(strFilename, height, aspect, m_fontFile);
   if (!m_face)
     return false;
 
